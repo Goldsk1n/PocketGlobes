@@ -23,22 +23,56 @@ import org.jspecify.annotations.Nullable;
  * lit by the room's own light, as the room is.
  */
 public final class OutsideView {
+	/** The latest outside sent. */
 	private static Payloads.@Nullable Outside view;
+	/** The outside {@link #mesh} was baked from, drawn until the next bake is done. */
+	private static Payloads.@Nullable Outside drawn;
 	private static @Nullable RoomMesh mesh;
 	private static @Nullable CompletableFuture<@Nullable RoomMesh> baking;
+	private static Payloads.@Nullable Outside bakingFor;
+	/** A held globe's corner: where it was drawn when the latest move came, that move, and when it came. */
+	private static @Nullable Vec3 moveFrom, moveTo;
+	private static long moveNanos;
+	/** A move takes a tick to glide to, so the outside follows the holder smoothly a tick behind. */
+	private static final long GLIDE_NANOS = 50_000_000L;
 
 	public static void onOutside(Payloads.Outside payload) {
 		Payloads.Outside before = view;
 		view = payload;
-		RoomMesh keep = before != null && before.room() == payload.room() && before.min().equals(payload.min()) ? mesh : null;
-		if (keep == null) {
+		if (before != null && before.room() != payload.room()) {
 			mesh = null;
+			drawn = null;
+			moveFrom = moveTo = null;
 		}
+		RoomMesh keep = drawn != null && drawn.min().equals(payload.min()) ? mesh : null;
 		var bake = RoomMesh.prepare(payload.area().withRoom(standIn(payload.room())), keep);
+		bakingFor = payload;
 		baking = CompletableFuture.supplyAsync(bake, Util.backgroundExecutor()).exceptionally(e -> {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
 			return null;
 		});
+	}
+
+	public static void onMove(Payloads.OutsideMove move) {
+		Payloads.Outside v = view;
+		if (v == null || v.room() != move.room()) {
+			return;
+		}
+		Vec3 to = new Vec3(move.x(), move.y(), move.z());
+		Vec3 now = corner();
+		moveFrom = now == null ? to : now;
+		moveTo = to;
+		moveNanos = System.nanoTime();
+	}
+
+	/** Where a held globe's corner is drawn now, gliding to the latest move; null before the first. */
+	private static @Nullable Vec3 corner() {
+		Vec3 from = moveFrom, to = moveTo;
+		if (from == null || to == null) {
+			return null;
+		}
+		double t = Math.min(1.0, (System.nanoTime() - moveNanos) / (double) GLIDE_NANOS);
+		return from.lerp(to, t);
 	}
 
 	/** The id its mesh's buffers are kept under, apart from rooms' own. */
@@ -60,44 +94,56 @@ public final class OutsideView {
 				n++;
 			}
 		}
-		return "room " + v.room() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n;
+		Vec3 c = corner();
+		return "room " + v.room() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
+				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString() : "");
 	}
 
 	public static void clear() {
 		view = null;
+		drawn = null;
 		mesh = null;
 		baking = null;
+		bakingFor = null;
+		moveFrom = moveTo = null;
 	}
 
 	/** Draws the outside while the camera is in the room it belongs to. The pose stack is the world's. */
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-		Payloads.Outside v = view;
 		Minecraft mc = Minecraft.getInstance();
-		if (v == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
+		if (view == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
 			return;
 		}
 		if (baking != null && baking.isDone()) {
 			RoomMesh baked = baking.getNow(null);
-			if (baked != null) {
+			if (baked != null && bakingFor != null && view != null && bakingFor.room() == view.room()) {
 				mesh = baked;
+				drawn = bakingFor;
 			}
 			baking = null;
+			bakingFor = null;
 		}
+		Payloads.Outside v = drawn;
 		Vec3 cam = camera.pos;
-		if (mesh == null || RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z)) != v.room()) {
+		if (v == null || mesh == null || RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z)) != v.room()) {
 			return;
 		}
 		int r = OutsideWatch.RADIUS;
-		MiniatureFrame frame = RoomHolderBlock.frameOf(v.area().state(r, r, r));
+		MiniatureFrame frame = v.held() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(v.area().state(r, r, r));
 		if (frame == null) {
 			return;
 		}
+		// the globe's corner, relative to the cube's lowest corner: the cube's middle cell when placed, its holder's hand when held
+		Vec3 at = v.held() ? corner() : null;
+		double ax = at == null ? r : at.x - v.min().getX();
+		double ay = at == null ? r : at.y - v.min().getY();
+		double az = at == null ? r : at.z - v.min().getZ();
 		try {
 			float k = v.size() / frame.roomWidth();
 			pose.pushPose();
 			pose.translate(RoomLayout.originX(v.room()) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(v.room()) - cam.z);
 			pose.scale(k, k, k);
-			pose.translate(-(frame.roomX() + r), -(frame.roomY() + r), -(frame.roomZ() + r));
+			pose.translate(-(frame.roomX() + ax), -(frame.roomY() + ay), -(frame.roomZ() + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
 			pose.popPose();
 		} catch (Throwable e) {

@@ -32,6 +32,7 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
 		Payloads.onOutside = OutsideView::onOutside;
+		Payloads.onOutsideMove = OutsideView::onMove;
 		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
 		NeoForge.EVENT_BUS.addListener(SubmitCustomGeometryEvent.class, event -> {
 			SwapAnimations.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);

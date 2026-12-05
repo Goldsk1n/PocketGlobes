@@ -33,10 +33,12 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
 		Payloads.onOutside = OutsideView::onOutside;
+		Payloads.onOutsideMove = OutsideView::onMove;
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Entities.TYPE, (payload, context) -> Payloads.onEntities.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.SwapEffect.TYPE, (payload, context) -> Payloads.onSwapEffect.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Outside.TYPE, (payload, context) -> Payloads.onOutside.accept(payload));
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideMove.TYPE, (payload, context) -> Payloads.onOutsideMove.accept(payload));
 		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
 			SwapAnimations.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);

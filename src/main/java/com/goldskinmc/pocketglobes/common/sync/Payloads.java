@@ -19,6 +19,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<Outside> onOutside = p -> {
 	};
+	public static java.util.function.Consumer<OutsideMove> onOutsideMove = p -> {
+	};
 
 	/** A room's blocks and light, whole, when it changed. */
 	public record Snapshot(RoomSnapshot snapshot) implements CustomPacketPayload {
@@ -62,13 +64,30 @@ public final class Payloads {
 
 	/**
 	 * The world round the globe of {@code room} (of {@code size}³), for a player inside it: the cube {@code area} whose lowest
-	 * corner is {@code min}, centred on the globe ({@code OutsideWatch}).
+	 * corner is {@code min}, centred on the globe ({@code OutsideWatch}). A {@code held} globe moves with its holder: where it
+	 * is comes in {@link OutsideMove}s, and the area is taken again round them as they walk.
 	 */
-	public record Outside(int room, int size, BlockPos min, RoomSnapshot area) implements CustomPacketPayload {
+	public record Outside(int room, int size, BlockPos min, RoomSnapshot area, boolean held) implements CustomPacketPayload {
 		public static final Type<Outside> TYPE = new Type<>(PocketGlobes.id("outside"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Outside> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, Outside::room, ByteBufCodecs.VAR_INT, Outside::size, BlockPos.STREAM_CODEC, Outside::min, RoomSnapshot.CODEC,
-				Outside::area, Outside::new);
+				Outside::area, ByteBufCodecs.BOOL, Outside::held, Outside::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * Where a held globe of {@code room} is this tick: the lowest corner of the block it would fill if it were placed there, in
+	 * its holder's world. Sent every tick it moved to the players inside, who draw the outside following it.
+	 */
+	public record OutsideMove(int room, double x, double y, double z) implements CustomPacketPayload {
+		public static final Type<OutsideMove> TYPE = new Type<>(PocketGlobes.id("outside_move"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideMove> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, OutsideMove::room, ByteBufCodecs.DOUBLE, OutsideMove::x, ByteBufCodecs.DOUBLE, OutsideMove::y,
+				ByteBufCodecs.DOUBLE, OutsideMove::z, OutsideMove::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
