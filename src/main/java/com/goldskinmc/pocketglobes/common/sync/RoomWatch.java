@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 
@@ -87,13 +88,35 @@ public final class RoomWatch {
 		PocketGlobes.platform.send(player, payload);
 		if (snapshot) {
 			snapshotsSent++;
-			snapshotBytes += estimate(payload.snapshot());
+			long n = size(player, Payloads.Snapshot.CODEC, payload);
+			snapshotBytes += n;
+			bytesTo.merge(player.getUUID(), n, Long::sum);
 		}
 	}
 
 	private static void send(ServerPlayer player, Payloads.Entities payload, boolean unused) {
 		PocketGlobes.platform.send(player, payload);
-		entityBytes += 12 + payload.entities().size() * 40L;
+		long n = size(player, Payloads.Entities.CODEC, payload);
+		entityBytes += n;
+		bytesTo.merge(player.getUUID(), n, Long::sum);
+	}
+
+	/** The payload's encoded size, as it goes on the wire before compression (its type id not counted). */
+	private static <T> long size(ServerPlayer player, net.minecraft.network.codec.StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T payload) {
+		var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), player.level().registryAccess());
+		try {
+			codec.encode(buf, payload);
+			return buf.readableBytes();
+		} finally {
+			buf.release();
+		}
+	}
+
+	/** Bytes sent to each player since the server started: G4 checks only players who can see a globe get its room. */
+	private static final Map<UUID, Long> bytesTo = new HashMap<>();
+
+	public static long bytesTo(UUID player) {
+		return bytesTo.getOrDefault(player, 0L);
 	}
 
 	private static long estimate(RoomSnapshot s) {
@@ -120,7 +143,7 @@ public final class RoomWatch {
 		return runs;
 	}
 
-	/** Rooms of globes placed or held near the player, then the rooms inside those, {@link #DEPTH} levels down. */
+	/** Rooms of globes placed, held or in item frames near the player, then the rooms inside those, {@link #DEPTH} levels down. */
 	private static Set<Integer> visibleRooms(ServerPlayer player, RoomData data) {
 		Set<Integer> rooms = new HashSet<>();
 		ServerLevel level = player.level();
@@ -133,6 +156,18 @@ public final class RoomWatch {
 		for (Player other : level.players()) {
 			if (other.distanceToSqr(player) < range2) {
 				rooms.addAll(Rooms.heldRooms(other));
+			}
+		}
+		// Globes held by mobs and armour stands, or hung in item frames
+		AABB around = player.getBoundingBox().inflate(RANGE);
+		for (Entity e : level.getEntities((Entity) null, around, e -> e instanceof ItemFrame || e instanceof LivingEntity && !(e instanceof Player))) {
+			if (e instanceof ItemFrame frame) {
+				Integer room = frame.getItem().get(PocketGlobes.ROOM.get());
+				if (room != null && room > 0) {
+					rooms.add(room);
+				}
+			} else {
+				rooms.addAll(Rooms.heldRooms((LivingEntity) e));
 			}
 		}
 		// Down into the globes inside, as far as the client draws them
@@ -226,6 +261,7 @@ public final class RoomWatch {
 		sentVersions.clear();
 		watching.clear();
 		snapshotBytes = entityBytes = snapshotsSent = 0;
+		bytesTo.clear();
 	}
 
 	private RoomWatch() {

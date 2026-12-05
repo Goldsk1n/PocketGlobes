@@ -1,6 +1,18 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "pocketglobes:block/globe"
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "pocketglobes:block/globe"
+      },
+      {
+        "type": "minecraft:special",
+        "base": "pocketglobes:block/globe",
+        "model": {
+          "type": "pocketglobes:globe"
+        }
+      }
+    ]
   }
 }

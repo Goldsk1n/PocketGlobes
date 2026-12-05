@@ -59,8 +59,12 @@ public final class Rooms {
 	/** Makes a room: a grass floor inside an unbreakable floor, and the walls and roof the player leaves through. */
 	public static RoomData.Room create(MinecraftServer server, int size) {
 		RoomData.Room room = RoomData.get(server).create(size);
-		ServerLevel level = pocket(server);
-		BlockPos o = origin(room.id());
+		build(pocket(server), origin(room.id()), size, Blocks.GRASS_BLOCK.defaultBlockState());
+		PocketGlobes.LOG.info("made room {} ({}³) at {}", room.id(), size, origin(room.id()).toShortString());
+		return room;
+	}
+
+	private static void build(ServerLevel level, BlockPos o, int size, BlockState ground) {
 		BlockState floor = PocketGlobes.ROOM_FLOOR.get().defaultBlockState();
 		BlockState wall = PocketGlobes.ROOM_WALL.get().defaultBlockState();
 		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
@@ -70,14 +74,12 @@ public final class Rooms {
 				level.setBlock(p.set(o.getX() + x, o.getY() - 1, o.getZ() + z), floor, flags);
 				boolean edge = x < 0 || z < 0 || x == size || z == size;
 				for (int y = 0; y < size; y++) {
-					BlockState state = edge ? wall : y == 0 ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+					BlockState state = edge ? wall : y == 0 ? ground : Blocks.AIR.defaultBlockState();
 					level.setBlock(p.set(o.getX() + x, o.getY() + y, o.getZ() + z), state, flags);
 				}
 				level.setBlock(p.set(o.getX() + x, o.getY() + size, o.getZ() + z), wall, flags);
 			}
 		}
-		PocketGlobes.LOG.info("made room {} ({}³) at {}", room.id(), size, o.toShortString());
-		return room;
 	}
 
 	/** The room this position in the pocket dimension belongs to, if any. */
@@ -104,7 +106,11 @@ public final class Rooms {
 		}
 		ServerLevel level = pocket(server);
 		Vec3 arrival = arrival(level, room, from);
-		data.push(player.getUUID(), new RoomData.Step(globe, roomId));
+		ParaboxRules.Place here = placeOf(player);
+		if (here == ParaboxRules.Place.OUTSIDE) {
+			data.setLastOutside(player.getUUID(), GlobalPos.of(player.level().dimension(), player.blockPosition()));
+		}
+		data.setChain(player.getUUID(), fromRules(ParaboxRules.enter(toRules(data.chain(player.getUUID())), here, globe, roomId)));
 		data.setHome(roomId, globe);
 		float yaw = from.getOpposite().toYRot();
 		teleport(player, new TeleportTransition(level, arrival, Vec3.ZERO, yaw, 0, TeleportTransition.DO_NOTHING));
@@ -131,20 +137,127 @@ public final class Rooms {
 	}
 
 	/**
-	 * Takes a player out of the room they are in, by the side they walked out of, back to the globe they came in through:
-	 * beside it on that side. With no chain (it was lost, or they were put in by command), the room's home globe; failing
-	 * that, their respawn point.
+	 * Takes a player out of the room they are in, by the side they walked out of (Parabox rules, {@link ParaboxRules#leave}):
+	 * back up their chain to the globe they came in through, beside it on that side. A globe that is gone or walled in is
+	 * climbed past; with no chain, the room's home globe; a room whose homes never reach the real world is a paradox and
+	 * leads to the infinity room; anything else falls back to where they last stood in a real dimension, else their spawn.
 	 */
 	public static void leave(ServerPlayer player, Direction side) {
 		MinecraftServer server = player.level().getServer();
 		RoomData data = RoomData.get(server);
-		Optional<RoomData.Step> step = data.pop(player.getUUID());
-		Optional<GlobeRef> globe = step.map(RoomData.Step::globe);
-		if (globe.isEmpty()) {
-			globe = roomAt(server, player.blockPosition()).flatMap(RoomData.Room::home);
+		int current = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+		ParaboxRules.World<GlobeRef> world = world(server, side, player);
+		ParaboxRules.Resolution<GlobeRef> where = ParaboxRules.leave(toRules(data.chain(player.getUUID())), current, world);
+		data.setChain(player.getUUID(), fromRules(where.chain()));
+		TeleportTransition out = switch (where) {
+			case ParaboxRules.Resolution.Arrive<GlobeRef> a -> beside(server, a.globe(), side, player).orElse(null);
+			case ParaboxRules.Resolution.Infinity<GlobeRef> i -> {
+				PocketGlobes.LOG.info("{} reached the infinity room: {}", player.getScoreboardName(), i.why());
+				yield new TeleportTransition(pocket(server), infinity(server), Vec3.ZERO, player.getYRot(), 0, TeleportTransition.DO_NOTHING);
+			}
+			case ParaboxRules.Resolution.Fallback<GlobeRef> f -> {
+				PocketGlobes.LOG.debug("{} falls back to the real world: {}", player.getScoreboardName(), f.why());
+				yield fallback(server, player);
+			}
+		};
+		teleport(player, out != null ? out : fallback(server, player));
+	}
+
+	/** Where the rules' world questions are answered: where a globe is, a room's home, and whether there is room beside a globe. */
+	private static ParaboxRules.World<GlobeRef> world(MinecraftServer server, Direction side, ServerPlayer who) {
+		RoomData data = RoomData.get(server);
+		return new ParaboxRules.World<>() {
+			@Override
+			public Optional<ParaboxRules.Place> whereIs(GlobeRef globe) {
+				return Rooms.whereIs(server, globe);
+			}
+
+			@Override
+			public Optional<GlobeRef> home(int room) {
+				return data.room(room).flatMap(RoomData.Room::home);
+			}
+
+			@Override
+			public boolean canArriveBeside(GlobeRef globe) {
+				return beside(server, globe, side, who).isPresent();
+			}
+		};
+	}
+
+	/**
+	 * Where a globe is now, or empty when it is gone. A placed globe in an unloaded chunk is taken to be still there (leaving
+	 * then loads the chunk); a held one is wherever its holder is, while they still hold a globe.
+	 */
+	public static Optional<ParaboxRules.Place> whereIs(MinecraftServer server, GlobeRef globe) {
+		if (globe.placed().isPresent()) {
+			GlobalPos at = globe.placed().get();
+			ServerLevel level = server.getLevel(at.dimension());
+			if (level == null) {
+				return Optional.empty();
+			}
+			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof GlobeBlockEntity)) {
+				return Optional.empty();
+			}
+			return Optional.of(placeOf(level, at.pos()));
 		}
-		Optional<TeleportTransition> out = globe.flatMap(g -> beside(server, g, side, player));
-		teleport(player, out.orElseGet(() -> player.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING)));
+		UUID holderId = globe.holder().orElseThrow();
+		for (ServerLevel level : server.getAllLevels()) {
+			Entity holder = level.getEntity(holderId);
+			if (holder instanceof LivingEntity living && !heldRooms(living).isEmpty()) {
+				return Optional.of(placeOf(level, holder.blockPosition()));
+			}
+		}
+		return Optional.empty();
+	}
+
+	private static ParaboxRules.Place placeOf(Entity entity) {
+		return placeOf(entity.level(), entity.blockPosition());
+	}
+
+	private static ParaboxRules.Place placeOf(Level level, BlockPos pos) {
+		if (level.dimension() != PocketGlobes.POCKET) {
+			return ParaboxRules.Place.OUTSIDE;
+		}
+		int id = RoomLayout.roomAt(pos.getX(), pos.getZ());
+		return id < 0 ? ParaboxRules.Place.OUTSIDE : ParaboxRules.Place.inside(id);
+	}
+
+	/** Where they last stood in a real dimension, else their respawn point. */
+	private static TeleportTransition fallback(MinecraftServer server, ServerPlayer player) {
+		Optional<GlobalPos> last = RoomData.get(server).lastOutside(player.getUUID());
+		if (last.isPresent()) {
+			ServerLevel level = server.getLevel(last.get().dimension());
+			if (level != null) {
+				BlockPos feet = last.get().pos();
+				for (int up = 0; up < 8 && !fits(level, feet); up++) {
+					feet = feet.above();
+				}
+				return new TeleportTransition(level, Vec3.atBottomCenterOf(feet), Vec3.ZERO, player.getYRot(), 0, TeleportTransition.DO_NOTHING);
+			}
+		}
+		return player.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING);
+	}
+
+	private static List<ParaboxRules.Step<GlobeRef>> toRules(List<RoomData.Step> chain) {
+		return chain.stream().map(s -> new ParaboxRules.Step<>(s.globe(), s.room())).toList();
+	}
+
+	private static List<RoomData.Step> fromRules(List<ParaboxRules.Step<GlobeRef>> chain) {
+		return chain.stream().map(s -> new RoomData.Step(s.globe(), s.room())).toList();
+	}
+
+	/** The infinity room's size: where paradoxes lead. Built the first time someone lands there. */
+	public static final int INFINITY_SIZE = 16;
+
+	/** Builds the infinity room if it is not there yet, and gives where someone lands in it: the middle of its floor. */
+	private static Vec3 infinity(MinecraftServer server) {
+		ServerLevel level = pocket(server);
+		BlockPos o = origin(ParaboxRules.INFINITY_ROOM);
+		if (!level.getBlockState(o.below()).is(PocketGlobes.ROOM_FLOOR.get())) {
+			build(level, o, INFINITY_SIZE, Blocks.END_STONE.defaultBlockState());
+			PocketGlobes.LOG.info("made the infinity room at {}", o.toShortString());
+		}
+		return Vec3.atBottomCenterOf(o.offset(INFINITY_SIZE / 2, 1, INFINITY_SIZE / 2));
 	}
 
 	/** Beside a globe, on the given side if there is room there, else on any side or on top. */
@@ -211,12 +324,12 @@ public final class Rooms {
 				continue;
 			}
 			int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
-			Optional<RoomData.Room> room = id < 0 ? Optional.empty() : RoomData.get(server).room(id);
-			if (room.isEmpty()) {
+			int size = id == ParaboxRules.INFINITY_ROOM ? INFINITY_SIZE : id < 0 ? 0 : RoomData.get(server).room(id).map(RoomData.Room::size).orElse(0);
+			if (size == 0) {
 				continue;
 			}
 			BlockPos o = origin(id);
-			int side = RoomLayout.exitSide(room.get().size(), player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ());
+			int side = RoomLayout.exitSide(size, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ());
 			if (side > 0) {
 				leave(player, Direction.from3DDataValue(side));
 			}
@@ -246,11 +359,20 @@ public final class Rooms {
 				}
 			}
 		}
-		// Carried globes reach their room as placed ones do
+		// Carried globes reach their room as placed ones do, and so do globes in item frames and in mobs' hands near a player
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (player.level() != pocket) {
-				for (int room : heldRooms(player)) {
-					reached.add(room);
+				reached.addAll(heldRooms(player));
+				for (Entity e : player.level().getEntities((Entity) null, player.getBoundingBox().inflate(48),
+						e -> e instanceof net.minecraft.world.entity.decoration.ItemFrame || e instanceof LivingEntity && e != player)) {
+					if (e instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
+						Integer room = frame.getItem().get(PocketGlobes.ROOM.get());
+						if (room != null && room > 0) {
+							reached.add(room);
+						}
+					} else {
+						reached.addAll(heldRooms((LivingEntity) e));
+					}
 				}
 			}
 		}

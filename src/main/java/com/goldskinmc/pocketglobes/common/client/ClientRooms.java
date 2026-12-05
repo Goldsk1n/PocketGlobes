@@ -9,6 +9,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.world.entity.Entity;
@@ -29,6 +32,7 @@ public final class ClientRooms {
 	private static final Map<Integer, RoomMesh> MESHES = new HashMap<>();
 	private static final Map<Integer, Map<Integer, Stand>> ENTITIES = new HashMap<>();
 	private static final Map<Integer, List<EntitySnap>> PENDING = new HashMap<>();
+	private static final Map<Integer, CompletableFuture<RoomMesh>> BAKING = new HashMap<>();
 	/** The last bake's time, for tests (G5: under 5 ms a change). */
 	public static volatile long lastBakeNanos;
 	public static volatile int bakes;
@@ -57,18 +61,34 @@ public final class ClientRooms {
 		return SNAPSHOTS.get(room);
 	}
 
-	/** The room's mesh, baked again if its snapshot changed since. Render thread. */
+	/**
+	 * The room's mesh. When its snapshot changed, a new one is baked on a worker thread (as vanilla compiles chunk sections)
+	 * and the old one is drawn until it is done, so the render thread never waits: a 32³ room takes 5-11 ms to bake, and
+	 * several changing in one frame stalled it for 27 ms (G5, day 2). Render thread.
+	 */
 	public static @Nullable RoomMesh mesh(int room) {
 		RoomSnapshot snapshot = SNAPSHOTS.get(room);
 		if (snapshot == null) {
 			return null;
 		}
+		CompletableFuture<RoomMesh> baking = BAKING.get(room);
+		if (baking != null && baking.isDone()) {
+			BAKING.remove(room);
+			RoomMesh baked = baking.getNow(null);
+			if (baked != null) {
+				lastBakeNanos = baked.bakeNanos;
+				bakes++;
+				MESHES.put(room, baked);
+			}
+			baking = null;
+		}
 		RoomMesh mesh = MESHES.get(room);
-		if (mesh == null || mesh.version != snapshot.version()) {
-			mesh = RoomMesh.bake(snapshot);
-			lastBakeNanos = mesh.bakeNanos;
-			bakes++;
-			MESHES.put(room, mesh);
+		if ((mesh == null || mesh.version != snapshot.version()) && baking == null) {
+			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot), Util.backgroundExecutor())
+					.exceptionally(e -> {
+						PocketGlobes.LOG.error("baking room {} failed", room, e);
+						return null;
+					}));
 		}
 		return mesh;
 	}
@@ -163,6 +183,7 @@ public final class ClientRooms {
 		MESHES.clear();
 		ENTITIES.clear();
 		PENDING.clear();
+		BAKING.clear();   // a bake still running finishes into nothing
 	}
 
 	private ClientRooms() {

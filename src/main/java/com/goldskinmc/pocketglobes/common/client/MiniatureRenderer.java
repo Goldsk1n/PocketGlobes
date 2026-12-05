@@ -29,7 +29,7 @@ public final class MiniatureRenderer {
 	/** The height of the room's floor in the globe's block: the top of the base. */
 	public static final float FLOOR = 3.5f / 16f;
 	public static final int MAX_DEPTH = 4;
-	public static final float MIN_PIXELS = 3f;
+	public static final float MIN_PIXELS = 0.5f;   // the plan: levels show down to under a pixel
 	/** Time spent submitting miniatures this frame and the last, in ns, for the tests' frame budget. */
 	public static long frameNanos, lastFrameNanos;
 	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;

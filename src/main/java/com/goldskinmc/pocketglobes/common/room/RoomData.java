@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.datafix.DataFixTypes;
@@ -36,6 +37,13 @@ public final class RoomData extends SavedData {
 				Codec.INT.fieldOf("room").forGetter(Step::room)).apply(i, Step::new));
 	}
 
+	/** Where a player last stood in a real dimension: where leaving falls back to when no globe leads out. */
+	private record Outside(UUID player, GlobalPos pos) {
+		static final Codec<Outside> CODEC = RecordCodecBuilder.create(i -> i.group(
+				UUIDUtil.CODEC.fieldOf("player").forGetter(Outside::player),
+				GlobalPos.CODEC.fieldOf("pos").forGetter(Outside::pos)).apply(i, Outside::new));
+	}
+
 	private record Chain(UUID player, List<Step> steps) {
 		static final Codec<Chain> CODEC = RecordCodecBuilder.create(i -> i.group(
 				UUIDUtil.CODEC.fieldOf("player").forGetter(Chain::player),
@@ -45,7 +53,8 @@ public final class RoomData extends SavedData {
 	public static final Codec<RoomData> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Codec.INT.fieldOf("next_id").forGetter(d -> d.nextId),
 			Room.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
-			Chain.CODEC.listOf().fieldOf("chains").forGetter(d -> d.chains.entrySet().stream().map(e -> new Chain(e.getKey(), e.getValue())).toList())
+			Chain.CODEC.listOf().fieldOf("chains").forGetter(d -> d.chains.entrySet().stream().map(e -> new Chain(e.getKey(), e.getValue())).toList()),
+			Outside.CODEC.listOf().optionalFieldOf("outside", List.of()).forGetter(d -> d.outside.entrySet().stream().map(e -> new Outside(e.getKey(), e.getValue())).toList())
 	).apply(i, RoomData::new));
 
 	// The command storage fixer leaves unknown data as it is; saved data of a mod has no fixer of its own
@@ -54,15 +63,17 @@ public final class RoomData extends SavedData {
 	private int nextId;
 	private final Map<Integer, Room> rooms = new HashMap<>();
 	private final Map<UUID, List<Step>> chains = new HashMap<>();
+	private final Map<UUID, GlobalPos> outside = new HashMap<>();
 
 	public RoomData() {
 		nextId = 1;   // room 0's grid cell is round the dimension's origin; left empty
 	}
 
-	private RoomData(int nextId, List<Room> rooms, List<Chain> chains) {
+	private RoomData(int nextId, List<Room> rooms, List<Chain> chains, List<Outside> outside) {
 		this.nextId = nextId;
 		rooms.forEach(r -> this.rooms.put(r.id, r));
 		chains.forEach(c -> this.chains.put(c.player, new ArrayList<>(c.steps)));
+		outside.forEach(o -> this.outside.put(o.player, o.pos));
 	}
 
 	public static RoomData get(MinecraftServer server) {
@@ -108,6 +119,25 @@ public final class RoomData extends SavedData {
 		}
 		setDirty();
 		return Optional.of(step);
+	}
+
+	public void setChain(UUID player, List<Step> steps) {
+		if (steps.isEmpty()) {
+			clearChain(player);
+			return;
+		}
+		chains.put(player, new ArrayList<>(steps));
+		setDirty();
+	}
+
+	public Optional<GlobalPos> lastOutside(UUID player) {
+		return Optional.ofNullable(outside.get(player));
+	}
+
+	public void setLastOutside(UUID player, GlobalPos pos) {
+		if (!pos.equals(outside.put(player, pos))) {
+			setDirty();
+		}
 	}
 
 	public void clearChain(UUID player) {

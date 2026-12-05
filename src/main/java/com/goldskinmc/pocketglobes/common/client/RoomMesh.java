@@ -110,17 +110,26 @@ public final class RoomMesh {
 		return layers.values().stream().mapToInt(l -> l.vertices / 4).sum();
 	}
 
-	/** Bakes a snapshot. Render thread only (it reads the model manager). Fluids are not drawn yet. */
-	public static RoomMesh bake(RoomSnapshot snapshot) {
-		long t0 = System.nanoTime();
+	/**
+	 * Gathers what a bake needs from the game on the render thread, and gives the bake itself, which may run on any thread
+	 * (it reads only the snapshot, baked models and colours, as vanilla's section compiler does). Fluids are not drawn yet.
+	 */
+	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot) {
 		Minecraft mc = Minecraft.getInstance();
 		Biome biome = mc.level == null ? null
 				: mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).map(h -> h.value()).orElse(null);
-		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		var models = mc.getModelManager().getBlockStateModelSet();
 		boolean ao = mc.options.ambientOcclusion().get();
 		boolean cutoutLeaves = mc.options.cutoutLeaves().get();
-		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, mc.getBlockColors());
+		var colors = mc.getBlockColors();
+		return () -> bake(snapshot, biome, models, ao, cutoutLeaves, colors);
+	}
+
+	private static RoomMesh bake(RoomSnapshot snapshot, Biome biome, net.minecraft.client.renderer.block.BlockStateModelSet models, boolean ao,
+			boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
+		long t0 = System.nanoTime();
+		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
+		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
 		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(layers, quad.materialInfo().layer(), x, y, z, quad, instance);
 		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(layers, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
