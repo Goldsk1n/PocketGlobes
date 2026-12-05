@@ -1,0 +1,21 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.goldskinmc.pocketglobes.common.time.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"LevelBlockEntityMixin",
+		"LevelEntityTickMixin",
+		"LevelTicksAccess",
+		"LevelTicksMixin",
+		"SerializableChunkDataMixin",
+		"ServerLevelAccess",
+		"ServerLevelTimeMixin"
+	],
+	"client": [
+		"client.EntityRenderDispatcherMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

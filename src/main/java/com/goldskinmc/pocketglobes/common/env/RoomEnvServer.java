@@ -82,6 +82,8 @@ public final class RoomEnvServer {
 		RoomEnvData data = RoomEnvData.get(server);
 		// Every saved room's time passes, loaded or not, as the overworld's does
 		for (RoomEnvData.Entry entry : data.all()) {
+			// the time of day runs at the room's rate (day 4): a frozen room's sun stands still, a 4x room's crosses 4x as fast
+			entry.clock().setRate((float) com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, entry.room()).factor());
 			entry.clock().tick(advance);
 			entry.weather().tick();
 		}

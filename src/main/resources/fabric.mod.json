@@ -11,7 +11,7 @@
 		"main": ["com.goldskinmc.pocketglobes.fabric.PocketGlobesFabric"],
 		"client": ["com.goldskinmc.pocketglobes.fabric.PocketGlobesFabricClient"]
 	},
-	"mixins": ["pocketglobes.mixins.json"],
+	"mixins": ["pocketglobes.mixins.json", "pocketglobes.time.mixins.json"],
 	"depends": {
 		"fabricloader": ">=${fabric_loader}",
 		"minecraft": "${minecraft_range}",
