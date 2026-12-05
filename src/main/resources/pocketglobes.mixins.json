@@ -6,6 +6,7 @@
 	"mixins": [
 		"EnvironmentAttributeSystemMixin",
 		"LevelMixin",
+		"ServerClockManagerMixin",
 		"ServerLevelMixin",
 		"ServerPlayerMixin"
 	],
