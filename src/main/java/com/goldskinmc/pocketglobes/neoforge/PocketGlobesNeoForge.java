@@ -4,6 +4,7 @@ import com.goldskinmc.pocketglobes.common.Platform;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.PocketGlobesCommands;
 import com.goldskinmc.pocketglobes.common.PocketGlobesServer;
+import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +49,8 @@ public final class PocketGlobesNeoForge implements Platform {
 		});
 		modBus.addListener(RegisterPayloadHandlersEvent.class, event -> event.registrar("1")
 				.playToClient(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC, (payload, context) -> Payloads.onSnapshot.accept(payload))
-				.playToClient(Payloads.Entities.TYPE, Payloads.Entities.CODEC, (payload, context) -> Payloads.onEntities.accept(payload)));
+				.playToClient(Payloads.Entities.TYPE, Payloads.Entities.CODEC, (payload, context) -> Payloads.onEntities.accept(payload))
+				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload)));
 		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));
 		NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> PocketGlobesServer.stopped());
 		NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> PocketGlobesCommands.register(event.getDispatcher()));

@@ -1,0 +1,112 @@
+package com.goldskinmc.pocketglobes.common.env;
+
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.Rooms;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.util.Locale;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.TimeArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+
+/**
+ * {@code /pocketglobes room time ...}, {@code /pocketglobes room weather ...} and {@code /pocketglobes shake}. The room is the
+ * one the player stands in, else the globe they look at, else one they hold; shaking prefers the globe.
+ */
+public final class RoomEnvCommands {
+	/** How long {@code room weather rain|snow} lasts without a duration, as vanilla's shortest rain. */
+	public static final int DEFAULT_WEATHER_TICKS = 12000;
+
+	public static LiteralArgumentBuilder<CommandSourceStack> room() {
+		return Commands.literal("room")
+				.then(Commands.literal("time")
+						.then(Commands.literal("set")
+								.then(Commands.literal("day").executes(c -> time(c, 1000)))
+								.then(Commands.literal("noon").executes(c -> time(c, 6000)))
+								.then(Commands.literal("night").executes(c -> time(c, 13000)))
+								.then(Commands.literal("midnight").executes(c -> time(c, 18000)))
+								.then(Commands.argument("time", TimeArgument.time()).executes(c -> time(c, IntegerArgumentType.getInteger(c, "time")))))
+						.then(Commands.literal("query").executes(RoomEnvCommands::query)))
+				.then(Commands.literal("weather")
+						.then(Commands.literal("clear").executes(c -> weather(c, Biome.Precipitation.NONE, 0)))
+						.then(weatherKind("rain", Biome.Precipitation.RAIN))
+						.then(weatherKind("snow", Biome.Precipitation.SNOW)));
+	}
+
+	public static LiteralArgumentBuilder<CommandSourceStack> shake() {
+		return Commands.literal("shake").executes(c -> {
+			int room = target(c, true);
+			RoomEnvServer.shake(c.getSource().getServer(), room, RoomEnvServer.SHAKE_TICKS);
+			c.getSource().sendSuccess(() -> Component.literal("shook room " + room + ": snow for " + RoomEnvServer.SHAKE_TICKS / 20 + " s"), true);
+			return room;
+		});
+	}
+
+	private static LiteralArgumentBuilder<CommandSourceStack> weatherKind(String name, Biome.Precipitation kind) {
+		return Commands.literal(name).executes(c -> weather(c, kind, DEFAULT_WEATHER_TICKS))
+				.then(Commands.argument("duration", TimeArgument.time(1)).executes(c -> weather(c, kind, IntegerArgumentType.getInteger(c, "duration"))));
+	}
+
+	private static int time(CommandContext<CommandSourceStack> c, int timeOfDay) throws CommandSyntaxException {
+		int room = target(c, false);
+		RoomEnvServer.setTimeOfDay(c.getSource().getServer(), room, timeOfDay);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " time of day " + Math.floorMod(timeOfDay, RoomClock.DAY)), true);
+		return room;
+	}
+
+	private static int weather(CommandContext<CommandSourceStack> c, Biome.Precipitation kind, int ticks) throws CommandSyntaxException {
+		int room = target(c, false);
+		RoomEnvServer.setWeather(c.getSource().getServer(), room, kind, ticks, RoomWeather.VANILLA_RAMP);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " weather " + kind.getSerializedName()
+				+ (kind == Biome.Precipitation.NONE ? "" : " for " + ticks + " ticks")), true);
+		return room;
+	}
+
+	private static int query(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+		int room = target(c, false);
+		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
+		if (env == null) {
+			return 0;
+		}
+		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d: time of day %d (day %d), darkening %d, %s %.2f, %d ticks left",
+				room, env.clock.dayTime(), env.clock.totalTicks() / RoomClock.DAY, env.darken, env.weather.precipitation().getSerializedName(),
+				env.weather.rainLevel(1.0F), env.weather.ticksLeft())), false);
+		return env.clock.dayTime();
+	}
+
+	/** The room the command is about; fails when there is none. */
+	private static int target(CommandContext<CommandSourceStack> c, boolean globeFirst) throws CommandSyntaxException {
+		ServerPlayer player = c.getSource().getPlayerOrException();
+		int here = player.level().dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) : -1;
+		if (here > 0 && RoomEnvServer.env(c.getSource().getServer(), here) == null) {
+			here = -1;
+		}
+		if (!globeFirst && here > 0) {
+			return here;
+		}
+		HitResult hit = player.pick(6.0, 1.0F, false);
+		if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
+				&& player.level().getBlockEntity(block.getBlockPos()) instanceof GlobeBlockEntity globe && globe.room() > 0) {
+			return globe.room();
+		}
+		for (int held : Rooms.heldRooms(player)) {
+			return held;
+		}
+		if (here > 0) {
+			return here;
+		}
+		throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(Component.literal("Stand in a room, or look at or hold a globe")).create();
+	}
+
+	private RoomEnvCommands() {
+	}
+}
