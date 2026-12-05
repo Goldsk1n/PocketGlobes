@@ -1,13 +1,12 @@
 Pocket Globes: the art
 Copyright (c) 2026 GoldskinMC. All Rights Reserved.
 
-The MIT licence in LICENSE does not cover the mod's art:
+The PolyForm Shield licence in LICENSE does not cover the mod's art:
 - textures, everything under src/main/resources/assets/pocketglobes/textures/;
-- model add-ons, everything under src/main/resources/assets/pocketglobes/pocketglobes_addons/;
+- block and item models, everything under src/main/resources/assets/pocketglobes/models/ (the globes' shapes);
 - sounds, any sound file under src/main/resources/assets/pocketglobes/sounds/.
 
 You may not copy, change or redistribute them, in this mod or in any other, without written permission.
 
-Modpacks may include the mod's released jar as it is. Resource packs may replace the art with their own. Data packs may
-use the mod's data formats and refer to its art by resource location (for example, a new variant that names an existing
-texture).
+Modpacks may include the mod's released jar as it is. Resource packs may replace the art with their own. Data packs and
+add-ons may use the mod's data formats and refer to its art by resource location.
