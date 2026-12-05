@@ -146,6 +146,22 @@ public final class RoomData extends SavedData {
 		}
 	}
 
+	/** A placed globe moved (by a swap): every player's way back through it follows it. */
+	public void moveGlobe(GlobeRef from, GlobeRef to) {
+		boolean changed = false;
+		for (List<Step> steps : chains.values()) {
+			for (int i = 0; i < steps.size(); i++) {
+				if (steps.get(i).globe.equals(from)) {
+					steps.set(i, new Step(to, steps.get(i).room));
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			setDirty();
+		}
+	}
+
 	public int roomCount() {
 		return rooms.size();
 	}

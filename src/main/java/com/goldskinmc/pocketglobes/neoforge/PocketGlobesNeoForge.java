@@ -10,14 +10,18 @@ import com.goldskinmc.pocketglobes.common.time.RoomRates;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -71,5 +75,10 @@ public final class PocketGlobesNeoForge implements Platform {
 	@Override
 	public boolean isModLoaded(String id) {
 		return ModList.get().isLoaded(id);
+	}
+
+	@Override
+	public boolean mayBreak(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state) {
+		return !CommonHooks.fireBlockBreak(level, player.gameMode.getGameModeForPlayer(), player, pos, state).isCanceled();
 	}
 }

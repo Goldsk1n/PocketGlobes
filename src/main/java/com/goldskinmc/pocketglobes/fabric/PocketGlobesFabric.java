@@ -12,15 +12,19 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Fabric's layer: registration in order, packets, ticks, commands. */
 public final class PocketGlobesFabric implements ModInitializer, Platform {
@@ -51,5 +55,11 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 	@Override
 	public boolean isModLoaded(String id) {
 		return FabricLoader.getInstance().isModLoaded(id);
+	}
+
+	@Override
+	public boolean mayBreak(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state) {
+		return !player.blockActionRestricted(level, pos, player.gameMode.getGameModeForPlayer())
+				&& PlayerBlockBreakEvents.BEFORE.invoker().beforeBlockBreak(level, player, pos, state, level.getBlockEntity(pos));
 	}
 }

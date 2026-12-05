@@ -2,20 +2,31 @@ package com.goldskinmc.pocketglobes.common;
 
 import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
+import com.goldskinmc.pocketglobes.common.swap.Swap;
+import com.goldskinmc.pocketglobes.common.swap.SwapGesture;
 import com.goldskinmc.pocketglobes.common.sync.RoomWatch;
 import com.goldskinmc.pocketglobes.common.time.RoomTimes;
 import net.minecraft.server.MinecraftServer;
 
 /** The server-side hooks each loader calls. */
 public final class PocketGlobesServer {
+	private static boolean resumed;
+
 	public static void tick(MinecraftServer server) {
+		if (!resumed) {
+			resumed = true;
+			Swap.resume(server);
+		}
 		Rooms.tick(server);
+		SwapGesture.tick(server);
 		RoomWatch.tick(server);
 		RoomTimes.tick(server);
 	}
 
 	public static void stopped() {
+		resumed = false;
 		Rooms.serverStopped();
+		SwapGesture.serverStopped();
 		RoomTimes.serverStopped();
 		RoomWatch.serverStopped();
 		HolderIndex.clear();

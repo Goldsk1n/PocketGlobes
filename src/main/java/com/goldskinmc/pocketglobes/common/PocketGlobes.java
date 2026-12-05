@@ -2,6 +2,7 @@ package com.goldskinmc.pocketglobes.common;
 
 import com.goldskinmc.pocketglobes.common.globe.GlobeBlock;
 import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.globe.GlobeItem;
 import com.goldskinmc.pocketglobes.common.room.RoomShellBlock;
 import com.mojang.serialization.Codec;
 import java.util.Set;
@@ -14,7 +15,6 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.TicketType;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -90,7 +90,7 @@ public final class PocketGlobes {
 		block(registrar, "room_floor", ROOM_FLOOR, p -> new RoomShellBlock(p, true), BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
 				.strength(-1.0F, 3_600_000.0F).noLootTable().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
 
-		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new BlockItem(GLOBE.get(),
+		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new GlobeItem(GLOBE.get(),
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe"))).useBlockDescriptionPrefix().stacksTo(1))));
 		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("globe"), () -> GLOBE_ENTITY.set(new BlockEntityType<>(GlobeBlockEntity::new, Set.of(GLOBE.get()))));
 	}

@@ -1,0 +1,22 @@
+{
+  "values": [
+    "minecraft:bedrock",
+    "minecraft:end_portal_frame",
+    "minecraft:end_portal",
+    "minecraft:end_gateway",
+    "minecraft:nether_portal",
+    "minecraft:spawner",
+    "minecraft:trial_spawner",
+    "minecraft:vault",
+    "minecraft:budding_amethyst",
+    "minecraft:reinforced_deepslate",
+    "minecraft:barrier",
+    "minecraft:structure_block",
+    "minecraft:jigsaw",
+    "minecraft:command_block",
+    "minecraft:chain_command_block",
+    "minecraft:repeating_command_block",
+    "pocketglobes:room_wall",
+    "pocketglobes:room_floor"
+  ]
+}

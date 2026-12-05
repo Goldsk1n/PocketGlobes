@@ -5,16 +5,20 @@ import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
+import com.goldskinmc.pocketglobes.common.swap.Swap;
+import com.goldskinmc.pocketglobes.common.swap.SwapSettings;
 import com.goldskinmc.pocketglobes.common.time.PassStats;
 import com.goldskinmc.pocketglobes.common.time.Rate;
 import com.goldskinmc.pocketglobes.common.time.RoomTimes;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,7 +47,48 @@ public final class PocketGlobesCommands {
 							+ ", loaded " + Rooms.ticketedRooms()), false);
 					return 1;
 				}))
-				.then(room()));
+				.then(room())
+				.then(Commands.literal("swap").then(Commands.argument("room", IntegerArgumentType.integer(1)).then(Commands.argument("pos", BlockPosArgument.blockPos())
+						.then(Commands.argument("facing", StringArgumentType.word()).executes(PocketGlobesCommands::swap)))))
+				.then(swaps()));
+	}
+
+	/** {@code swap <room> <pos> <facing>}: the swap a player facing that way would make sneak-using the block at pos. */
+	private static int swap(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		ServerPlayer player = c.getSource().getPlayerOrException();
+		int room = IntegerArgumentType.getInteger(c, "room");
+		Direction facing = Direction.byName(StringArgumentType.getString(c, "facing"));
+		if (facing == null || facing.getAxis().isVertical()) {
+			c.getSource().sendFailure(Component.literal("facing: north, east, south or west"));
+			return 0;
+		}
+		int size = RoomData.get(c.getSource().getServer()).room(room).map(RoomData.Room::size).orElse(0);
+		Swap.Plan plan = Swap.Plan.of(room, size, player.level().dimension(), BlockPosArgument.getLoadedBlockPos(c, "pos"), facing);
+		Component refused = Swap.check(player, plan);
+		if (refused != null) {
+			c.getSource().sendFailure(refused);
+			return 0;
+		}
+		if (!Swap.run(c.getSource().getServer(), plan)) {
+			c.getSource().sendFailure(Component.translatable("pocketglobes.swap.failed"));
+			return 0;
+		}
+		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "swapped room %d with %s (%.1f ms)", room,
+				plan.min().toShortString(), Swap.lastNanos / 1e6)), true);
+		return 1;
+	}
+
+	/** {@code swaps on|off|operators}: who may swap in this world. */
+	private static LiteralArgumentBuilder<CommandSourceStack> swaps() {
+		LiteralArgumentBuilder<CommandSourceStack> swaps = Commands.literal("swaps");
+		for (SwapSettings.Mode mode : SwapSettings.Mode.values()) {
+			swaps.then(Commands.literal(mode.name().toLowerCase(Locale.ROOT)).executes(c -> {
+				SwapSettings.get(c.getSource().getServer()).setMode(mode);
+				c.getSource().sendSuccess(() -> Component.literal("swaps: " + mode.name().toLowerCase(Locale.ROOT)), true);
+				return 1;
+			}));
+		}
+		return swaps;
 	}
 
 	/** {@code room rate <rate>} and {@code room stats [room]}: for the globe looked at, else the room stood in. */

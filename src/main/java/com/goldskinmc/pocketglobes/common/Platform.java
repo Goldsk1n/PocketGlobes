@@ -1,7 +1,10 @@
 package com.goldskinmc.pocketglobes.common;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** What the shared code needs from a loader. */
 public interface Platform {
@@ -9,4 +12,10 @@ public interface Platform {
 	void send(ServerPlayer player, CustomPacketPayload payload);
 
 	boolean isModLoaded(String id);
+
+	/**
+	 * Whether the player may break this block here, as far as other mods say: the loader's block-break check, which claim
+	 * and protection mods veto. Nothing is broken.
+	 */
+	boolean mayBreak(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state);
 }

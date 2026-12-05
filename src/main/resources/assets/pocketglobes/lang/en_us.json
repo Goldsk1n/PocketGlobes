@@ -1,5 +1,20 @@
 {
   "block.pocketglobes.globe": "Pocket Globe",
   "block.pocketglobes.room_wall": "Room Wall",
-  "block.pocketglobes.room_floor": "Room Floor"
+  "block.pocketglobes.room_floor": "Room Floor",
+  "pocketglobes.swap.confirm": "Sneak + use the same block again to swap the globe's room with this box",
+  "pocketglobes.swap.done": "Swapped",
+  "pocketglobes.swap.failed": "The swap could not be done; nothing changed",
+  "pocketglobes.swap.off": "Swapping is turned off in this world",
+  "pocketglobes.swap.operators": "Only operators may swap in this world",
+  "pocketglobes.swap.not_here": "Globes cannot swap here",
+  "pocketglobes.swap.height": "The box would reach past the world's top or bottom",
+  "pocketglobes.swap.border": "The box would cross the world border",
+  "pocketglobes.swap.unloaded": "Part of the box is not loaded",
+  "pocketglobes.swap.no_room": "This globe has no room to swap",
+  "pocketglobes.swap.player_in_box": "%s is standing in the box",
+  "pocketglobes.swap.player_in_room": "%s is inside the globe",
+  "pocketglobes.swap.immovable": "%s at %s cannot be moved",
+  "pocketglobes.swap.immovable_inside": "%s inside the globe cannot be moved",
+  "pocketglobes.swap.protected": "You may not break blocks at %s"
 }
