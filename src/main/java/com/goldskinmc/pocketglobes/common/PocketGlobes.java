@@ -1,0 +1,102 @@
+package com.goldskinmc.pocketglobes.common;
+
+import com.goldskinmc.pocketglobes.common.globe.GlobeBlock;
+import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.room.RoomShellBlock;
+import com.mojang.serialization.Codec;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** The mod's constants and content, shared by the loaders. */
+public final class PocketGlobes {
+	public static final String ID = "pocketglobes";
+	public static final Logger LOG = LoggerFactory.getLogger("Pocket Globes");
+	public static Platform platform;
+
+	/** The pocket dimension every room lives in. */
+	public static final ResourceKey<Level> POCKET = ResourceKey.create(Registries.DIMENSION, id("pocket"));
+
+	public static final Ref<Block> GLOBE = new Ref<>();
+	public static final Ref<Block> ROOM_WALL = new Ref<>();
+	public static final Ref<Block> ROOM_FLOOR = new Ref<>();
+	public static final Ref<Item> GLOBE_ITEM = new Ref<>();
+	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
+	/** The room a globe item opens: only an id, never the room's contents. */
+	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
+	/** Keeps a reached room loaded and ticking; never saved, worked out again each second ({@code Rooms.tick}). */
+	public static final Ref<TicketType> ROOM_TICKET = new Ref<>();
+
+	public static Identifier id(String path) {
+		return Identifier.fromNamespaceAndPath(ID, path);
+	}
+
+	/**
+	 * How a loader registers into a vanilla registry. Values come as suppliers, made only when the loader calls them: NeoForge
+	 * refuses an {@code Item} built before its registry's {@code RegisterEvent}.
+	 */
+	public interface Registrar {
+		<T> void register(ResourceKey<? extends Registry<T>> registry, Identifier id, Supplier<T> value);
+	}
+
+	/** Holds a registered value once its registry made it. */
+	public static final class Ref<T> {
+		private T value;
+
+		public T get() {
+			if (value == null) {
+				throw new IllegalStateException("not registered yet");
+			}
+			return value;
+		}
+
+		T set(T value) {
+			this.value = value;
+			return value;
+		}
+	}
+
+	public static void register(Registrar registrar) {
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("room"), () -> ROOM.set(DataComponentType.<Integer>builder()
+				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION)));
+
+		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F)
+				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
+		// The shell: walls and roof the player walks through to leave, an unbreakable floor under the room
+		block(registrar, "room_wall", ROOM_WALL, p -> new RoomShellBlock(p, false), BlockBehaviour.Properties.of().mapColor(MapColor.NONE)
+				.strength(-1.0F, 3_600_000.0F).noLootTable().noCollision().noOcclusion().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
+		block(registrar, "room_floor", ROOM_FLOOR, p -> new RoomShellBlock(p, true), BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
+				.strength(-1.0F, 3_600_000.0F).noLootTable().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
+
+		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new BlockItem(GLOBE.get(),
+				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe"))).useBlockDescriptionPrefix().stacksTo(1))));
+		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("globe"), () -> GLOBE_ENTITY.set(new BlockEntityType<>(GlobeBlockEntity::new, Set.of(GLOBE.get()))));
+	}
+
+	private static void block(Registrar registrar, String name, Ref<Block> ref, Function<BlockBehaviour.Properties, Block> factory,
+			BlockBehaviour.Properties properties) {
+		registrar.register(Registries.BLOCK, id(name), () -> ref.set(factory.apply(properties.setId(ResourceKey.create(Registries.BLOCK, id(name))))));
+	}
+
+	private PocketGlobes() {
+	}
+}

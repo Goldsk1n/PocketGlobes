@@ -1,0 +1,71 @@
+package com.goldskinmc.pocketglobes.neoforge;
+
+import com.goldskinmc.pocketglobes.common.Platform;
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.PocketGlobesCommands;
+import com.goldskinmc.pocketglobes.common.PocketGlobesServer;
+import com.goldskinmc.pocketglobes.common.sync.Payloads;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import net.minecraft.core.Registry;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
+
+/** NeoForge's layer: registration in each registry's event, packets, ticks, commands. */
+@Mod(PocketGlobes.ID)
+public final class PocketGlobesNeoForge implements Platform {
+	private record Pending(ResourceKey<? extends Registry<?>> registry, Identifier id, Supplier<?> value) {
+	}
+
+	public PocketGlobesNeoForge(IEventBus modBus) {
+		PocketGlobes.platform = this;
+		List<Pending> pending = new ArrayList<>();
+		PocketGlobes.register(new PocketGlobes.Registrar() {
+			@Override
+			public <T> void register(ResourceKey<? extends Registry<T>> registry, Identifier id, Supplier<T> value) {
+				pending.add(new Pending(registry, id, value));
+			}
+		});
+		modBus.addListener(RegisterEvent.class, event -> {
+			for (Pending p : pending) {
+				if (p.registry.equals(event.getRegistryKey())) {
+					registerRaw(event, p);
+				}
+			}
+		});
+		modBus.addListener(RegisterPayloadHandlersEvent.class, event -> event.registrar("1")
+				.playToClient(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC, (payload, context) -> Payloads.onSnapshot.accept(payload))
+				.playToClient(Payloads.Entities.TYPE, Payloads.Entities.CODEC, (payload, context) -> Payloads.onEntities.accept(payload)));
+		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));
+		NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> PocketGlobesServer.stopped());
+		NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> PocketGlobesCommands.register(event.getDispatcher()));
+	}
+
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static void registerRaw(RegisterEvent event, Pending p) {
+		event.register((ResourceKey) p.registry, p.id, (Supplier) p.value);
+	}
+
+	@Override
+	public void send(ServerPlayer player, CustomPacketPayload payload) {
+		PacketDistributor.sendToPlayer(player, payload);
+	}
+
+	@Override
+	public boolean isModLoaded(String id) {
+		return ModList.get().isLoaded(id);
+	}
+}

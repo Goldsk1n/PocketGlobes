@@ -1,0 +1,51 @@
+package com.goldskinmc.pocketglobes.fabric;
+
+import com.goldskinmc.pocketglobes.common.Platform;
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.PocketGlobesCommands;
+import com.goldskinmc.pocketglobes.common.PocketGlobesServer;
+import com.goldskinmc.pocketglobes.common.sync.Payloads;
+import java.util.function.Supplier;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+
+/** Fabric's layer: registration in order, packets, ticks, commands. */
+public final class PocketGlobesFabric implements ModInitializer, Platform {
+	@Override
+	@SuppressWarnings("unchecked")
+	public void onInitialize() {
+		PocketGlobes.platform = this;
+		PocketGlobes.register(new PocketGlobes.Registrar() {
+			@Override
+			public <T> void register(ResourceKey<? extends Registry<T>> registry, Identifier id, Supplier<T> value) {
+				Registry.register((Registry<T>) BuiltInRegistries.REGISTRY.getValue(registry.identifier()), id, value.get());
+			}
+		});
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.Entities.TYPE, Payloads.Entities.CODEC);
+		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PocketGlobesServer.stopped());
+		CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> PocketGlobesCommands.register(dispatcher));
+	}
+
+	@Override
+	public void send(ServerPlayer player, CustomPacketPayload payload) {
+		ServerPlayNetworking.send(player, payload);
+	}
+
+	@Override
+	public boolean isModLoaded(String id) {
+		return FabricLoader.getInstance().isModLoaded(id);
+	}
+}

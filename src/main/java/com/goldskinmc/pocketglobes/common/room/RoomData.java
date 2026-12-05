@@ -1,0 +1,122 @@
+package com.goldskinmc.pocketglobes.common.room;
+
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+/**
+ * Every room and every player's way back, saved with the world (not with a dimension). A room is only its id and size;
+ * its blocks are ordinary chunks of the pocket dimension. A player's chain is the globes they went in through, outermost
+ * first: leaving goes back up it (Parabox rules).
+ */
+public final class RoomData extends SavedData {
+	/** One room: its size and the last globe it was entered through or placed as (where a player with no chain leaves to). */
+	public record Room(int id, int size, Optional<GlobeRef> home) {
+		static final Codec<Room> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.INT.fieldOf("id").forGetter(Room::id),
+				Codec.INT.fieldOf("size").forGetter(Room::size),
+				GlobeRef.CODEC.optionalFieldOf("home").forGetter(Room::home)).apply(i, Room::new));
+	}
+
+	/** One step of a player's way in: the globe they used and the room it opened. */
+	public record Step(GlobeRef globe, int room) {
+		static final Codec<Step> CODEC = RecordCodecBuilder.create(i -> i.group(
+				GlobeRef.CODEC.fieldOf("globe").forGetter(Step::globe),
+				Codec.INT.fieldOf("room").forGetter(Step::room)).apply(i, Step::new));
+	}
+
+	private record Chain(UUID player, List<Step> steps) {
+		static final Codec<Chain> CODEC = RecordCodecBuilder.create(i -> i.group(
+				UUIDUtil.CODEC.fieldOf("player").forGetter(Chain::player),
+				Step.CODEC.listOf().fieldOf("steps").forGetter(Chain::steps)).apply(i, Chain::new));
+	}
+
+	public static final Codec<RoomData> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.INT.fieldOf("next_id").forGetter(d -> d.nextId),
+			Room.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
+			Chain.CODEC.listOf().fieldOf("chains").forGetter(d -> d.chains.entrySet().stream().map(e -> new Chain(e.getKey(), e.getValue())).toList())
+	).apply(i, RoomData::new));
+
+	// The command storage fixer leaves unknown data as it is; saved data of a mod has no fixer of its own
+	public static final SavedDataType<RoomData> TYPE = new SavedDataType<>(PocketGlobes.id("rooms"), RoomData::new, CODEC, DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
+
+	private int nextId;
+	private final Map<Integer, Room> rooms = new HashMap<>();
+	private final Map<UUID, List<Step>> chains = new HashMap<>();
+
+	public RoomData() {
+		nextId = 1;   // room 0's grid cell is round the dimension's origin; left empty
+	}
+
+	private RoomData(int nextId, List<Room> rooms, List<Chain> chains) {
+		this.nextId = nextId;
+		rooms.forEach(r -> this.rooms.put(r.id, r));
+		chains.forEach(c -> this.chains.put(c.player, new ArrayList<>(c.steps)));
+	}
+
+	public static RoomData get(MinecraftServer server) {
+		return server.getDataStorage().computeIfAbsent(TYPE);
+	}
+
+	public Room create(int size) {
+		Room room = new Room(nextId++, size, Optional.empty());
+		rooms.put(room.id, room);
+		setDirty();
+		return room;
+	}
+
+	public Optional<Room> room(int id) {
+		return Optional.ofNullable(rooms.get(id));
+	}
+
+	public void setHome(int id, GlobeRef home) {
+		Room room = rooms.get(id);
+		if (room != null && !room.home.equals(Optional.of(home))) {
+			rooms.put(id, new Room(id, room.size, Optional.of(home)));
+			setDirty();
+		}
+	}
+
+	public List<Step> chain(UUID player) {
+		return chains.getOrDefault(player, List.of());
+	}
+
+	public void push(UUID player, Step step) {
+		chains.computeIfAbsent(player, p -> new ArrayList<>()).add(step);
+		setDirty();
+	}
+
+	public Optional<Step> pop(UUID player) {
+		List<Step> chain = chains.get(player);
+		if (chain == null || chain.isEmpty()) {
+			return Optional.empty();
+		}
+		Step step = chain.removeLast();
+		if (chain.isEmpty()) {
+			chains.remove(player);
+		}
+		setDirty();
+		return Optional.of(step);
+	}
+
+	public void clearChain(UUID player) {
+		if (chains.remove(player) != null) {
+			setDirty();
+		}
+	}
+
+	public int roomCount() {
+		return rooms.size();
+	}
+}

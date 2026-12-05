@@ -1,0 +1,135 @@
+package com.goldskinmc.pocketglobes.common.client;
+
+import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import org.joml.Vector3f;
+
+/**
+ * Draws a room inside a globe: its baked blocks, its entities, and the globes standing in it, each drawing its own room the
+ * same way, smaller, until a globe would be under {@link #MIN_PIXELS} pixels on screen or {@link #MAX_DEPTH} levels deep.
+ * Everything goes through the frame's submit collector, so it is drawn and depth-tested with the world.
+ *
+ * <p>The caller's pose stack maps the globe's block (0..1) to the camera; {@link #FIT} and {@link #FLOOR} place the room in the
+ * glass.
+ */
+public final class MiniatureRenderer {
+	/** How wide the room is drawn, in the globe's block: the glass's inside. */
+	public static final float FIT = 11f / 16f;
+	/** The height of the room's floor in the globe's block: the top of the base. */
+	public static final float FLOOR = 3.5f / 16f;
+	public static final int MAX_DEPTH = 4;
+	public static final float MIN_PIXELS = 3f;
+	/** Time spent submitting miniatures this frame and the last, in ns, for the tests' frame budget. */
+	public static long frameNanos, lastFrameNanos;
+	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;
+	private static long frameMarker = -1;
+
+	public static void submitGlobe(int room, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		long t0 = System.nanoTime();
+		Minecraft mc = Minecraft.getInstance();
+		long frame = mc.getFrameTimeNs();
+		if (frame != frameMarker) {
+			frameMarker = frame;
+			lastFrameNanos = frameNanos;
+			lastGlobesDrawn = globesDrawn;
+			lastDeepest = deepest;
+			frameNanos = 0;
+			globesDrawn = 0;
+			deepest = 0;
+		}
+		try {
+			submitRoom(room, pose, collector, camera, 1);
+		} finally {
+			frameNanos += System.nanoTime() - t0;
+		}
+	}
+
+	private static void submitRoom(int room, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
+		RoomMesh mesh = ClientRooms.mesh(room);
+		RoomSnapshot snapshot = ClientRooms.snapshot(room);
+		if (mesh == null || snapshot == null) {
+			return;
+		}
+		globesDrawn++;
+		deepest = Math.max(deepest, depth);
+		float scale = FIT / mesh.size;
+		pose.pushPose();
+		pose.translate(0.5f - FIT / 2, FLOOR, 0.5f - FIT / 2);
+		pose.scale(scale, scale, scale);
+		submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
+		submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
+		submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+		submitEntities(room, snapshot, pose, collector, camera);
+		// The globes inside, each drawing its own room, while they are big enough on screen to see
+		int s = snapshot.size();
+		int[] cells = snapshot.globeCells();
+		int[] rooms = snapshot.globeRooms();
+		for (int i = 0; i < cells.length; i++) {
+			int x = cells[i] % s, z = cells[i] / s % s, y = cells[i] / (s * s);
+			pose.pushPose();
+			pose.translate(x, y, z);
+			if (depth < MAX_DEPTH && pixels(pose) >= MIN_PIXELS) {
+				submitRoom(rooms[i], pose, collector, camera, depth + 1);
+			}
+			pose.popPose();
+		}
+		pose.popPose();
+	}
+
+	/** How many pixels across the unit block at the pose's origin is on screen, roughly. */
+	private static float pixels(PoseStack pose) {
+		var m = pose.last().pose();
+		Vector3f centre = m.transformPosition(0.5f, 0.5f, 0.5f, new Vector3f());
+		Vector3f edge = m.transformPosition(1.5f, 0.5f, 0.5f, new Vector3f());
+		float width = edge.distance(centre);
+		float distance = Math.max(0.05f, centre.length());
+		Minecraft mc = Minecraft.getInstance();
+		double fov = Math.toRadians(mc.options.fov().get());
+		float pixelsPerUnit = (float) (mc.getWindow().getHeight() / (2 * Math.tan(fov / 2)));
+		return width / distance * pixelsPerUnit;
+	}
+
+	private static void submitLayer(RoomMesh mesh, ChunkSectionLayer layer, RenderType type, PoseStack pose, SubmitNodeCollector collector) {
+		RoomMesh.Layer data = mesh.layer(layer);
+		if (data != null && data.vertices() > 0) {
+			collector.submitCustomGeometry(pose, type, data::write);
+		}
+	}
+
+	private static void submitEntities(int room, RoomSnapshot snapshot, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		Minecraft mc = Minecraft.getInstance();
+		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
+		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		int s = snapshot.size();
+		for (Entity entity : ClientRooms.entities(room)) {
+			try {
+				EntityRenderState state = dispatcher.extractEntity(entity, partial);
+				double x = Mth.lerp(partial, entity.xOld, entity.getX());
+				double y = Mth.lerp(partial, entity.yOld, entity.getY());
+				double z = Mth.lerp(partial, entity.zOld, entity.getZ());
+				int cx = Mth.clamp(Mth.floor(x), 0, s - 1), cy = Mth.clamp(Mth.floor(y + 0.5), 0, s - 1), cz = Mth.clamp(Mth.floor(z), 0, s - 1);
+				state.lightCoords = LightCoordsUtil.pack(snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
+				state.shadowPieces.clear();
+				state.shadowRadius = 0;
+				state.nameTag = null;
+				dispatcher.submit(state, camera, x, y, z, pose, collector);
+			} catch (Throwable ignored) {
+				// an entity that cannot be drawn outside its level is left out
+			}
+		}
+	}
+
+	private MiniatureRenderer() {
+	}
+}

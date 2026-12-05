@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "${mod_id}",
+	"version": "${mod_version}",
+	"name": "${mod_name}",
+	"description": "Snow globes that hold whole rooms: build inside, then place or carry the globe and watch the room live in the glass.",
+	"authors": ["GoldskinMC"],
+	"license": "${mod_license}",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["com.goldskinmc.pocketglobes.fabric.PocketGlobesFabric"],
+		"client": ["com.goldskinmc.pocketglobes.fabric.PocketGlobesFabricClient"]
+	},
+	"depends": {
+		"fabricloader": ">=${fabric_loader}",
+		"minecraft": "${minecraft_range}",
+		"java": ">=${java}",
+		"fabric-api": ">=${fabric_api}"
+	}
+}
