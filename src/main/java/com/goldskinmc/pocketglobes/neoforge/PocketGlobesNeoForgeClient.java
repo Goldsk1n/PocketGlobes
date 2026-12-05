@@ -3,8 +3,8 @@ package com.goldskinmc.pocketglobes.neoforge;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.client.ClientRoomEnvs;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
-import com.goldskinmc.pocketglobes.common.client.GlobeItemRenderer;
-import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
+import com.goldskinmc.pocketglobes.common.client.RoomHolderItemRenderer;
+import com.goldskinmc.pocketglobes.common.client.RoomHolderRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
@@ -30,9 +30,9 @@ public final class PocketGlobesNeoForgeClient {
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
-				event -> event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), GlobeRenderer::new));
+				event -> event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new));
 		modBus.addListener(RegisterSpecialModelRendererEvent.class,
-				event -> event.register(GlobeItemRenderer.ID, GlobeItemRenderer.Unbaked.MAP_CODEC));
+				event -> event.register(RoomHolderItemRenderer.ID, RoomHolderItemRenderer.Unbaked.MAP_CODEC));
 		NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> ClientRooms.tick());
 		// Rooms' blocks drawn from buffers on the graphics card: a renderer for each dispatcher that asks
 		NeoForge.EVENT_BUS.addListener(RegisterFeatureRenderersEvent.class,

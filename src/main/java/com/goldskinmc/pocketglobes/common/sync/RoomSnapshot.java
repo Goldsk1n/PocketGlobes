@@ -1,6 +1,6 @@
 package com.goldskinmc.pocketglobes.common.sync;
 
-import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * the globes standing in it (so the client can draw them inside, recursively). Sent whole whenever it changes, run-length
  * coded: a 16³ room of grass and air is under a kilobyte. Cells are indexed {@code (y * size + z) * size + x}.
  */
-public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] globeCells, int[] globeRooms) {
+public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms) {
 	public static final StreamCodec<RegistryFriendlyByteBuf, RoomSnapshot> CODEC = StreamCodec.of(RoomSnapshot::write, RoomSnapshot::read);
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 
@@ -43,8 +43,8 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	}
 
 	public boolean sameContent(RoomSnapshot other) {
-		return other != null && other.size == size && Arrays.equals(other.light, light) && Arrays.equals(other.globeRooms, globeRooms)
-				&& Arrays.equals(other.globeCells, globeCells) && sameCells(other);
+		return other != null && other.size == size && Arrays.equals(other.light, light) && Arrays.equals(other.holderRooms, holderRooms)
+				&& Arrays.equals(other.holderCells, holderCells) && sameCells(other);
 	}
 
 	private boolean sameCells(RoomSnapshot other) {
@@ -57,7 +57,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	}
 
 	public RoomSnapshot withVersion(int version) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, globeCells, globeRooms);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
 	}
 
 	/** Reads a loaded room from the pocket dimension. */
@@ -68,8 +68,8 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		byte[] light = new byte[n];
 		List<BlockState> palette = new ArrayList<>();
 		Map<BlockState, Integer> ids = new HashMap<>();
-		List<Integer> globeCells = new ArrayList<>();
-		List<Integer> globeRooms = new ArrayList<>();
+		List<Integer> holderCells = new ArrayList<>();
+		List<Integer> holderRooms = new ArrayList<>();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		int i = 0;
 		for (int y = 0; y < size; y++) {
@@ -85,14 +85,14 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 					}
 					cells[i] = id;
 					light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
-					if (state.hasBlockEntity() && pocket.getBlockEntity(p) instanceof GlobeBlockEntity globe && globe.room() > 0) {
-						globeCells.add(i);
-						globeRooms.add(globe.room());
+					if (state.hasBlockEntity() && pocket.getBlockEntity(p) instanceof RoomHolder holder && holder.room() > 0) {
+						holderCells.add(i);
+						holderRooms.add(holder.room());
 					}
 				}
 			}
 		}
-		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(globeCells), toArray(globeRooms));
+		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms));
 	}
 
 	private static int[] toArray(List<Integer> list) {
@@ -113,10 +113,10 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 			light[i] = s.light[i] & 0xFF;
 		}
 		writeRuns(buf, light);
-		VarInt.write(buf, s.globeCells.length);
-		for (int i = 0; i < s.globeCells.length; i++) {
-			VarInt.write(buf, s.globeCells[i]);
-			VarInt.write(buf, s.globeRooms[i]);
+		VarInt.write(buf, s.holderCells.length);
+		for (int i = 0; i < s.holderCells.length; i++) {
+			VarInt.write(buf, s.holderCells[i]);
+			VarInt.write(buf, s.holderRooms[i]);
 		}
 	}
 
@@ -143,13 +143,13 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 			}
 		}
 		int globes = VarInt.read(buf);
-		int[] globeCells = new int[globes];
-		int[] globeRooms = new int[globes];
+		int[] holderCells = new int[globes];
+		int[] holderRooms = new int[globes];
 		for (int i = 0; i < globes; i++) {
-			globeCells[i] = VarInt.read(buf);
-			globeRooms[i] = VarInt.read(buf);
+			holderCells[i] = VarInt.read(buf);
+			holderRooms[i] = VarInt.read(buf);
 		}
-		return new RoomSnapshot(room, size, version, palette, cells, light, globeCells, globeRooms);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
 	}
 
 	private static void writeRuns(RegistryFriendlyByteBuf buf, int[] values) {

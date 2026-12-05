@@ -1,7 +1,7 @@
 package com.goldskinmc.pocketglobes.common;
 
 import com.goldskinmc.pocketglobes.common.env.RoomEnvCommands;
-import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
@@ -64,7 +64,7 @@ public final class PocketGlobesCommands {
 		}
 		HitResult hit = player.pick(player.blockInteractionRange(), 0, false);
 		if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
-				&& player.level().getBlockEntity(block.getBlockPos()) instanceof GlobeBlockEntity globe && globe.room() > 0) {
+				&& player.level().getBlockEntity(block.getBlockPos()) instanceof RoomHolder globe && globe.room() > 0) {
 			return globe.room();
 		}
 		if (player.level().dimension() == PocketGlobes.POCKET) {

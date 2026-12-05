@@ -1,6 +1,6 @@
 package com.goldskinmc.pocketglobes.common;
 
-import com.goldskinmc.pocketglobes.common.globe.GlobeIndex;
+import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.sync.RoomWatch;
 import com.goldskinmc.pocketglobes.common.time.RoomTimes;
@@ -18,7 +18,7 @@ public final class PocketGlobesServer {
 		Rooms.serverStopped();
 		RoomTimes.serverStopped();
 		RoomWatch.serverStopped();
-		GlobeIndex.clear();
+		HolderIndex.clear();
 	}
 
 	private PocketGlobesServer() {

@@ -1,6 +1,8 @@
 package com.goldskinmc.pocketglobes.common.globe;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
@@ -19,7 +21,6 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -29,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * A globe placed as a block. Its room is shown live inside the glass (the client's {@code MiniatureRenderer}). Sneak-use with
  * an empty hand goes in. A globe placed without a room (a fresh one) makes a 16³ room at once.
  */
-public final class GlobeBlock extends BaseEntityBlock {
+public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock {
 	private static final VoxelShape SHAPE = Shapes.box(1 / 16.0, 0, 1 / 16.0, 15 / 16.0, 15 / 16.0, 15 / 16.0);
 	public static final int DEFAULT_SIZE = 16;
 
@@ -40,6 +41,11 @@ public final class GlobeBlock extends BaseEntityBlock {
 	@Override
 	public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
 		return new GlobeBlockEntity(pos, state);
+	}
+
+	@Override
+	public MiniatureFrame frame(BlockState state) {
+		return MiniatureFrame.GLOBE;
 	}
 
 	@Override
@@ -70,7 +76,7 @@ public final class GlobeBlock extends BaseEntityBlock {
 		}
 		if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe
 				&& globe.room() > 0) {
-			Rooms.enter(serverPlayer, GlobeRef.placed(GlobalPos.of(level.dimension(), pos)), Vec3.atCenterOf(pos), globe.room());
+			Rooms.enter(serverPlayer, GlobeRef.placed(GlobalPos.of(level.dimension(), pos)), globe.bounds().getCenter(), globe.room());
 		}
 		return InteractionResult.SUCCESS;
 	}

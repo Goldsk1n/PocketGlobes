@@ -1,6 +1,8 @@
 package com.goldskinmc.pocketglobes.common.globe;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentGetter;
@@ -20,13 +22,14 @@ import org.jspecify.annotations.Nullable;
  * A placed globe: only the id of its room (0 until the room is made). The item carries the same id as a data component, so
  * breaking and placing a globe keeps its room, and no globe ever carries the room's contents.
  */
-public final class GlobeBlockEntity extends BlockEntity {
+public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	private int room;
 
 	public GlobeBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.GLOBE_ENTITY.get(), pos, state);
 	}
 
+	@Override
 	public int room() {
 		return room;
 	}
@@ -42,19 +45,19 @@ public final class GlobeBlockEntity extends BlockEntity {
 	@Override
 	public void setLevel(Level level) {
 		super.setLevel(level);
-		GlobeIndex.add(this);
+		HolderIndex.add(this, level);
 	}
 
 	@Override
 	public void clearRemoved() {
 		super.clearRemoved();
-		GlobeIndex.add(this);
+		HolderIndex.add(this, level);
 	}
 
 	@Override
 	public void setRemoved() {
 		super.setRemoved();
-		GlobeIndex.remove(this);
+		HolderIndex.remove(this, level);
 	}
 
 	@Override

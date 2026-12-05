@@ -2,6 +2,7 @@ package com.goldskinmc.pocketglobes.common.client;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
+import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.HashMap;
@@ -23,7 +24,7 @@ import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A globe's room as its own sky and light show it: a backdrop inside the glass in the room's sky colour (warmed by the
+ * A holder's room as its own sky and light show it: a backdrop inside the glass in the room's sky colour (warmed by the
  * sunrise colour on the sun's side), the sun, moon and stars at the room's angles, falling snow or rain while the room has
  * it, and the room's blocks lit by the room's time rather than the world's around the globe.
  *
@@ -38,9 +39,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MiniatureSky {
 	private static final Identifier WHITE = PocketGlobes.id("textures/misc/white.png");
-	// The glass's inside, in the globe's block (the glass is at 2 and 14 pixels, the base's top at 3, the lid at 13.5)
-	private static final float MIN = 2.2F / 16, MAX = 13.8F / 16, BOTTOM = 3.0F / 16, TOP = 13.35F / 16;
-	private static final float CX = 0.5F, CZ = 0.5F;
 	private static final int GRID = 4;
 	private static final int STARS = 40;
 	private static final int FLAKES = 56;
@@ -50,8 +48,8 @@ public final class MiniatureSky {
 
 	private static final Map<Integer, Light> LIGHTS = new HashMap<>();
 
-	/** Draws the room's sky inside the glass; the pose maps the globe's block (0..1). */
-	public static void submit(int room, PoseStack pose, SubmitNodeCollector collector) {
+	/** Draws the room's sky in the frame's sky box; the pose maps the holder's block units. */
+	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector) {
 		RoomEnv env = ClientRoomEnvs.get(room);
 		if (env == null) {
 			return;
@@ -67,57 +65,58 @@ public final class MiniatureSky {
 		var level = Minecraft.getInstance().level;
 		float time = (level == null ? 0 : level.getGameTime()) + partial;
 		collector.submitCustomGeometry(pose, RenderTypes.entitySolid(WHITE), (p, out) -> {
-			backdrop(p, out, sky, sunrise, sunAngle);
+			backdrop(f, p, out, sky, sunrise, sunAngle);
 			if (stars > 0) {
-				stars(p, out, sky, stars * (1 - rain));
+				stars(f, p, out, sky, stars * (1 - rain));
 			}
-			body(p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
-			body(p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+			body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
+			body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
 			if (falling != Biome.Precipitation.NONE && rain > 0) {
-				precipitation(p, out, falling, rain, time);
+				precipitation(f, p, out, falling, rain, time);
 			}
 		});
 	}
 
-	/** The five inner faces of a box in the glass, each turned inward, so from outside only the far ones draw (culled). */
-	private static void backdrop(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle) {
+	/** The five inner faces of the sky box, each turned inward, so from outside only the far ones draw (culled). */
+	private static void backdrop(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle) {
+		float minX = f.skyMinX(), maxX = f.skyMaxX(), minZ = f.skyMinZ(), maxZ = f.skyMaxZ(), bottom = f.skyBottom(), top = f.skyTop();
 		float side = Mth.sin(sunAngle) > 0 ? -1 : 1;   // the sun's direction is (-sin, cos, 0): it sets in the west
 		// The walls turned away from the camera are culled by the GPU: not written at all (poses are camera-relative, so
 		// the camera is the pose's origin). From outside, two or three of the five are left.
 		Vector3f eye = new Matrix4f(p.pose()).invert().transformPosition(new Vector3f());
-		boolean north = eye.z > MIN, south = eye.z < MAX, west = eye.x > MIN, east = eye.x < MAX, top = eye.y < TOP;
+		boolean north = eye.z > minZ, south = eye.z < maxZ, west = eye.x > minX, east = eye.x < maxX, up = eye.y < top;
 		for (int i = 0; i < GRID; i++) {
 			for (int j = 0; j < GRID; j++) {
 				float a0 = (float) i / GRID, a1 = (float) (i + 1) / GRID, b0 = (float) j / GRID, b1 = (float) (j + 1) / GRID;
-				float x0 = Mth.lerp(a0, MIN, MAX), x1 = Mth.lerp(a1, MIN, MAX), y0 = Mth.lerp(b0, BOTTOM, TOP), y1 = Mth.lerp(b1, BOTTOM, TOP);
-				float z0 = Mth.lerp(a0, MIN, MAX), z1 = Mth.lerp(a1, MIN, MAX);
+				float x0 = Mth.lerp(a0, minX, maxX), x1 = Mth.lerp(a1, minX, maxX), y0 = Mth.lerp(b0, bottom, top), y1 = Mth.lerp(b1, bottom, top);
+				float z0 = Mth.lerp(a0, minZ, maxZ), z1 = Mth.lerp(a1, minZ, maxZ);
 				// north and south walls (x across), west and east walls (z across), the top (x and z)
 				if (north) {
-					skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MIN, x1, y0, MIN, x1, y1, MIN, x0, y1, MIN}, 0, 0, 1);
+					skyQuad(f, p, out, sky, sunrise, side, new float[] {x0, y0, minZ, x1, y0, minZ, x1, y1, minZ, x0, y1, minZ}, 0, 0, 1);
 				}
 				if (south) {
-					skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MAX, x1, y0, MAX, x1, y1, MAX, x0, y1, MAX}, 0, 0, -1);
+					skyQuad(f, p, out, sky, sunrise, side, new float[] {x0, y0, maxZ, x1, y0, maxZ, x1, y1, maxZ, x0, y1, maxZ}, 0, 0, -1);
 				}
 				if (west) {
-					skyQuad(p, out, sky, sunrise, side, new float[] {MIN, y0, z0, MIN, y0, z1, MIN, y1, z1, MIN, y1, z0}, 1, 0, 0);
+					skyQuad(f, p, out, sky, sunrise, side, new float[] {minX, y0, z0, minX, y0, z1, minX, y1, z1, minX, y1, z0}, 1, 0, 0);
 				}
 				if (east) {
-					skyQuad(p, out, sky, sunrise, side, new float[] {MAX, y0, z0, MAX, y0, z1, MAX, y1, z1, MAX, y1, z0}, -1, 0, 0);
+					skyQuad(f, p, out, sky, sunrise, side, new float[] {maxX, y0, z0, maxX, y0, z1, maxX, y1, z1, maxX, y1, z0}, -1, 0, 0);
 				}
-				if (top) {
-					float tz0 = Mth.lerp(b0, MIN, MAX), tz1 = Mth.lerp(b1, MIN, MAX);
-					skyQuad(p, out, sky, sunrise, side, new float[] {x0, TOP, tz0, x1, TOP, tz0, x1, TOP, tz1, x0, TOP, tz1}, 0, -1, 0);
+				if (up) {
+					float tz0 = Mth.lerp(b0, minZ, maxZ), tz1 = Mth.lerp(b1, minZ, maxZ);
+					skyQuad(f, p, out, sky, sunrise, side, new float[] {x0, top, tz0, x1, top, tz0, x1, top, tz1, x0, top, tz1}, 0, -1, 0);
 				}
 			}
 		}
 	}
 
-	private static void skyQuad(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float side, float[] v, float nx, float ny, float nz) {
+	private static void skyQuad(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float side, float[] v, float nx, float ny, float nz) {
 		int[] colours = new int[4];
 		for (int k = 0; k < 4; k++) {
 			float x = v[k * 3], y = v[k * 3 + 1], z = v[k * 3 + 2];
-			float h = (y - BOTTOM) / (TOP - BOTTOM);
-			float dx = x - CX, dz = z - CZ;
+			float h = (y - f.skyBottom()) / (f.skyTop() - f.skyBottom());
+			float dx = x - f.skyCentreX(), dz = z - f.skyCentreZ();
 			float toward = Math.max(0, dx * side / (float) Math.sqrt(dx * dx + dz * dz + 1e-6F));
 			float glow = Mth.clamp(sunrise.w() * toward * (1 - h) * (1 - h) * 1.4F, 0, 1);
 			colours[k] = ARGB.colorFromFloat(1, Mth.lerp(glow, sky.x(), sunrise.x()), Mth.lerp(glow, sky.y(), sunrise.y()), Mth.lerp(glow, sky.z(), sunrise.z()));
@@ -126,13 +125,15 @@ public final class MiniatureSky {
 	}
 
 	/** The sun or moon: a square on the backdrop where the body's direction from the floor's middle meets it. */
-	private static void body(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float angle, float half, int colour, float strength) {
+	private static void body(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float angle, float half, int colour, float strength) {
 		Vector3f dir = new Vector3f(-Mth.sin(angle), Mth.cos(angle), 0);
 		if (dir.y < 0.02F || strength <= 0) {
 			return;   // below the base: hidden, as below the horizon
 		}
-		float reach = Math.min((MAX - CX - half) / Math.max(1e-4F, Math.abs(dir.x)), (TOP - BOTTOM - half) / dir.y) * 0.985F;
-		Vector3f c = new Vector3f(CX, BOTTOM, CZ).add(new Vector3f(dir).mul(reach));
+		half *= f.scale();
+		float cx = f.skyCentreX(), cz = f.skyCentreZ();
+		float reach = Math.min((f.skyMaxX() - cx - half) / Math.max(1e-4F, Math.abs(dir.x)), (f.skyTop() - f.skyBottom() - half) / dir.y) * 0.985F;
+		Vector3f c = new Vector3f(cx, f.skyBottom(), cz).add(new Vector3f(dir).mul(reach));
 		Vector3f u = new Vector3f(0, 0, half);
 		Vector3f w = new Vector3f(dir).cross(0, 0, 1).normalize(half);
 		int col = ARGB.colorFromFloat(1, Mth.lerp(strength, sky.x(), ARGB.redFloat(colour)), Mth.lerp(strength, sky.y(), ARGB.greenFloat(colour)),
@@ -143,25 +144,26 @@ public final class MiniatureSky {
 	}
 
 	/** Small squares on the top and the upper walls, fixed (not turning with the star angle: too small to see). */
-	private static void stars(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float brightness) {
-		float s = 0.12F / 16;
+	private static void stars(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float brightness) {
+		float minX = f.skyMinX(), maxX = f.skyMaxX(), minZ = f.skyMinZ(), maxZ = f.skyMaxZ(), bottom = f.skyBottom(), top = f.skyTop();
+		float s = 0.12F / 16 * f.scale();
 		float k = Mth.clamp(brightness * 2, 0, 1);
 		int col = ARGB.colorFromFloat(1, Mth.lerp(k, sky.x(), 1), Mth.lerp(k, sky.y(), 1), Mth.lerp(k, sky.z(), 1));
 		int[] cols = {col, col, col, col};
 		float in = 0.002F;
 		for (int i = 0; i < STARS; i++) {
 			float a = hash(i, 1), b = hash(i, 2);
-			float x = Mth.lerp(a, MIN + s, MAX - s), z = Mth.lerp(b, MIN + s, MAX - s);
+			float x = Mth.lerp(a, minX + s, maxX - s), z = Mth.lerp(b, minZ + s, maxZ - s);
 			switch (i % 3) {
-				case 0 -> quad(p, out, new float[] {x - s, TOP - in, z - s, x + s, TOP - in, z - s, x + s, TOP - in, z + s, x - s, TOP - in, z + s}, cols, 0, -1, 0);
+				case 0 -> quad(p, out, new float[] {x - s, top - in, z - s, x + s, top - in, z - s, x + s, top - in, z + s, x - s, top - in, z + s}, cols, 0, -1, 0);
 				case 1 -> {
-					float y = Mth.lerp(hash(i, 3), (BOTTOM + TOP) / 2, TOP - s);
-					float wz = b < 0.5F ? MIN + in : MAX - in;
+					float y = Mth.lerp(hash(i, 3), (bottom + top) / 2, top - s);
+					float wz = b < 0.5F ? minZ + in : maxZ - in;
 					quad(p, out, new float[] {x - s, y - s, wz, x + s, y - s, wz, x + s, y + s, wz, x - s, y + s, wz}, cols, 0, 0, b < 0.5F ? 1 : -1);
 				}
 				default -> {
-					float y = Mth.lerp(hash(i, 3), (BOTTOM + TOP) / 2, TOP - s);
-					float wx = a < 0.5F ? MIN + in : MAX - in;
+					float y = Mth.lerp(hash(i, 3), (bottom + top) / 2, top - s);
+					float wx = a < 0.5F ? minX + in : maxX - in;
 					quad(p, out, new float[] {wx, y - s, z - s, wx, y - s, z + s, wx, y + s, z + s, wx, y + s, z - s}, cols, a < 0.5F ? 1 : -1, 0, 0);
 				}
 			}
@@ -169,22 +171,23 @@ public final class MiniatureSky {
 	}
 
 	/** Flakes (or drops) falling through the room, each a small cross seen from both sides. */
-	private static void precipitation(PoseStack.Pose p, VertexConsumer out, Biome.Precipitation kind, float level, float time) {
+	private static void precipitation(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Biome.Precipitation kind, float level, float time) {
 		boolean snow = kind == Biome.Precipitation.SNOW;
 		int count = (int) (FLAKES * level);
-		float floor = 3.5F / 16;
-		float height = TOP - floor;
-		float w = snow ? 0.11F / 16 : 0.04F / 16;
-		float h = snow ? 0.11F / 16 : 0.45F / 16;
+		float top = f.skyTop();
+		float height = top - f.roomY();
+		float k = f.scale();
+		float w = (snow ? 0.11F / 16 : 0.04F / 16) * k;
+		float h = (snow ? 0.11F / 16 : 0.45F / 16) * k;
 		int col = snow ? 0xFFFFFFFF : 0xFF8AA4D8;
 		int[] cols = {col, col, col, col};
 		for (int i = 0; i < count; i++) {
-			float speed = (snow ? 0.0025F : 0.022F) * (0.75F + 0.5F * hash(i, 4));
+			float speed = (snow ? 0.0025F : 0.022F) * k * (0.75F + 0.5F * hash(i, 4));
 			float fall = (time * speed + hash(i, 5) * height) % height;
-			float y = TOP - h - fall;
-			float sway = snow ? Mth.sin(time * 0.05F + i) * 0.25F / 16 : 0;
-			float x = Mth.lerp(hash(i, 6), MIN + 0.4F / 16, MAX - 0.4F / 16) + sway;
-			float z = Mth.lerp(hash(i, 7), MIN + 0.4F / 16, MAX - 0.4F / 16) + sway * 0.6F;
+			float y = top - h - fall;
+			float sway = snow ? Mth.sin(time * 0.05F + i) * 0.25F / 16 * k : 0;
+			float x = Mth.lerp(hash(i, 6), f.skyMinX() + 0.4F / 16 * k, f.skyMaxX() - 0.4F / 16 * k) + sway;
+			float z = Mth.lerp(hash(i, 7), f.skyMinZ() + 0.4F / 16 * k, f.skyMaxZ() - 0.4F / 16 * k) + sway * 0.6F;
 			float[] a = {x - w, y, z, x + w, y, z, x + w, y + h, z, x - w, y + h, z};
 			float[] b = {x, y, z - w, x, y, z + w, x, y + h, z + w, x, y + h, z - w};
 			quad(p, out, a, cols, 0, 0, 1);

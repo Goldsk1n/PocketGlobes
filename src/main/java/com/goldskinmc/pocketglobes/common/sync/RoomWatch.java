@@ -1,8 +1,8 @@
 package com.goldskinmc.pocketglobes.common.sync;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
-import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
-import com.goldskinmc.pocketglobes.common.globe.GlobeIndex;
+import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import java.util.ArrayDeque;
@@ -120,7 +120,7 @@ public final class RoomWatch {
 	}
 
 	private static long estimate(RoomSnapshot s) {
-		return 16 + s.palette().size() * 3L + s.globeCells().length * 6L + runs(s.cells()) * 3L + runs(s.light()) * 3L;
+		return 16 + s.palette().size() * 3L + s.holderCells().length * 6L + runs(s.cells()) * 3L + runs(s.light()) * 3L;
 	}
 
 	private static int runs(int[] values) {
@@ -148,9 +148,9 @@ public final class RoomWatch {
 		Set<Integer> rooms = new HashSet<>();
 		ServerLevel level = player.level();
 		double range2 = RANGE * RANGE;
-		for (GlobeBlockEntity globe : GlobeIndex.loaded(level)) {
-			if (globe.room() > 0 && globe.getBlockPos().distToCenterSqr(player.position()) < range2) {
-				rooms.add(globe.room());
+		for (RoomHolder holder : HolderIndex.loaded(level)) {
+			if (holder.room() > 0 && holder.bounds().distanceToSqr(player.position()) < range2) {
+				rooms.add(holder.room());
 			}
 		}
 		for (Player other : level.players()) {
@@ -179,7 +179,7 @@ public final class RoomWatch {
 			if (snapshot == null || next[1] >= DEPTH) {
 				continue;
 			}
-			for (int inner : snapshot.globeRooms()) {
+			for (int inner : snapshot.holderRooms()) {
 				if (rooms.add(inner)) {
 					queue.add(new int[] {inner, next[1] + 1});
 				}

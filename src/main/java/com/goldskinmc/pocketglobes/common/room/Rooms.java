@@ -1,8 +1,8 @@
 package com.goldskinmc.pocketglobes.common.room;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
-import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
-import com.goldskinmc.pocketglobes.common.globe.GlobeIndex;
+import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.portal.TeleportTransition;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -195,7 +196,7 @@ public final class Rooms {
 			if (level == null) {
 				return Optional.empty();
 			}
-			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof GlobeBlockEntity)) {
+			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof RoomHolder)) {
 				return Optional.empty();
 			}
 			return Optional.of(placeOf(level, at.pos()));
@@ -260,7 +261,10 @@ public final class Rooms {
 		return Vec3.atBottomCenterOf(o.offset(INFINITY_SIZE / 2, 1, INFINITY_SIZE / 2));
 	}
 
-	/** Beside a globe, on the given side if there is room there, else on any side or on top. */
+	/**
+	 * Beside a globe, on the given side if there is room there, else on any side or on top: next to the middle of the side of
+	 * the blocks its holder takes up ({@link RoomHolder#bounds()}; one block for a globe).
+	 */
 	private static Optional<TeleportTransition> beside(MinecraftServer server, GlobeRef globe, Direction side, Entity who) {
 		if (globe.placed().isPresent()) {
 			GlobalPos at = globe.placed().get();
@@ -269,9 +273,12 @@ public final class Rooms {
 				return Optional.empty();
 			}
 			BlockPos pos = at.pos();
+			AABB box = level.getBlockEntity(pos) instanceof RoomHolder holder ? holder.bounds() : new AABB(pos);
+			BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
+			BlockPos max = BlockPos.containing(box.maxX - 1e-4, box.maxY - 1e-4, box.maxZ - 1e-4);
 			Direction[] order = {side, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP};
 			for (Direction d : order) {
-				BlockPos feet = pos.relative(d);
+				BlockPos feet = outside(min, max, d);
 				if (d != Direction.UP && !fits(level, feet)) {
 					feet = feet.below();   // a step down off a ledge is fine
 					if (!fits(level, feet) || level.getBlockState(feet.below()).getCollisionShape(level, feet.below()).isEmpty()) {
@@ -294,6 +301,19 @@ public final class Rooms {
 			}
 		}
 		return Optional.empty();
+	}
+
+	/** The block just past the middle of the box's side {@code d}, at its bottom (on top for UP): {@code pos.relative(d)} for one block. */
+	static BlockPos outside(BlockPos min, BlockPos max, Direction d) {
+		int cx = Math.floorDiv(min.getX() + max.getX(), 2), cz = Math.floorDiv(min.getZ() + max.getZ(), 2);
+		return switch (d) {
+			case EAST -> new BlockPos(max.getX() + 1, min.getY(), cz);
+			case WEST -> new BlockPos(min.getX() - 1, min.getY(), cz);
+			case SOUTH -> new BlockPos(cx, min.getY(), max.getZ() + 1);
+			case NORTH -> new BlockPos(cx, min.getY(), min.getZ() - 1);
+			case UP -> new BlockPos(cx, max.getY() + 1, cz);
+			case DOWN -> new BlockPos(cx, min.getY() - 1, cz);
+		};
 	}
 
 	private static boolean fits(Level level, BlockPos feet) {
@@ -353,9 +373,9 @@ public final class Rooms {
 			if (level == pocket) {
 				continue;   // a globe inside a room never loads anything: no room can keep itself loaded
 			}
-			for (GlobeBlockEntity globe : GlobeIndex.loaded(level)) {
-				if (globe.room() > 0 && level.shouldTickBlocksAt(globe.getBlockPos())) {
-					reached.add(globe.room());
+			for (RoomHolder holder : HolderIndex.loaded(level)) {
+				if (holder.room() > 0 && level.shouldTickBlocksAt(holder.getBlockPos())) {
+					reached.add(holder.room());
 				}
 			}
 		}

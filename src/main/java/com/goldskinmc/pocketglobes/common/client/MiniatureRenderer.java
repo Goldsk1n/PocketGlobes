@@ -1,5 +1,7 @@
 package com.goldskinmc.pocketglobes.common.client;
 
+import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -15,19 +17,15 @@ import net.minecraft.world.entity.Entity;
 import org.joml.Vector3f;
 
 /**
- * Draws a room inside a globe: its baked blocks, its entities, and the globes standing in it, each drawing its own room the
+ * Draws a room inside its holder (a globe): its baked blocks, its entities, and the holders standing in it, each drawing its own room the
  * same way, smaller, until a globe would be under {@link #MIN_PIXELS} pixels on screen or {@link #MAX_DEPTH} levels deep.
  * Everything goes through the frame's submit collector, so it is drawn and depth-tested with the world; the blocks as nodes
  * of {@link MiniatureFeatureRenderer}, drawn from buffers kept on the graphics card ({@link MiniatureGpu}).
  *
- * <p>The caller's pose stack maps the globe's block (0..1) to the camera; {@link #FIT} and {@link #FLOOR} place the room in the
- * glass.
+ * <p>The caller's pose stack maps the holder's block units to the camera; its {@link MiniatureFrame} places the room in it. A
+ * holder inside a room is drawn with its own block's frame.
  */
 public final class MiniatureRenderer {
-	/** How wide the room is drawn, in the globe's block: the glass's inside. */
-	public static final float FIT = 11f / 16f;
-	/** The height of the room's floor in the globe's block: the top of the base. */
-	public static final float FLOOR = 3.5f / 16f;
 	public static final int MAX_DEPTH = 4;
 	public static final float MIN_PIXELS = 0.5f;   // the plan: levels show down to under a pixel
 	/** Time spent submitting miniatures this frame and the last, in ns (uploads and draws on the GPU way are not in it). */
@@ -37,12 +35,12 @@ public final class MiniatureRenderer {
 	/** Dev only, for measuring: parts left out ({@code -Dpocketglobes.debug.skip=sky,blocks,nested,all}). */
 	private static final java.util.Set<String> SKIP = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(","));
 
-	public static void submitGlobe(int room, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+	public static void submit(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		long t0 = System.nanoTime();
 		Minecraft mc = Minecraft.getInstance();
-		long frame = mc.getFrameTimeNs();
-		if (frame != frameMarker) {
-			frameMarker = frame;
+		long frameTime = mc.getFrameTimeNs();
+		if (frameTime != frameMarker) {
+			frameMarker = frameTime;
 			lastFrameNanos = frameNanos;
 			lastGlobesDrawn = globesDrawn;
 			lastDeepest = deepest;
@@ -52,14 +50,14 @@ public final class MiniatureRenderer {
 		}
 		try {
 			if (!SKIP.contains("all")) {
-				submitRoom(room, pose, collector, camera, 1);
+				submitRoom(room, frame, pose, collector, camera, 1);
 			}
 		} finally {
 			frameNanos += System.nanoTime() - t0;
 		}
 	}
 
-	private static void submitRoom(int room, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
+	private static void submitRoom(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
 		RoomMesh mesh = ClientRooms.mesh(room);
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
 		if (mesh == null || snapshot == null) {
@@ -68,11 +66,11 @@ public final class MiniatureRenderer {
 		globesDrawn++;
 		deepest = Math.max(deepest, depth);
 		if (!SKIP.contains("sky")) {
-			MiniatureSky.submit(room, pose, collector);   // the room's own sky and weather behind it
+			MiniatureSky.submit(room, frame, pose, collector);   // the room's own sky and weather behind it
 		}
-		float scale = FIT / mesh.size;
+		float scale = frame.roomWidth() / mesh.size;
 		pose.pushPose();
-		pose.translate(0.5f - FIT / 2, FLOOR, 0.5f - FIT / 2);
+		pose.translate(frame.roomX(), frame.roomY(), frame.roomZ());
 		pose.scale(scale, scale, scale);
 		if (SKIP.contains("blocks")) {
 			// left out for measuring
@@ -83,16 +81,20 @@ public final class MiniatureRenderer {
 			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
 		}
 		submitEntities(room, snapshot, pose, collector, camera);
-		// The globes inside, each drawing its own room, while they are big enough on screen to see
+		// The holders inside, each drawing its own room in its own frame, while they are big enough on screen to see
 		int s = snapshot.size();
-		int[] cells = snapshot.globeCells();
-		int[] rooms = snapshot.globeRooms();
+		int[] cells = snapshot.holderCells();
+		int[] rooms = snapshot.holderRooms();
 		for (int i = 0; i < cells.length; i++) {
 			int x = cells[i] % s, z = cells[i] / s % s, y = cells[i] / (s * s);
+			MiniatureFrame inner = RoomHolderBlock.frameOf(snapshot.palette().get(snapshot.cells()[cells[i]]));
+			if (inner == null) {
+				continue;
+			}
 			pose.pushPose();
 			pose.translate(x, y, z);
 			if (depth < MAX_DEPTH && !SKIP.contains("nested") && pixels(pose) >= MIN_PIXELS) {
-				submitRoom(rooms[i], pose, collector, camera, depth + 1);
+				submitRoom(rooms[i], inner, pose, collector, camera, depth + 1);
 			}
 			pose.popPose();
 		}

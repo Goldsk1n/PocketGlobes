@@ -1,7 +1,7 @@
 package com.goldskinmc.pocketglobes.common.env;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
-import com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -95,7 +95,7 @@ public final class RoomEnvCommands {
 		}
 		HitResult hit = player.pick(6.0, 1.0F, false);
 		if (hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
-				&& player.level().getBlockEntity(block.getBlockPos()) instanceof GlobeBlockEntity globe && globe.room() > 0) {
+				&& player.level().getBlockEntity(block.getBlockPos()) instanceof RoomHolder globe && globe.room() > 0) {
 			return globe.room();
 		}
 		for (int held : Rooms.heldRooms(player)) {

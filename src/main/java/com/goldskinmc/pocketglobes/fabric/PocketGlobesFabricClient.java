@@ -3,8 +3,8 @@ package com.goldskinmc.pocketglobes.fabric;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.client.ClientRoomEnvs;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
-import com.goldskinmc.pocketglobes.common.client.GlobeItemRenderer;
-import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
+import com.goldskinmc.pocketglobes.common.client.RoomHolderItemRenderer;
+import com.goldskinmc.pocketglobes.common.client.RoomHolderRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
@@ -23,9 +23,9 @@ import net.minecraft.client.renderer.special.SpecialModelRenderers;
 public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
-		BlockEntityRenderers.register(PocketGlobes.GLOBE_ENTITY.get(), GlobeRenderer::new);
+		BlockEntityRenderers.register(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
 		// Fabric API has no event for this; its transitive access widener opens vanilla's map
-		SpecialModelRenderers.ID_MAPPER.put(GlobeItemRenderer.ID, GlobeItemRenderer.Unbaked.MAP_CODEC);
+		SpecialModelRenderers.ID_MAPPER.put(RoomHolderItemRenderer.ID, RoomHolderItemRenderer.Unbaked.MAP_CODEC);
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
