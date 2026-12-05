@@ -10,6 +10,8 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.FluidRenderer;
+import net.minecraft.client.renderer.block.FluidStateModelSet;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3fc;
@@ -242,30 +245,32 @@ public final class RoomMesh {
 
 	/**
 	 * Gathers what a bake needs from the game on the render thread, and gives the bake itself, which may run on any thread
-	 * (it reads only the snapshot, baked models and colours, as vanilla's section compiler does). Fluids are not drawn yet.
+	 * (it reads only the snapshot, baked models and colours, as vanilla's section compiler does), fluids included.
 	 */
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before) {
 		Minecraft mc = Minecraft.getInstance();
 		Biome biome = mc.level == null ? null
 				: mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).map(h -> h.value()).orElse(null);
 		var models = mc.getModelManager().getBlockStateModelSet();
+		var fluids = mc.getModelManager().getFluidStateModelSet();
 		boolean ao = mc.options.ambientOcclusion().get();
 		boolean cutoutLeaves = mc.options.cutoutLeaves().get();
 		var colors = mc.getBlockColors();
 		// cubes of the mesh before are kept only when it was baked with the same models and settings' look (a reload or
 		// another smooth-light setting bakes everything)
 		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves ? before : null;
-		return () -> bake(snapshot, keep, biome, models, ao, cutoutLeaves, colors);
+		return () -> bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors);
 	}
 
 	/** The look settings it was baked with. */
 	private boolean ao, cutoutLeaves;
 
-	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, boolean ao,
-			boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
+	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, FluidStateModelSet fluids,
+			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
+		FluidRenderer fluidRenderer = new FluidRenderer(fluids);
 		int s = snapshot.size(), per = perSide(s), span = Math.min(SECTION, s);
 		boolean[] dirty = changedSections(before == null ? null : before.snapshot, snapshot);
 		Section[] sections = new Section[per * per * per];
@@ -278,7 +283,7 @@ public final class RoomMesh {
 						sections[index] = before.sections[index];
 						continue;
 					}
-					sections[index] = bakeSection(snapshot, getter, renderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span);
+					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span);
 					baked++;
 				}
 			}
@@ -289,21 +294,30 @@ public final class RoomMesh {
 		return mesh;
 	}
 
-	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, BlockStateModelSet models,
-			boolean cutoutLeaves, int x0, int y0, int z0, int span) {
+	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, FluidRenderer fluidRenderer,
+			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span) {
 		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
 		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(parts, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
+		// the fluid renderer writes vertices within a 16-block chunk section (block position & 15), as the cubes here are
+		FluidRenderer.Output fluidOut = layer -> new FluidSink(parts, layer, x0 & ~15, y0 & ~15, z0 & ~15);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		int s = snapshot.size(), x1 = Math.min(x0 + span, s), y1 = Math.min(y0 + span, s), z1 = Math.min(z0 + span, s);
 		for (int y = y0; y < y1; y++) {
 			for (int z = z0; z < z1; z++) {
 				for (int x = x0; x < x1; x++) {
 					BlockState state = snapshot.state(x, y, z);
-					if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) {
+					if (state.isAir()) {
 						continue;
 					}
 					pos.set(x, y, z);
+					FluidState fluid = state.getFluidState();
+					if (!fluid.isEmpty()) {
+						fluidRenderer.tesselate(getter, pos, fluidOut, state, fluid);
+					}
+					if (state.getRenderShape() != RenderShape.MODEL) {
+						continue;
+					}
 					renderer.tesselateBlock(ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? solid : out, x, y, z, getter, pos, state,
 							models.get(state), state.getSeed(pos));
 				}
@@ -342,6 +356,66 @@ public final class RoomMesh {
 
 	private static float component(Vector3fc p, int axis) {
 		return axis == 0 ? p.x() : axis == 1 ? p.y() : p.z();
+	}
+
+	/**
+	 * Takes the fluid renderer's vertices into a cube's layer, in the group drawn from every side (a fluid's faces are not
+	 * all square to an axis), moved from the chunk section's corner it writes against to the room's.
+	 */
+	private record FluidSink(Map<ChunkSectionLayer, Layer[]> parts, ChunkSectionLayer layer, int ox, int oy, int oz) implements VertexConsumer {
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
+			Layer[] buckets = parts.computeIfAbsent(layer, l -> new Layer[Layer.BUCKETS]);
+			int b = Layer.BUCKETS - 1;
+			Layer target = buckets[b] == null ? (buckets[b] = new Layer()) : buckets[b];
+			int packedNormal = ((byte) Math.round(nx * 127) & 0xFF) | ((byte) Math.round(ny * 127) & 0xFF) << 8 | ((byte) Math.round(nz * 127) & 0xFF) << 16;
+			target.add(x + ox, y + oy, z + oz, u, v, color, light, packedNormal);
+		}
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			throw new UnsupportedOperationException("fluids write whole vertices");
+		}
+
+		@Override
+		public VertexConsumer setColor(int r, int g, int b, int a) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setColor(int color) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setUv3(float u, float v) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setNormal(float x, float y, float z) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public VertexConsumer setLineWidth(float width) {
+			throw new UnsupportedOperationException();
+		}
 	}
 
 	private static void put(Map<ChunkSectionLayer, Layer[]> parts, ChunkSectionLayer layer, float x, float y, float z, BakedQuad quad,
