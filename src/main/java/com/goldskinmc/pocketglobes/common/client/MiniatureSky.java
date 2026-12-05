@@ -1,0 +1,372 @@
+package com.goldskinmc.pocketglobes.common.client;
+
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.env.RoomEnv;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.level.biome.Biome;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import org.joml.Vector4fc;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A globe's room as its own sky and light show it: a backdrop inside the glass in the room's sky colour (warmed by the
+ * sunrise colour on the sun's side), the sun, moon and stars at the room's angles, falling snow or rain while the room has
+ * it, and the room's blocks lit by the room's time rather than the world's around the globe.
+ *
+ * <p>Light: the baked mesh carries raw block and sky light, which the game would read through the lightmap of the world
+ * around the globe, so a noon room went dark when the world outside was at night. Here each vertex's light is looked up in
+ * the room's own lightmap, worked out on the CPU from the room's attributes exactly as {@code lightmap.fsh} does, multiplied
+ * into the vertex colour, and the vertex is sent at full light. Under the world's lightmap full light is white, so the colour
+ * is the room's light; and since it travels in the vertex colour through the ordinary moving-block render types, shader packs
+ * (which ignore the vanilla lightmap and light by the light coordinates) still get the room's day and night. A separate
+ * lightmap texture per room would need a render type of our own bound to it, which packs would not use.
+ */
+public final class MiniatureSky {
+	private static final Identifier WHITE = PocketGlobes.id("textures/misc/white.png");
+	// The glass's inside, in the globe's block (the glass is at 2 and 14 pixels, the base's top at 3, the lid at 13.5)
+	private static final float MIN = 2.2F / 16, MAX = 13.8F / 16, BOTTOM = 3.0F / 16, TOP = 13.35F / 16;
+	private static final float CX = 0.5F, CZ = 0.5F;
+	private static final int GRID = 4;
+	private static final int STARS = 40;
+	private static final int FLAKES = 56;
+
+	private record Light(int ticks, float gamma, float[] rgb) {
+	}
+
+	private static final Map<Integer, Light> LIGHTS = new HashMap<>();
+
+	/** Draws the room's sky inside the glass; the pose maps the globe's block (0..1). */
+	public static void submit(int room, PoseStack pose, SubmitNodeCollector collector) {
+		RoomEnv env = ClientRoomEnvs.get(room);
+		if (env == null) {
+			return;
+		}
+		Vector3fc sky = env.get(EnvironmentAttributes.SKY_COLOR);
+		Vector4fc sunrise = env.get(EnvironmentAttributes.SUNRISE_SUNSET_COLOR);
+		float sunAngle = env.get(EnvironmentAttributes.SUN_ANGLE) * Mth.DEG_TO_RAD;
+		float moonAngle = env.get(EnvironmentAttributes.MOON_ANGLE) * Mth.DEG_TO_RAD;
+		float stars = env.get(EnvironmentAttributes.STAR_BRIGHTNESS);
+		float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		float rain = env.weather.rainLevel(partial);
+		Biome.Precipitation falling = env.weather.precipitation();
+		var level = Minecraft.getInstance().level;
+		float time = (level == null ? 0 : level.getGameTime()) + partial;
+		collector.submitCustomGeometry(pose, RenderTypes.entitySolid(WHITE), (p, out) -> {
+			backdrop(p, out, sky, sunrise, sunAngle);
+			if (stars > 0) {
+				stars(p, out, sky, stars * (1 - rain));
+			}
+			body(p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
+			body(p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+			if (falling != Biome.Precipitation.NONE && rain > 0) {
+				precipitation(p, out, falling, rain, time);
+			}
+		});
+	}
+
+	/** The five inner faces of a box in the glass, each turned inward, so from outside only the far ones draw (culled). */
+	private static void backdrop(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle) {
+		float side = Mth.sin(sunAngle) > 0 ? -1 : 1;   // the sun's direction is (-sin, cos, 0): it sets in the west
+		for (int i = 0; i < GRID; i++) {
+			for (int j = 0; j < GRID; j++) {
+				float a0 = (float) i / GRID, a1 = (float) (i + 1) / GRID, b0 = (float) j / GRID, b1 = (float) (j + 1) / GRID;
+				float x0 = Mth.lerp(a0, MIN, MAX), x1 = Mth.lerp(a1, MIN, MAX), y0 = Mth.lerp(b0, BOTTOM, TOP), y1 = Mth.lerp(b1, BOTTOM, TOP);
+				float z0 = Mth.lerp(a0, MIN, MAX), z1 = Mth.lerp(a1, MIN, MAX);
+				// north and south walls (x across), west and east walls (z across), the top (x and z)
+				skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MIN, x1, y0, MIN, x1, y1, MIN, x0, y1, MIN}, 0, 0, 1);
+				skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MAX, x1, y0, MAX, x1, y1, MAX, x0, y1, MAX}, 0, 0, -1);
+				skyQuad(p, out, sky, sunrise, side, new float[] {MIN, y0, z0, MIN, y0, z1, MIN, y1, z1, MIN, y1, z0}, 1, 0, 0);
+				skyQuad(p, out, sky, sunrise, side, new float[] {MAX, y0, z0, MAX, y0, z1, MAX, y1, z1, MAX, y1, z0}, -1, 0, 0);
+				float tz0 = Mth.lerp(b0, MIN, MAX), tz1 = Mth.lerp(b1, MIN, MAX);
+				skyQuad(p, out, sky, sunrise, side, new float[] {x0, TOP, tz0, x1, TOP, tz0, x1, TOP, tz1, x0, TOP, tz1}, 0, -1, 0);
+			}
+		}
+	}
+
+	private static void skyQuad(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float side, float[] v, float nx, float ny, float nz) {
+		int[] colours = new int[4];
+		for (int k = 0; k < 4; k++) {
+			float x = v[k * 3], y = v[k * 3 + 1], z = v[k * 3 + 2];
+			float h = (y - BOTTOM) / (TOP - BOTTOM);
+			float dx = x - CX, dz = z - CZ;
+			float toward = Math.max(0, dx * side / (float) Math.sqrt(dx * dx + dz * dz + 1e-6F));
+			float glow = Mth.clamp(sunrise.w() * toward * (1 - h) * (1 - h) * 1.4F, 0, 1);
+			colours[k] = ARGB.colorFromFloat(1, Mth.lerp(glow, sky.x(), sunrise.x()), Mth.lerp(glow, sky.y(), sunrise.y()), Mth.lerp(glow, sky.z(), sunrise.z()));
+		}
+		quad(p, out, v, colours, nx, ny, nz);
+	}
+
+	/** The sun or moon: a square on the backdrop where the body's direction from the floor's middle meets it. */
+	private static void body(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float angle, float half, int colour, float strength) {
+		Vector3f dir = new Vector3f(-Mth.sin(angle), Mth.cos(angle), 0);
+		if (dir.y < 0.02F || strength <= 0) {
+			return;   // below the base: hidden, as below the horizon
+		}
+		float reach = Math.min((MAX - CX - half) / Math.max(1e-4F, Math.abs(dir.x)), (TOP - BOTTOM - half) / dir.y) * 0.985F;
+		Vector3f c = new Vector3f(CX, BOTTOM, CZ).add(new Vector3f(dir).mul(reach));
+		Vector3f u = new Vector3f(0, 0, half);
+		Vector3f w = new Vector3f(dir).cross(0, 0, 1).normalize(half);
+		int col = ARGB.colorFromFloat(1, Mth.lerp(strength, sky.x(), ARGB.redFloat(colour)), Mth.lerp(strength, sky.y(), ARGB.greenFloat(colour)),
+				Mth.lerp(strength, sky.z(), ARGB.blueFloat(colour)));
+		float[] v = {c.x - u.x - w.x, c.y - u.y - w.y, c.z - u.z - w.z, c.x + u.x - w.x, c.y + u.y - w.y, c.z + u.z - w.z,
+				c.x + u.x + w.x, c.y + u.y + w.y, c.z + u.z + w.z, c.x - u.x + w.x, c.y - u.y + w.y, c.z - u.z + w.z};
+		quad(p, out, v, new int[] {col, col, col, col}, -dir.x, -dir.y, -dir.z);
+	}
+
+	/** Small squares on the top and the upper walls, fixed (not turning with the star angle: too small to see). */
+	private static void stars(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float brightness) {
+		float s = 0.12F / 16;
+		float k = Mth.clamp(brightness * 2, 0, 1);
+		int col = ARGB.colorFromFloat(1, Mth.lerp(k, sky.x(), 1), Mth.lerp(k, sky.y(), 1), Mth.lerp(k, sky.z(), 1));
+		int[] cols = {col, col, col, col};
+		float in = 0.002F;
+		for (int i = 0; i < STARS; i++) {
+			float a = hash(i, 1), b = hash(i, 2);
+			float x = Mth.lerp(a, MIN + s, MAX - s), z = Mth.lerp(b, MIN + s, MAX - s);
+			switch (i % 3) {
+				case 0 -> quad(p, out, new float[] {x - s, TOP - in, z - s, x + s, TOP - in, z - s, x + s, TOP - in, z + s, x - s, TOP - in, z + s}, cols, 0, -1, 0);
+				case 1 -> {
+					float y = Mth.lerp(hash(i, 3), (BOTTOM + TOP) / 2, TOP - s);
+					float wz = b < 0.5F ? MIN + in : MAX - in;
+					quad(p, out, new float[] {x - s, y - s, wz, x + s, y - s, wz, x + s, y + s, wz, x - s, y + s, wz}, cols, 0, 0, b < 0.5F ? 1 : -1);
+				}
+				default -> {
+					float y = Mth.lerp(hash(i, 3), (BOTTOM + TOP) / 2, TOP - s);
+					float wx = a < 0.5F ? MIN + in : MAX - in;
+					quad(p, out, new float[] {wx, y - s, z - s, wx, y - s, z + s, wx, y + s, z + s, wx, y + s, z - s}, cols, a < 0.5F ? 1 : -1, 0, 0);
+				}
+			}
+		}
+	}
+
+	/** Flakes (or drops) falling through the room, each a small cross seen from both sides. */
+	private static void precipitation(PoseStack.Pose p, VertexConsumer out, Biome.Precipitation kind, float level, float time) {
+		boolean snow = kind == Biome.Precipitation.SNOW;
+		int count = (int) (FLAKES * level);
+		float floor = 3.5F / 16;
+		float height = TOP - floor;
+		float w = snow ? 0.11F / 16 : 0.04F / 16;
+		float h = snow ? 0.11F / 16 : 0.45F / 16;
+		int col = snow ? 0xFFFFFFFF : 0xFF8AA4D8;
+		int[] cols = {col, col, col, col};
+		for (int i = 0; i < count; i++) {
+			float speed = (snow ? 0.0025F : 0.022F) * (0.75F + 0.5F * hash(i, 4));
+			float fall = (time * speed + hash(i, 5) * height) % height;
+			float y = TOP - h - fall;
+			float sway = snow ? Mth.sin(time * 0.05F + i) * 0.25F / 16 : 0;
+			float x = Mth.lerp(hash(i, 6), MIN + 0.4F / 16, MAX - 0.4F / 16) + sway;
+			float z = Mth.lerp(hash(i, 7), MIN + 0.4F / 16, MAX - 0.4F / 16) + sway * 0.6F;
+			float[] a = {x - w, y, z, x + w, y, z, x + w, y + h, z, x - w, y + h, z};
+			float[] b = {x, y, z - w, x, y, z + w, x, y + h, z + w, x, y + h, z - w};
+			quad(p, out, a, cols, 0, 0, 1);
+			quad(p, out, a, cols, 0, 0, -1);
+			quad(p, out, b, cols, 1, 0, 0);
+			quad(p, out, b, cols, -1, 0, 0);
+		}
+	}
+
+	/** A quad turned to face along the given normal (its winding is fixed to match), lit full and flat. */
+	private static void quad(PoseStack.Pose p, VertexConsumer out, float[] v, int[] colours, float nx, float ny, float nz) {
+		float ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2];
+		float bx = v[6] - v[0], by = v[7] - v[1], bz = v[8] - v[2];
+		float cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+		boolean flip = cx * nx + cy * ny + cz * nz < 0;
+		for (int k = 0; k < 4; k++) {
+			int i = flip ? 3 - k : k;
+			out.addVertex(p, v[i * 3], v[i * 3 + 1], v[i * 3 + 2]).setColor(colours[i]).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);   // flat: the entity shader's light from above is full
+		}
+	}
+
+	private static float hash(int i, int salt) {
+		int h = i * 0x9E3779B1 + salt * 0x85EBCA6B;
+		h ^= h >>> 15;
+		h *= 0x2C1B3C6D;
+		h ^= h >>> 12;
+		return (h & 0xFFFFFF) / (float) 0x1000000;
+	}
+
+	// The room's light
+
+	/** The room's light table (16 block x 16 sky levels, RGB), worked out once a tick; null when the room's sky is unknown. */
+	private static float @Nullable [] table(int room) {
+		RoomEnv env = ClientRoomEnvs.get(room);
+		if (env == null) {
+			return null;
+		}
+		float gamma = Minecraft.getInstance().options.gamma().get().floatValue();
+		Light light = LIGHTS.get(room);
+		if (light == null || light.ticks != env.ticks || light.gamma != gamma) {
+			light = new Light(env.ticks, gamma, lightmap(env, gamma));
+			LIGHTS.put(room, light);
+		}
+		return light.rgb;
+	}
+
+	/** {@code lightmap.fsh} on the CPU with the room's attributes (no night vision, darkness or boss fog: those are the viewer's). */
+	private static float[] lightmap(RoomEnv env, float gamma) {
+		float skyFactor = env.get(EnvironmentAttributes.SKY_LIGHT_FACTOR);
+		Vector3fc skyColour = env.get(EnvironmentAttributes.SKY_LIGHT_COLOR);
+		Vector3fc tint = env.get(EnvironmentAttributes.BLOCK_LIGHT_TINT);
+		Vector3fc ambient = env.get(EnvironmentAttributes.AMBIENT_LIGHT_COLOR);
+		float blockFactor = 1.4F;   // the lightmap's block factor without its flicker
+		float[] rgb = new float[16 * 16 * 3];
+		for (int b = 0; b < 16; b++) {
+			for (int s = 0; s < 16; s++) {
+				float bl = b / 15.0F, sl = s / 15.0F;
+				float blockBright = curve(bl) * blockFactor, skyBright = curve(sl) * skyFactor;
+				float mix = 0.9F * (2 * bl - 1) * (2 * bl - 1);
+				float r = ambient.x() + skyColour.x() * skyBright + Mth.lerp(mix, tint.x(), 1) * blockBright;
+				float g = ambient.y() + skyColour.y() * skyBright + Mth.lerp(mix, tint.y(), 1) * blockBright;
+				float bb = ambient.z() + skyColour.z() * skyBright + Mth.lerp(mix, tint.z(), 1) * blockBright;
+				r = Mth.clamp(r, 0, 1);
+				g = Mth.clamp(g, 0, 1);
+				bb = Mth.clamp(bb, 0, 1);
+				float max = Math.max(r, Math.max(g, bb));
+				float scaled = max <= 0 ? 0 : (1 - (float) Math.pow(1 - max, 4)) / max;
+				int i = (b * 16 + s) * 3;
+				rgb[i] = Mth.lerp(gamma, r, r * scaled);
+				rgb[i + 1] = Mth.lerp(gamma, g, g * scaled);
+				rgb[i + 2] = Mth.lerp(gamma, bb, bb * scaled);
+			}
+		}
+		return rgb;
+	}
+
+	private static float curve(float level) {
+		return level / (4.0F - 3.0F * level);
+	}
+
+	/** The mesh's geometry, its light replaced by the room's (see the class comment); unchanged while the room's sky is unknown. */
+	public static SubmitNodeCollector.CustomGeometryRenderer relit(int room, SubmitNodeCollector.CustomGeometryRenderer geometry) {
+		float[] table = table(room);
+		return table == null ? geometry : (pose, out) -> geometry.render(pose, new Relit(out, table));
+	}
+
+	/**
+	 * A light for an entity in the miniature: entities cannot take the room's light in their colour, so they get the block light
+	 * level whose (time-free) brightness is nearest the room's light at their place.
+	 */
+	public static int entityLight(int room, int block, int sky) {
+		float[] t = table(room);
+		if (t == null) {
+			return LightCoordsUtil.pack(block, sky);
+		}
+		float want = luma(t, block, sky);
+		int best = 0;
+		float bestGap = Float.MAX_VALUE;
+		for (int b = 0; b < 16; b++) {
+			float gap = Math.abs(luma(t, b, 0) - want);
+			if (gap < bestGap) {
+				bestGap = gap;
+				best = b;
+			}
+		}
+		return LightCoordsUtil.pack(best, 0);
+	}
+
+	private static float luma(float[] t, int block, int sky) {
+		int i = (block * 16 + sky) * 3;
+		return 0.299F * t[i] + 0.587F * t[i + 1] + 0.114F * t[i + 2];
+	}
+
+	/** Passes vertices on with the room's light in their colour and full light coordinates (the mesh writes whole vertices). */
+	private static final class Relit implements VertexConsumer {
+		private final VertexConsumer out;
+		private final float[] table;
+
+		Relit(VertexConsumer out, float[] table) {
+			this.out = out;
+			this.table = table;
+		}
+
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
+			// smooth light: block and sky levels times 16 in the low and high halves
+			float bl = Mth.clamp((light & 0xFFFF) / 16.0F, 0, 15), sl = Mth.clamp((light >>> 16 & 0xFFFF) / 16.0F, 0, 15);
+			int b0 = (int) bl, s0 = (int) sl, b1 = Math.min(b0 + 1, 15), s1 = Math.min(s0 + 1, 15);
+			float fb = bl - b0, fs = sl - s0;
+			float r = 0, g = 0, b = 0;
+			for (int k = 0; k < 4; k++) {
+				int bi = (k & 1) == 0 ? b0 : b1, si = (k & 2) == 0 ? s0 : s1;
+				float wgt = ((k & 1) == 0 ? 1 - fb : fb) * ((k & 2) == 0 ? 1 - fs : fs);
+				int i = (bi * 16 + si) * 3;
+				r += table[i] * wgt;
+				g += table[i + 1] * wgt;
+				b += table[i + 2] * wgt;
+			}
+			int lit = ARGB.color(ARGB.alpha(color), (int) (ARGB.red(color) * r), (int) (ARGB.green(color) * g), (int) (ARGB.blue(color) * b));
+			out.addVertex(x, y, z, lit, u, v, overlay, LightCoordsUtil.FULL_BRIGHT, nx, ny, nz);
+		}
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			out.addVertex(x, y, z);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setColor(int r, int g, int b, int a) {
+			out.setColor(r, g, b, a);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setColor(int color) {
+			out.setColor(color);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			out.setUv(u, v);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			out.setUv1(u, v);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			out.setUv2(u, v);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv3(float u, float v) {
+			out.setUv3(u, v);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setNormal(float x, float y, float z) {
+			out.setNormal(x, y, z);
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setLineWidth(float width) {
+			out.setLineWidth(width);
+			return this;
+		}
+	}
+
+	private MiniatureSky() {
+	}
+}

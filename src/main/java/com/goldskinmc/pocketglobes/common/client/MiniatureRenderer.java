@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.joml.Vector3f;
@@ -63,6 +62,7 @@ public final class MiniatureRenderer {
 		}
 		globesDrawn++;
 		deepest = Math.max(deepest, depth);
+		MiniatureSky.submit(room, pose, collector);   // the room's own sky and weather behind it
 		float scale = FIT / mesh.size;
 		pose.pushPose();
 		pose.translate(0.5f - FIT / 2, FLOOR, 0.5f - FIT / 2);
@@ -103,7 +103,7 @@ public final class MiniatureRenderer {
 	private static void submitLayer(RoomMesh mesh, ChunkSectionLayer layer, RenderType type, PoseStack pose, SubmitNodeCollector collector) {
 		RoomMesh.Layer data = mesh.layer(layer);
 		if (data != null && data.vertices() > 0) {
-			collector.submitCustomGeometry(pose, type, data::write);
+			collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, data::write));
 		}
 	}
 
@@ -119,7 +119,7 @@ public final class MiniatureRenderer {
 				double y = Mth.lerp(partial, entity.yOld, entity.getY());
 				double z = Mth.lerp(partial, entity.zOld, entity.getZ());
 				int cx = Mth.clamp(Mth.floor(x), 0, s - 1), cy = Mth.clamp(Mth.floor(y + 0.5), 0, s - 1), cz = Mth.clamp(Mth.floor(z), 0, s - 1);
-				state.lightCoords = LightCoordsUtil.pack(snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
+				state.lightCoords = MiniatureSky.entityLight(room, snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
 				state.shadowPieces.clear();
 				state.shadowRadius = 0;
 				state.nameTag = null;

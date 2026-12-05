@@ -1,8 +1,10 @@
 package com.goldskinmc.pocketglobes.fabric;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.client.ClientRoomEnvs;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
 import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
+import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -18,6 +20,8 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onEntities = ClientRooms::onEntities;
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Entities.TYPE, (payload, context) -> Payloads.onEntities.accept(payload));
+		RoomEnvSync.onClient = ClientRoomEnvs::onState;
+		ClientPlayNetworking.registerGlobalReceiver(RoomEnvSync.State.TYPE, (payload, context) -> RoomEnvSync.onClient.accept(payload));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ClientRooms.tick());
 	}
 }

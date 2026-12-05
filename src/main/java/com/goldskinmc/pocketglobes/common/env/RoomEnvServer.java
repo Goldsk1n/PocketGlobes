@@ -1,0 +1,221 @@
+package com.goldskinmc.pocketglobes.common.env;
+
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.room.RoomData;
+import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.Rooms;
+import com.goldskinmc.pocketglobes.common.sync.RoomWatch;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.Heightmap;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Room clocks and weather on the server: made for a room the first time it is reached (at the overworld's time, clear),
+ * stepped each tick at the start of the pocket's tick (H12), sleeping per room, snow that settles, and the changes commands
+ * and shaking make. Server thread only.
+ */
+public final class RoomEnvServer {
+	public static final int SHAKE_TICKS = 1200;
+	public static final float SHAKE_RAMP = 0.05F;
+
+	/** The room's environment, made the first time it is asked for; null when there is no such room. */
+	public static @Nullable RoomEnv env(MinecraftServer server, int room) {
+		RoomEnv env = RoomEnvs.SERVER.get(room);
+		if (env != null) {
+			return env;
+		}
+		Optional<RoomData.Room> info = RoomData.get(server).room(room);
+		if (info.isEmpty()) {
+			return null;
+		}
+		RoomEnvData data = RoomEnvData.get(server);
+		RoomEnvData.Entry entry = data.get(room);
+		if (entry == null) {
+			entry = data.create(room, server.overworld().getOverworldClockTime());
+		}
+		env = new RoomEnv(room, info.get().size(), entry.clock(), entry.weather());
+		env.build(server.registryAccess());
+		return RoomEnvs.SERVER.add(env);
+	}
+
+	/** A new pocket level, so a new server (singleplayer opens one per world): the last one's rooms are dropped. */
+	public static void pocketCreated(ServerLevel pocket) {
+		RoomEnvs.SERVER.clear();
+		RoomEnvSync.reset();
+		((PocketSystem) pocket.environmentAttributes()).pocketglobes$setRooms(RoomEnvs.SERVER);
+	}
+
+	/** H12: at the start of the pocket's tick. */
+	public static void tick(ServerLevel pocket) {
+		MinecraftServer server = pocket.getServer();
+		// Rooms someone reaches get an environment (rooms never reached keep the overworld's time until they are)
+		Set<Integer> reached = new HashSet<>(Rooms.ticketedRooms());
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			reached.addAll(RoomWatch.watchedBy(player.getUUID()));
+		}
+		for (ServerPlayer player : pocket.players()) {
+			reached.add(RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()));
+		}
+		for (int room : reached) {
+			if (room > 0) {
+				env(server, room);
+			}
+		}
+		boolean advance = server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
+		RoomEnvData data = RoomEnvData.get(server);
+		// Every saved room's time passes, loaded or not, as the overworld's does
+		for (RoomEnvData.Entry entry : data.all()) {
+			entry.clock().tick(advance);
+			entry.weather().tick();
+		}
+		data.changed();
+		for (RoomEnv env : RoomEnvs.SERVER.all()) {
+			env.refresh();
+		}
+		sleep(pocket, advance);
+		settleSnow(pocket);
+		RoomEnvSync.tick(server, pocket, advance);
+	}
+
+	/**
+	 * Sleeping per room (vanilla's level-wide skip is off in the pocket, H11): once enough of the players in a room sleep, as
+	 * players_sleeping_percentage asks, that room's clock moves on to the next morning, its weather clears and they wake.
+	 */
+	private static void sleep(ServerLevel pocket, boolean advance) {
+		int percentage = pocket.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE);
+		if (percentage > 100) {
+			return;
+		}
+		for (RoomEnv env : RoomEnvs.SERVER.all()) {
+			List<ServerPlayer> inside = pocket.getPlayers(p -> !p.isSpectator() && RoomLayout.roomAt(p.getBlockX(), p.getBlockZ()) == env.room);
+			if (inside.isEmpty()) {
+				continue;
+			}
+			long deep = inside.stream().filter(Player::isSleepingLongEnough).count();
+			int needed = Math.max(1, Mth.ceil(inside.size() * percentage / 100.0F));
+			if (deep < needed) {
+				continue;
+			}
+			if (advance) {
+				env.clock.set(Math.floorDiv(env.clock.totalTicks(), (long) RoomClock.DAY) * RoomClock.DAY + RoomClock.DAY);   // wake_up_from_sleep is 0
+			}
+			if (env.weather.precipitation() != Biome.Precipitation.NONE) {
+				env.weather.start(Biome.Precipitation.NONE, 0, env.weather.ramp());
+			}
+			inside.stream().filter(LivingEntity::isSleeping).forEach(p -> p.stopSleepInBed(false, true));
+			changed(pocket.getServer(), env);
+			PocketGlobes.LOG.info("room {} slept through to morning", env.room);
+		}
+	}
+
+	/**
+	 * Vanilla lays snow in one column per chunk about every 16 ticks, so a minute's shake would leave a few flakes. While a room
+	 * snows, a column per 256 blocks of floor gets a turn each tick as well.
+	 */
+	private static void settleSnow(ServerLevel pocket) {
+		for (RoomEnv env : RoomEnvs.SERVER.all()) {
+			if (env.weather.falling() != Biome.Precipitation.SNOW) {
+				continue;
+			}
+			float tries = env.size * env.size / 256.0F;
+			int n = (int) tries + (pocket.getRandom().nextFloat() < tries - (int) tries ? 1 : 0);
+			for (int i = 0; i < n; i++) {
+				BlockPos column = new BlockPos(RoomLayout.originX(env.room) + pocket.getRandom().nextInt(env.size), RoomLayout.FLOOR_Y,
+						RoomLayout.originZ(env.room) + pocket.getRandom().nextInt(env.size));
+				if (pocket.shouldTickBlocksAt(column)) {
+					precipitate(pocket, column);
+				}
+			}
+		}
+	}
+
+	/** H7: a room's snow and rain on one column (snow layers, filled cauldrons). Nothing outside rooms: the pocket is clear. */
+	public static void precipitate(ServerLevel level, BlockPos column) {
+		RoomEnv env = RoomEnvs.SERVER.at(column.getX(), column.getZ());
+		if (env == null || !env.covers(column.getX(), column.getZ(), 0)) {
+			return;
+		}
+		Biome.Precipitation falling = env.weather.falling();
+		if (falling == Biome.Precipitation.NONE) {
+			return;
+		}
+		BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
+		if (top.getY() <= RoomLayout.FLOOR_Y || top.getY() >= RoomLayout.FLOOR_Y + env.size) {
+			return;
+		}
+		if (falling == Biome.Precipitation.SNOW) {
+			int max = level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT);
+			if (max > 0 && level.getBrightness(LightLayer.BLOCK, top) < 10) {
+				BlockState state = level.getBlockState(top);
+				if (state.is(Blocks.SNOW)) {
+					int layers = state.getValue(SnowLayerBlock.LAYERS);
+					if (layers < Math.min(max, 8)) {
+						BlockState more = state.setValue(SnowLayerBlock.LAYERS, layers + 1);
+						Block.pushEntitiesUp(state, more, level, top);
+						level.setBlockAndUpdate(top, more);
+					}
+				} else if (state.isAir() && Blocks.SNOW.defaultBlockState().canSurvive(level, top)) {
+					level.setBlockAndUpdate(top, Blocks.SNOW.defaultBlockState());
+				}
+			}
+		}
+		BlockPos below = top.below();
+		BlockState belowState = level.getBlockState(below);
+		belowState.getBlock().handlePrecipitation(belowState, level, below, falling);
+	}
+
+	// Changes from commands and shaking
+
+	/** Sets the room's time of day (0..23999), keeping its day count (and so its moon phase). */
+	public static boolean setTimeOfDay(MinecraftServer server, int room, int timeOfDay) {
+		RoomEnv env = env(server, room);
+		if (env == null) {
+			return false;
+		}
+		env.clock.set(Math.floorDiv(env.clock.totalTicks(), (long) RoomClock.DAY) * RoomClock.DAY + Math.floorMod(timeOfDay, RoomClock.DAY));
+		changed(server, env);
+		return true;
+	}
+
+	/** Rain or snow for {@code ticks} (-1 for no end), or NONE to clear, faded at {@code ramp} a tick. */
+	public static boolean setWeather(MinecraftServer server, int room, Biome.Precipitation precipitation, int ticks, float ramp) {
+		RoomEnv env = env(server, room);
+		if (env == null) {
+			return false;
+		}
+		env.weather.start(precipitation, ticks, ramp);
+		changed(server, env);
+		return true;
+	}
+
+	/** A shaken globe: snow in its room for a minute, coming on fast. */
+	public static boolean shake(MinecraftServer server, int room, int ticks) {
+		return setWeather(server, room, Biome.Precipitation.SNOW, ticks, SHAKE_RAMP);
+	}
+
+	private static void changed(MinecraftServer server, RoomEnv env) {
+		env.refresh();
+		RoomEnvData.get(server).changed();
+		RoomEnvSync.markDirty(env.room);
+	}
+
+	private RoomEnvServer() {
+	}
+}

@@ -11,6 +11,9 @@ description = '''
 Snow globes that hold whole rooms: build inside, then place or carry the globe and watch the room live in the glass.
 '''
 
+[[mixins]]
+config = "${mod_id}.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"

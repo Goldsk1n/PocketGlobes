@@ -1,5 +1,6 @@
 package com.goldskinmc.pocketglobes.common;
 
+import com.goldskinmc.pocketglobes.common.env.RoomEnvCommands;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
@@ -18,6 +19,7 @@ public final class PocketGlobesCommands {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(8, 32)).executes(PocketGlobesCommands::give)))
+				.then(RoomEnvCommands.room()).then(RoomEnvCommands.shake())
 				.then(Commands.literal("leave").executes(c -> {
 					ServerPlayer player = c.getSource().getPlayerOrException();
 					Rooms.leave(player, Direction.UP);
