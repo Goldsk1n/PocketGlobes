@@ -4,6 +4,42 @@
   "sheet": "pocketglobes:block/globe",
   "particle": "minecraft:block/glass"
  },
+ "display": {
+  "firstperson_righthand": {
+   "rotation": [
+    8,
+    25,
+    0
+   ],
+   "translation": [
+    0,
+    4.5,
+    0
+   ],
+   "scale": [
+    0.55,
+    0.55,
+    0.55
+   ]
+  },
+  "firstperson_lefthand": {
+   "rotation": [
+    8,
+    25,
+    0
+   ],
+   "translation": [
+    0,
+    4.5,
+    0
+   ],
+   "scale": [
+    0.55,
+    0.55,
+    0.55
+   ]
+  }
+ },
  "elements": [
   {
    "from": [
