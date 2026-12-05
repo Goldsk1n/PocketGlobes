@@ -9,6 +9,10 @@ import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Mth;
@@ -33,6 +37,8 @@ public final class OutsideView {
 	/** A held globe's corner: where it was drawn when the latest move came, that move, and when it came. */
 	private static @Nullable Vec3 moveFrom, moveTo;
 	private static long moveNanos;
+	/** Where the creatures' places are measured from (the server keeps it while the player stays in the room). */
+	private static @Nullable BlockPos entityOrigin;
 	/** A move takes a tick to glide to, so the outside follows the holder smoothly a tick behind. */
 	private static final long GLIDE_NANOS = 50_000_000L;
 
@@ -43,6 +49,8 @@ public final class OutsideView {
 			mesh = null;
 			drawn = null;
 			moveFrom = moveTo = null;
+			ClientRooms.dropEntities(standIn(before.room()));
+			entityOrigin = null;
 		}
 		RoomMesh keep = drawn != null && drawn.min().equals(payload.min()) ? mesh : null;
 		var bake = RoomMesh.prepare(payload.area().withRoom(standIn(payload.room())), keep);
@@ -51,6 +59,19 @@ public final class OutsideView {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
 			return null;
 		});
+	}
+
+	/** The creatures round the globe: kept as stand-ins under the outside's own id, ticked with the rooms' ones. */
+	public static void onEntities(Payloads.OutsideEntities payload) {
+		Payloads.Outside v = view;
+		if (v == null || v.room() != payload.room()) {
+			return;
+		}
+		if (!payload.origin().equals(entityOrigin)) {
+			ClientRooms.dropEntities(standIn(payload.room()));
+			entityOrigin = payload.origin();
+		}
+		ClientRooms.onEntities(new Payloads.Entities(standIn(payload.room()), payload.tick(), payload.entities()));
 	}
 
 	public static void onMove(Payloads.OutsideMove move) {
@@ -100,6 +121,10 @@ public final class OutsideView {
 	}
 
 	public static void clear() {
+		if (view != null) {
+			ClientRooms.dropEntities(standIn(view.room()));
+		}
+		entityOrigin = null;
 		view = null;
 		drawn = null;
 		mesh = null;
@@ -145,11 +170,58 @@ public final class OutsideView {
 			pose.scale(k, k, k);
 			pose.translate(-(frame.roomX() + ax), -(frame.roomY() + ay), -(frame.roomZ() + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
+			submitEntities(v, pose, collector, camera);
 			pose.popPose();
 		} catch (Throwable e) {
 			PocketGlobes.LOG.error("drawing the outside of room {} failed; dropped", v.room(), e);
 			clear();
 		}
+	}
+
+	/** The creatures round the globe, in the area's blocks under the pose; lit by the area's light where they stand. */
+	private static void submitEntities(Payloads.Outside v, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		BlockPos origin = entityOrigin;
+		if (origin == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
+		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		int ox = origin.getX() - v.min().getX(), oy = origin.getY() - v.min().getY(), oz = origin.getZ() - v.min().getZ();
+		var area = v.area();
+		int n = area.size();
+		int id = standIn(v.room());
+		for (Entity entity : ClientRooms.entities(id)) {
+			try {
+				EntityRenderState state = dispatcher.extractEntity(entity, partial);
+				double x = Mth.lerp(partial, entity.xOld, entity.getX()) + ox;
+				double y = Mth.lerp(partial, entity.yOld, entity.getY()) + oy;
+				double z = Mth.lerp(partial, entity.zOld, entity.getZ()) + oz;
+				int cx = Mth.clamp(Mth.floor(x), 0, n - 1), cy = Mth.clamp(Mth.floor(y + 0.5), 0, n - 1), cz = Mth.clamp(Mth.floor(z), 0, n - 1);
+				state.lightCoords = MiniatureSky.entityLight(id, area.blockLight(cx, cy, cz), area.skyLight(cx, cy, cz));
+				state.shadowPieces.clear();
+				state.shadowRadius = 0;
+				state.nameTag = null;
+				dispatcher.submit(state, camera, x, y, z, pose, collector);
+			} catch (Throwable ignored) {
+				// a creature that cannot be drawn outside its level is left out
+			}
+		}
+	}
+
+	/** For tests: how many creature stand-ins the outside has, and their types. */
+	public static String describeEntities() {
+		Payloads.Outside v = view;
+		if (v == null) {
+			return "none";
+		}
+		StringBuilder out = new StringBuilder();
+		int n = 0;
+		for (Entity entity : ClientRooms.entities(standIn(v.room()))) {
+			n++;
+			out.append(' ').append(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath());
+		}
+		return "creatures " + n + out;
 	}
 
 	private OutsideView() {

@@ -20,6 +20,25 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 	public static final byte SWINGING = 4;
 	private static final StreamCodec<RegistryFriendlyByteBuf, EntityType<?>> TYPE = ByteBufCodecs.registry(Registries.ENTITY_TYPE);
 
+	/** An entity as seen from {@code origin}: its place in blocks from there, its facing, and who it is when a player. */
+	public static EntitySnap of(net.minecraft.world.entity.Entity e, net.minecraft.core.BlockPos origin) {
+		byte flags = 0;
+		if (e.onGround()) {
+			flags |= ON_GROUND;
+		}
+		if (e.isCrouching()) {
+			flags |= CROUCHING;
+		}
+		float body = e instanceof net.minecraft.world.entity.LivingEntity living ? living.yBodyRot : e.getYRot();
+		if (e instanceof net.minecraft.world.entity.LivingEntity living && living.isSwinging()) {
+			flags |= SWINGING;
+		}
+		net.minecraft.world.entity.player.Player player = e instanceof net.minecraft.world.entity.player.Player p ? p : null;
+		return new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - origin.getX()), (float) (e.getY() - origin.getY()),
+				(float) (e.getZ() - origin.getZ()), e.getYRot(), e.getXRot(), e.getYHeadRot(), body, flags, player == null ? null : player.getUUID(),
+				player == null ? null : player.getGameProfile().name());
+	}
+
 	public static final StreamCodec<RegistryFriendlyByteBuf, EntitySnap> CODEC = StreamCodec.of((buf, s) -> {
 		ByteBufCodecs.VAR_INT.encode(buf, s.id);
 		TYPE.encode(buf, s.type);

@@ -224,21 +224,7 @@ public final class RoomWatch {
 		AABB box = new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + s, o.getY() + s, o.getZ() + s);
 		List<EntitySnap> out = new ArrayList<>();
 		for (Entity e : pocket.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible())) {
-			byte flags = 0;
-			if (e.onGround()) {
-				flags |= EntitySnap.ON_GROUND;
-			}
-			if (e.isCrouching()) {
-				flags |= EntitySnap.CROUCHING;
-			}
-			float head = e.getYHeadRot();
-			float body = e instanceof LivingEntity living ? living.yBodyRot : e.getYRot();
-			if (e instanceof LivingEntity living && living.isSwinging()) {
-				flags |= EntitySnap.SWINGING;
-			}
-			boolean isPlayer = e instanceof Player;
-			out.add(new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - o.getX()), (float) (e.getY() - o.getY()), (float) (e.getZ() - o.getZ()),
-					e.getYRot(), e.getXRot(), head, body, flags, isPlayer ? e.getUUID() : null, isPlayer ? ((Player) e).getGameProfile().name() : null));
+			out.add(EntitySnap.of(e, o));
 			if (out.size() >= 128) {
 				break;
 			}

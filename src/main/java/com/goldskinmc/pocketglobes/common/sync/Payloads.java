@@ -21,6 +21,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<OutsideMove> onOutsideMove = p -> {
 	};
+	public static java.util.function.Consumer<OutsideEntities> onOutsideEntities = p -> {
+	};
 
 	/** A room's blocks and light, whole, when it changed. */
 	public record Snapshot(RoomSnapshot snapshot) implements CustomPacketPayload {
@@ -88,6 +90,22 @@ public final class Payloads {
 		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideMove> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, OutsideMove::room, ByteBufCodecs.DOUBLE, OutsideMove::x, ByteBufCodecs.DOUBLE, OutsideMove::y,
 				ByteBufCodecs.DOUBLE, OutsideMove::z, OutsideMove::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * The creatures round the globe of {@code room}, for a player inside it, every tick: places in blocks from {@code origin},
+	 * which stays the same for as long as the player is in the room (a held globe's area moves, its creatures must not jump).
+	 */
+	public record OutsideEntities(int room, BlockPos origin, int tick, List<EntitySnap> entities) implements CustomPacketPayload {
+		public static final Type<OutsideEntities> TYPE = new Type<>(PocketGlobes.id("outside_entities"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideEntities> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, OutsideEntities::room, BlockPos.STREAM_CODEC, OutsideEntities::origin, ByteBufCodecs.VAR_INT,
+				OutsideEntities::tick, EntitySnap.LIST, OutsideEntities::entities, OutsideEntities::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

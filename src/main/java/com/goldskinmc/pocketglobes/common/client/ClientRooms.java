@@ -179,6 +179,12 @@ public final class ClientRooms {
 		entity.setShiftKeyDown(s.has(EntitySnap.CROUCHING));
 	}
 
+	/** Forgets a room's stand-ins (they are made again, in place, from the next list). */
+	public static void dropEntities(int room) {
+		ENTITIES.remove(room);
+		PENDING.remove(room);
+	}
+
 	/** The stand-ins of a room's entities, to draw. */
 	public static Iterable<Entity> entities(int room) {
 		Map<Integer, Stand> stands = ENTITIES.get(room);

@@ -21,6 +21,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ChunkPos;
@@ -29,6 +30,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -38,7 +40,8 @@ import org.jspecify.annotations.Nullable;
  * every {@link #CAPTURE_TICKS} for rooms someone is in and sent when it changed. The chunks round the globe are kept loaded
  * (not ticking) by a ticket while someone is inside; chunks not loaded yet count as air. A globe held in a hand moves with
  * its holder: where it is goes to the players inside every tick it moved ({@link Payloads.OutsideMove}), and the cube is
- * taken again round it once it has moved {@link #RECENTRE} blocks from the last one's middle.
+ * taken again round it once it has moved {@link #RECENTRE} blocks from the last one's middle. The creatures in that area (a
+ * holder among them) go every tick ({@link Payloads.OutsideEntities}), to be drawn giant too.
  */
 public final class OutsideWatch {
 	/** Blocks round the globe; seen from inside a 16³ room each is about 23 blocks, so 12 reaches some 280 blocks out. */
@@ -61,6 +64,11 @@ public final class OutsideWatch {
 	private static final Map<UUID, Payloads.Outside> sent = new HashMap<>();
 	/** Where each player was last told a held globe is. */
 	private static final Map<UUID, Vec3> sentMove = new HashMap<>();
+	/** Where each player's creature places are measured from, for as long as they are in the room, and how many were sent last. */
+	private static final Map<UUID, BlockPos> entityOrigin = new HashMap<>();
+	private static final Map<UUID, Integer> sentEntities = new HashMap<>();
+	/** The most creatures sent round one globe. */
+	private static final int MAX_ENTITIES = 128;
 	public static long captureNanos;
 
 	public static void tick(MinecraftServer server) {
@@ -71,12 +79,15 @@ public final class OutsideWatch {
 			latest.keySet().removeIf(room -> now - latest.get(room).tick > CAPTURE_TICKS * 4);
 		}
 		Map<Integer, Optional<Spot>> spots = new HashMap<>();
+		Map<Integer, List<Entity>> creatures = new HashMap<>();
 		Map<Integer, GlobalPos> kept = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID id = player.getUUID();
 			if (player.level().dimension() != PocketGlobes.POCKET) {
 				sent.remove(id);
 				sentMove.remove(id);
+				entityOrigin.remove(id);
+				sentEntities.remove(id);
 				continue;
 			}
 			int room = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
@@ -110,6 +121,19 @@ public final class OutsideWatch {
 				sent.put(id, payload);
 				PocketGlobes.platform.send(player, payload);
 				sentMove.remove(id);
+				if (last == null || last.room() != room) {
+					entityOrigin.put(id, c.min);
+				}
+			}
+			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot));
+			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
+				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
+				List<EntitySnap> snaps = new ArrayList<>(around.size());
+				for (Entity e : around) {
+					snaps.add(EntitySnap.of(e, origin));
+				}
+				sentEntities.put(id, snaps.size());
+				PocketGlobes.platform.send(player, new Payloads.OutsideEntities(room, origin, now, snaps));
 			}
 			if (held) {
 				Vec3 at = anchor(spot.holder);
@@ -123,8 +147,22 @@ public final class OutsideWatch {
 		if (refresh) {
 			sent.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentMove.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 		}
 		updateTickets(server, kept);
+	}
+
+	/** The creatures within the area round a globe (its holder among them), nearest first, at most {@link #MAX_ENTITIES}. */
+	private static List<Entity> creaturesAround(Spot spot) {
+		AABB box = new AABB(spot.centre).inflate(RADIUS);
+		List<Entity> found = spot.level.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible() && !e.isSpectator());
+		if (found.size() > MAX_ENTITIES) {
+			Vec3 c = Vec3.atCenterOf(spot.centre);
+			found.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(c)));
+			found = found.subList(0, MAX_ENTITIES);
+		}
+		return found;
 	}
 
 	/** Whether the room's cube is taken again this tick. */
@@ -278,6 +316,8 @@ public final class OutsideWatch {
 		latest.clear();
 		sent.clear();
 		sentMove.clear();
+		entityOrigin.clear();
+		sentEntities.clear();
 	}
 
 	private OutsideWatch() {

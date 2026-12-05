@@ -59,6 +59,7 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(Payloads.SwapEffect.TYPE, Payloads.SwapEffect.CODEC, (payload, context) -> Payloads.onSwapEffect.accept(payload))
 				.playToClient(Payloads.Outside.TYPE, Payloads.Outside.CODEC, (payload, context) -> Payloads.onOutside.accept(payload))
 				.playToClient(Payloads.OutsideMove.TYPE, Payloads.OutsideMove.CODEC, (payload, context) -> Payloads.onOutsideMove.accept(payload))
+				.playToClient(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC, (payload, context) -> Payloads.onOutsideEntities.accept(payload))
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload)));
 		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));
