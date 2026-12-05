@@ -17,7 +17,8 @@ import org.joml.Vector3f;
 /**
  * Draws a room inside a globe: its baked blocks, its entities, and the globes standing in it, each drawing its own room the
  * same way, smaller, until a globe would be under {@link #MIN_PIXELS} pixels on screen or {@link #MAX_DEPTH} levels deep.
- * Everything goes through the frame's submit collector, so it is drawn and depth-tested with the world.
+ * Everything goes through the frame's submit collector, so it is drawn and depth-tested with the world; the blocks as nodes
+ * of {@link MiniatureFeatureRenderer}, drawn from buffers kept on the graphics card ({@link MiniatureGpu}).
  *
  * <p>The caller's pose stack maps the globe's block (0..1) to the camera; {@link #FIT} and {@link #FLOOR} place the room in the
  * glass.
@@ -29,7 +30,7 @@ public final class MiniatureRenderer {
 	public static final float FLOOR = 3.5f / 16f;
 	public static final int MAX_DEPTH = 4;
 	public static final float MIN_PIXELS = 0.5f;   // the plan: levels show down to under a pixel
-	/** Time spent submitting miniatures this frame and the last, in ns, for the tests' frame budget. */
+	/** Time spent submitting miniatures this frame and the last, in ns (uploads and draws on the GPU way are not in it). */
 	public static long frameNanos, lastFrameNanos;
 	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;
 	private static long frameMarker = -1;
@@ -67,9 +68,12 @@ public final class MiniatureRenderer {
 		pose.pushPose();
 		pose.translate(0.5f - FIT / 2, FLOOR, 0.5f - FIT / 2);
 		pose.scale(scale, scale, scale);
-		submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
-		submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
-		submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+		if (!MiniatureGpu.submit(mesh, pose, collector)) {
+			// the old way: every vertex written again this frame
+			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
+			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
+			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+		}
 		submitEntities(room, snapshot, pose, collector, camera);
 		// The globes inside, each drawing its own room, while they are big enough on screen to see
 		int s = snapshot.size();

@@ -5,6 +5,8 @@ import com.goldskinmc.pocketglobes.common.client.ClientRoomEnvs;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
 import com.goldskinmc.pocketglobes.common.client.GlobeItemRenderer;
 import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
+import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
+import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.time.ClientRoomRates;
@@ -12,10 +14,12 @@ import com.goldskinmc.pocketglobes.common.time.RoomRates;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.FeatureRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.SubmitRenderPhases;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.special.SpecialModelRenderers;
 
-/** Fabric's client layer: the globe's renderers (placed and held), the room packets, the stand-ins' ticks. */
+/** Fabric's client layer: the globe's renderers (placed and held, and the miniatures' feature renderer), the room packets, the stand-ins' ticks. */
 public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
@@ -31,5 +35,14 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		RoomRates.onRates = ClientRoomRates::accept;
 		ClientPlayNetworking.registerGlobalReceiver(RoomRates.TYPE, (payload, context) -> RoomRates.onRates.accept(payload));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ClientRooms.tick());
+		// Rooms' blocks drawn from buffers on the graphics card
+		FeatureRendererRegistry.register(MiniatureFeatureRenderer.TYPE, MiniatureFeatureRenderer::new);
+		MiniatureGpu.submitter = (collector, node, translucent) -> {
+			if (translucent) {
+				collector.submitCustom(SubmitRenderPhases.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
+			} else {
+				collector.submitCustom(SubmitRenderPhases.SOLID, node);
+			}
+		};
 	}
 }
