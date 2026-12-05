@@ -44,6 +44,8 @@ public final class PocketGlobes {
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
 	/** Keeps a reached room loaded and ticking; never saved, worked out again each second ({@code Rooms.tick}). */
 	public static final Ref<TicketType> ROOM_TICKET = new Ref<>();
+	/** Keeps the chunks round a globe loaded (not ticking) while someone inside its room sees them ({@code OutsideWatch}). */
+	public static final Ref<TicketType> OUTSIDE_TICKET = new Ref<>();
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(ID, path);
@@ -81,6 +83,7 @@ public final class PocketGlobes {
 		// block entities after 300 ticks (ServerLevel.emptyTime), and rooms reached only by globes would stand still
 		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,
 				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
+		registrar.register(Registries.TICKET_TYPE, id("outside"), () -> OUTSIDE_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING)));
 
 		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F)
 				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));

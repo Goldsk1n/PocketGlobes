@@ -17,6 +17,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<SwapEffect> onSwapEffect = p -> {
 	};
+	public static java.util.function.Consumer<Outside> onOutside = p -> {
+	};
 
 	/** A room's blocks and light, whole, when it changed. */
 	public record Snapshot(RoomSnapshot snapshot) implements CustomPacketPayload {
@@ -51,6 +53,22 @@ public final class Payloads {
 		public static final StreamCodec<RegistryFriendlyByteBuf, SwapEffect> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, SwapEffect::holder, BlockPos.STREAM_CODEC, SwapEffect::min, RoomSnapshot.CODEC, SwapEffect::in,
 				RoomSnapshot.CODEC, SwapEffect::out, SwapEffect::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * The world round the globe of {@code room} (of {@code size}³), for a player inside it: the cube {@code area} whose lowest
+	 * corner is {@code min}, centred on the globe ({@code OutsideWatch}).
+	 */
+	public record Outside(int room, int size, BlockPos min, RoomSnapshot area) implements CustomPacketPayload {
+		public static final Type<Outside> TYPE = new Type<>(PocketGlobes.id("outside"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Outside> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, Outside::room, ByteBufCodecs.VAR_INT, Outside::size, BlockPos.STREAM_CODEC, Outside::min, RoomSnapshot.CODEC,
+				Outside::area, Outside::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

@@ -190,6 +190,7 @@ public final class ClientRooms {
 
 	public static void clear() {
 		SwapAnimations.clear();
+		OutsideView.clear();
 		SNAPSHOTS.clear();
 		MESHES.clear();
 		ENTITIES.clear();

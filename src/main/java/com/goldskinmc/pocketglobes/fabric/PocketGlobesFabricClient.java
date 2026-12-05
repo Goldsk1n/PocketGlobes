@@ -7,6 +7,7 @@ import com.goldskinmc.pocketglobes.common.client.RoomHolderItemRenderer;
 import com.goldskinmc.pocketglobes.common.client.RoomHolderRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
+import com.goldskinmc.pocketglobes.common.client.OutsideView;
 import com.goldskinmc.pocketglobes.common.client.SwapAnimations;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
@@ -31,12 +32,16 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
+		Payloads.onOutside = OutsideView::onOutside;
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Entities.TYPE, (payload, context) -> Payloads.onEntities.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.SwapEffect.TYPE, (payload, context) -> Payloads.onSwapEffect.accept(payload));
-		// A swap's two sides shrinking into and growing out of the globe
-		LevelRenderEvents.COLLECT_SUBMITS.register(context -> SwapAnimations.submit(context.poseStack(), context.submitNodeCollector(),
-				context.levelState().cameraRenderState));
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.Outside.TYPE, (payload, context) -> Payloads.onOutside.accept(payload));
+		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
+		LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
+			SwapAnimations.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
+			OutsideView.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
+		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		ClientPlayNetworking.registerGlobalReceiver(RoomEnvSync.State.TYPE, (payload, context) -> RoomEnvSync.onClient.accept(payload));
 		RoomRates.onRates = ClientRoomRates::accept;

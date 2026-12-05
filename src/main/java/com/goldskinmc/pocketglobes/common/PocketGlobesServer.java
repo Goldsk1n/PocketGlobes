@@ -4,6 +4,7 @@ import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.swap.Swap;
 import com.goldskinmc.pocketglobes.common.swap.SwapGesture;
+import com.goldskinmc.pocketglobes.common.sync.OutsideWatch;
 import com.goldskinmc.pocketglobes.common.sync.RoomWatch;
 import com.goldskinmc.pocketglobes.common.time.RoomTimes;
 import net.minecraft.server.MinecraftServer;
@@ -21,6 +22,7 @@ public final class PocketGlobesServer {
 		SwapGesture.tick(server);
 		Swap.tick(server);
 		RoomWatch.tick(server);
+		OutsideWatch.tick(server);
 		RoomTimes.tick(server);
 	}
 
@@ -36,6 +38,7 @@ public final class PocketGlobesServer {
 		Swap.serverStopped();
 		RoomTimes.serverStopped();
 		RoomWatch.serverStopped();
+		OutsideWatch.serverStopped();
 		HolderIndex.clear();
 	}
 
