@@ -4,6 +4,8 @@ import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
 import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
+import com.goldskinmc.pocketglobes.common.time.ClientRoomRates;
+import com.goldskinmc.pocketglobes.common.time.RoomRates;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -17,6 +19,7 @@ public final class PocketGlobesNeoForgeClient {
 	public PocketGlobesNeoForgeClient(IEventBus modBus) {
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
+		RoomRates.onRates = ClientRoomRates::accept;
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
 				event -> event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), GlobeRenderer::new));
 		NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> ClientRooms.tick());

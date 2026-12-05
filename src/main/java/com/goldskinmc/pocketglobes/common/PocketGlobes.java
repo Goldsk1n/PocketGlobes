@@ -77,7 +77,10 @@ public final class PocketGlobes {
 	public static void register(Registrar registrar) {
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("room"), () -> ROOM.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
-		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION)));
+		// Keeps the pocket level active too: with no player there, a level without such a ticket stops ticking entities and
+		// block entities after 300 ticks (ServerLevel.emptyTime), and rooms reached only by globes would stand still
+		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,
+				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
 
 		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F)
 				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
