@@ -34,6 +34,8 @@ public final class MiniatureRenderer {
 	public static long frameNanos, lastFrameNanos;
 	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;
 	private static long frameMarker = -1;
+	/** Dev only, for measuring: parts left out ({@code -Dpocketglobes.debug.skip=sky,blocks,nested,all}). */
+	private static final java.util.Set<String> SKIP = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(","));
 
 	public static void submitGlobe(int room, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		long t0 = System.nanoTime();
@@ -49,7 +51,9 @@ public final class MiniatureRenderer {
 			deepest = 0;
 		}
 		try {
-			submitRoom(room, pose, collector, camera, 1);
+			if (!SKIP.contains("all")) {
+				submitRoom(room, pose, collector, camera, 1);
+			}
 		} finally {
 			frameNanos += System.nanoTime() - t0;
 		}
@@ -63,12 +67,16 @@ public final class MiniatureRenderer {
 		}
 		globesDrawn++;
 		deepest = Math.max(deepest, depth);
-		MiniatureSky.submit(room, pose, collector);   // the room's own sky and weather behind it
+		if (!SKIP.contains("sky")) {
+			MiniatureSky.submit(room, pose, collector);   // the room's own sky and weather behind it
+		}
 		float scale = FIT / mesh.size;
 		pose.pushPose();
 		pose.translate(0.5f - FIT / 2, FLOOR, 0.5f - FIT / 2);
 		pose.scale(scale, scale, scale);
-		if (!MiniatureGpu.submit(mesh, pose, collector)) {
+		if (SKIP.contains("blocks")) {
+			// left out for measuring
+		} else if (!MiniatureGpu.submit(mesh, pose, collector)) {
 			// the old way: every vertex written again this frame
 			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
@@ -83,7 +91,7 @@ public final class MiniatureRenderer {
 			int x = cells[i] % s, z = cells[i] / s % s, y = cells[i] / (s * s);
 			pose.pushPose();
 			pose.translate(x, y, z);
-			if (depth < MAX_DEPTH && pixels(pose) >= MIN_PIXELS) {
+			if (depth < MAX_DEPTH && !SKIP.contains("nested") && pixels(pose) >= MIN_PIXELS) {
 				submitRoom(rooms[i], pose, collector, camera, depth + 1);
 			}
 			pose.popPose();

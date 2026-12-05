@@ -36,9 +36,17 @@ import org.jspecify.annotations.Nullable;
 public final class RoomMesh {
 	/** One layer's vertices: 5 floats (x, y, z, u, v) and 3 ints (colour, light, packed normal) each. */
 	public static final class Layer {
+		/**
+		 * Quads are grouped by the way they face: {@link #BUCKETS} groups, the six axis directions in {@code Direction} order
+		 * (down, up, north, south, west, east), then quads facing no axis exactly (plants' crosses, rotated parts), which
+		 * always draw. A globe draws only the groups that can face its camera (GPU way).
+		 */
+		public static final int BUCKETS = 7;
 		float[] floats = new float[5 * 256];
 		int[] ints = new int[3 * 256];
 		int vertices;
+		/** The first quad of each group, and the quad count at the end: {@code BUCKETS + 1} entries. */
+		final int[] bucketStart = new int[BUCKETS + 1];
 
 		void add(float x, float y, float z, float u, float v, int color, int light, int normal) {
 			if (vertices * 5 + 5 > floats.length) {
@@ -60,6 +68,24 @@ public final class RoomMesh {
 
 		public int vertices() {
 			return vertices;
+		}
+
+		/** The first quad of group {@code bucket}; {@code bucketStart(BUCKETS)} is the quad count. */
+		public int bucketStart(int bucket) {
+			return bucketStart[bucket];
+		}
+
+		/** Appends every vertex of {@code other} (one group's quads). */
+		void append(Layer other) {
+			int need = vertices + other.vertices;
+			if (need * 5 > floats.length) {
+				int cap = Math.max(need, floats.length / 5 * 2);
+				floats = Arrays.copyOf(floats, cap * 5);
+				ints = Arrays.copyOf(ints, cap * 3);
+			}
+			System.arraycopy(other.floats, 0, floats, vertices * 5, other.vertices * 5);
+			System.arraycopy(other.ints, 0, ints, vertices * 3, other.vertices * 3);
+			vertices = need;
 		}
 
 		/** Writes the layer under a pose (camera-relative, scaled), as the custom geometry callback asks. */
@@ -156,9 +182,9 @@ public final class RoomMesh {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
-		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
-		BlockQuadOutput out = (x, y, z, quad, instance) -> put(layers, quad.materialInfo().layer(), x, y, z, quad, instance);
-		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(layers, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
+		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
+		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
+		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(parts, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		int s = snapshot.size();
 		for (int y = 0; y < s; y++) {
@@ -174,12 +200,46 @@ public final class RoomMesh {
 				}
 			}
 		}
+		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
+		parts.forEach((layer, buckets) -> {
+			Layer joined = new Layer();
+			for (int b = 0; b < Layer.BUCKETS; b++) {
+				joined.bucketStart[b] = joined.vertices / 4;
+				if (buckets[b] != null) {
+					joined.append(buckets[b]);
+				}
+			}
+			joined.bucketStart[Layer.BUCKETS] = joined.vertices / 4;
+			layers.put(layer, joined);
+		});
 		return new RoomMesh(snapshot.room(), snapshot.version(), s, models, layers, System.nanoTime() - t0);
 	}
 
-	private static void put(Map<ChunkSectionLayer, Layer> layers, ChunkSectionLayer layer, float x, float y, float z, BakedQuad quad,
+	/** The group of a quad: its direction's index when all four corners lie in one plane square to that axis, else the last. */
+	private static int bucket(BakedQuad quad) {
+		var direction = quad.direction();
+		if (direction == null) {
+			return Layer.BUCKETS - 1;
+		}
+		int axis = direction.getAxis().ordinal();   // X, Y, Z
+		float first = component(quad.position(0), axis);
+		for (int v = 1; v < 4; v++) {
+			if (Math.abs(component(quad.position(v), axis) - first) > 1e-4F) {
+				return Layer.BUCKETS - 1;
+			}
+		}
+		return direction.ordinal();
+	}
+
+	private static float component(Vector3fc p, int axis) {
+		return axis == 0 ? p.x() : axis == 1 ? p.y() : p.z();
+	}
+
+	private static void put(Map<ChunkSectionLayer, Layer[]> parts, ChunkSectionLayer layer, float x, float y, float z, BakedQuad quad,
 			QuadInstance instance) {
-		Layer target = layers.computeIfAbsent(layer, l -> new Layer());
+		Layer[] buckets = parts.computeIfAbsent(layer, l -> new Layer[Layer.BUCKETS]);
+		int b = bucket(quad);
+		Layer target = buckets[b] == null ? (buckets[b] = new Layer()) : buckets[b];
 		Vector3fc normal = quad.direction().getUnitVec3f();
 		int packedNormal = ((byte) Math.round(normal.x() * 127) & 0xFF) | ((byte) Math.round(normal.y() * 127) & 0xFF) << 8
 				| ((byte) Math.round(normal.z() * 127) & 0xFF) << 16;

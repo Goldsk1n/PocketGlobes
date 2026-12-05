@@ -16,6 +16,7 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.level.biome.Biome;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4fc;
@@ -81,18 +82,32 @@ public final class MiniatureSky {
 	/** The five inner faces of a box in the glass, each turned inward, so from outside only the far ones draw (culled). */
 	private static void backdrop(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle) {
 		float side = Mth.sin(sunAngle) > 0 ? -1 : 1;   // the sun's direction is (-sin, cos, 0): it sets in the west
+		// The walls turned away from the camera are culled by the GPU: not written at all (poses are camera-relative, so
+		// the camera is the pose's origin). From outside, two or three of the five are left.
+		Vector3f eye = new Matrix4f(p.pose()).invert().transformPosition(new Vector3f());
+		boolean north = eye.z > MIN, south = eye.z < MAX, west = eye.x > MIN, east = eye.x < MAX, top = eye.y < TOP;
 		for (int i = 0; i < GRID; i++) {
 			for (int j = 0; j < GRID; j++) {
 				float a0 = (float) i / GRID, a1 = (float) (i + 1) / GRID, b0 = (float) j / GRID, b1 = (float) (j + 1) / GRID;
 				float x0 = Mth.lerp(a0, MIN, MAX), x1 = Mth.lerp(a1, MIN, MAX), y0 = Mth.lerp(b0, BOTTOM, TOP), y1 = Mth.lerp(b1, BOTTOM, TOP);
 				float z0 = Mth.lerp(a0, MIN, MAX), z1 = Mth.lerp(a1, MIN, MAX);
 				// north and south walls (x across), west and east walls (z across), the top (x and z)
-				skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MIN, x1, y0, MIN, x1, y1, MIN, x0, y1, MIN}, 0, 0, 1);
-				skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MAX, x1, y0, MAX, x1, y1, MAX, x0, y1, MAX}, 0, 0, -1);
-				skyQuad(p, out, sky, sunrise, side, new float[] {MIN, y0, z0, MIN, y0, z1, MIN, y1, z1, MIN, y1, z0}, 1, 0, 0);
-				skyQuad(p, out, sky, sunrise, side, new float[] {MAX, y0, z0, MAX, y0, z1, MAX, y1, z1, MAX, y1, z0}, -1, 0, 0);
-				float tz0 = Mth.lerp(b0, MIN, MAX), tz1 = Mth.lerp(b1, MIN, MAX);
-				skyQuad(p, out, sky, sunrise, side, new float[] {x0, TOP, tz0, x1, TOP, tz0, x1, TOP, tz1, x0, TOP, tz1}, 0, -1, 0);
+				if (north) {
+					skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MIN, x1, y0, MIN, x1, y1, MIN, x0, y1, MIN}, 0, 0, 1);
+				}
+				if (south) {
+					skyQuad(p, out, sky, sunrise, side, new float[] {x0, y0, MAX, x1, y0, MAX, x1, y1, MAX, x0, y1, MAX}, 0, 0, -1);
+				}
+				if (west) {
+					skyQuad(p, out, sky, sunrise, side, new float[] {MIN, y0, z0, MIN, y0, z1, MIN, y1, z1, MIN, y1, z0}, 1, 0, 0);
+				}
+				if (east) {
+					skyQuad(p, out, sky, sunrise, side, new float[] {MAX, y0, z0, MAX, y0, z1, MAX, y1, z1, MAX, y1, z0}, -1, 0, 0);
+				}
+				if (top) {
+					float tz0 = Mth.lerp(b0, MIN, MAX), tz1 = Mth.lerp(b1, MIN, MAX);
+					skyQuad(p, out, sky, sunrise, side, new float[] {x0, TOP, tz0, x1, TOP, tz0, x1, TOP, tz1, x0, TOP, tz1}, 0, -1, 0);
+				}
 			}
 		}
 	}

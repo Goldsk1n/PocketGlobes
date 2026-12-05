@@ -13,6 +13,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -52,7 +53,8 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 		}
 	}
 
-	private record Draw(GpuBuffer vertices, int indexCount, VertexFormat format, ChunkSectionLayer layer, GpuBufferSlice transform) {
+	/** {@code ranges}: pairs of first quad and quad count, the groups of faces that can face the camera. */
+	private record Draw(GpuBuffer vertices, int indexCount, int[] ranges, VertexFormat format, ChunkSectionLayer layer, GpuBufferSlice transform) {
 	}
 
 	private record Group(List<Draw> draws, ScissorState scissor) {
@@ -91,8 +93,12 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 				if (buffer == null) {
 					continue;
 				}
+				int[] ranges = facingRanges(buffer.bucketStart(), submit.pose(), submit.mesh().size);
+				if (ranges.length == 0) {
+					continue;
+				}
 				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(submit.pose()));
-				draws.add(new Draw(buffer.vertices(), buffer.indexCount(), format, submit.layer(), transform));
+				draws.add(new Draw(buffer.vertices(), buffer.indexCount(), ranges, format, submit.layer(), transform));
 				indices = Math.max(indices, buffer.indexCount());
 			}
 			if (indices > 0) {
@@ -132,7 +138,10 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 					pass.setUniform("Sampler2", lightmap, lightmapSampler);
 					pass.setUniform("Sampler0", atlas, atlasSampler);
 					pass.setIndexBuffer(indexBuffer, indices.type());
-					pass.drawIndexed(draw.indexCount(), 1, 0, 0, 0);
+					int[] ranges = draw.ranges();
+					for (int r = 0; r < ranges.length; r += 2) {
+						pass.drawIndexed(ranges[r + 1] * 6, 1, ranges[r] * 6, 0, 0);   // 6 indices a quad
+					}
 				} finally {
 					pass.popDebugGroup();
 				}
@@ -150,6 +159,39 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 		} else {
 			GpuRoomMeshes.clear();
 		}
+	}
+
+	/**
+	 * The groups of faces that can face the camera, as ranges of quads. The camera sits at the pose's origin (poses are
+	 * camera-relative); in room-local blocks a face turned +X can face it only if the camera is past the face's plane on +X,
+	 * so when the camera is below the room's lowest X no +X face can (and so on for each side). The GPU culls those faces
+	 * anyway; leaving them out saves their vertices, a third to a half of a room seen from outside.
+	 */
+	private static int[] facingRanges(int[] start, Matrix4f pose, int size) {
+		org.joml.Vector3f eye = new Matrix4f(pose).invert().transformPosition(new org.joml.Vector3f());
+		boolean[] draw = new boolean[RoomMesh.Layer.BUCKETS];
+		draw[0] = eye.y < size;   // down: faces turned -Y
+		draw[1] = eye.y > 0;      // up
+		draw[2] = eye.z < size;   // north: -Z
+		draw[3] = eye.z > 0;      // south
+		draw[4] = eye.x < size;   // west: -X
+		draw[5] = eye.x > 0;      // east
+		draw[6] = true;           // facing no axis
+		int[] out = new int[2 * RoomMesh.Layer.BUCKETS];
+		int n = 0;
+		for (int b = 0; b < draw.length; b++) {
+			int first = start[b], count = start[b + 1] - first;
+			if (!draw[b] || count == 0) {
+				continue;
+			}
+			if (n > 0 && out[n - 2] + out[n - 1] == first) {
+				out[n - 1] += count;   // joins the range before it
+			} else {
+				out[n++] = first;
+				out[n++] = count;
+			}
+		}
+		return Arrays.copyOf(out, n);
 	}
 
 	/** The moving-block render types' pipelines; the translucent one's improved-transparency variant for an OIT stage. */

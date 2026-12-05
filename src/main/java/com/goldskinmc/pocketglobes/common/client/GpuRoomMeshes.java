@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * Render thread only, outside render passes.
  */
 final class GpuRoomMeshes {
-	record Buffer(GpuBuffer vertices, int indexCount) {
+	/** A layer on the card; {@code bucketStart} as {@link RoomMesh.Layer#bucketStart}, the quads grouped by facing. */
+	record Buffer(GpuBuffer vertices, int indexCount, int[] bucketStart) {
 	}
 
 	private static final ChunkSectionLayer[] LAYERS = ChunkSectionLayer.values();
@@ -112,7 +113,11 @@ final class GpuRoomMeshes {
 					if (built != null) {
 						GpuBuffer vertices = RenderSystem.getDevice()
 								.createBuffer(() -> "Pocket Globes room " + mesh.room + " " + layer, GpuBuffer.USAGE_VERTEX, built.vertexBuffer());
-						out[layer.ordinal()] = new Buffer(vertices, built.drawState().indexCount());
+						int[] starts = new int[RoomMesh.Layer.BUCKETS + 1];
+						for (int b = 0; b <= RoomMesh.Layer.BUCKETS; b++) {
+							starts[b] = data.bucketStart(b);
+						}
+						out[layer.ordinal()] = new Buffer(vertices, built.drawState().indexCount(), starts);
 					}
 				}
 			}
