@@ -5,6 +5,8 @@ import com.goldskinmc.pocketglobes.common.client.ClientRoomEnvs;
 import com.goldskinmc.pocketglobes.common.client.ClientRooms;
 import com.goldskinmc.pocketglobes.common.client.GlobeItemRenderer;
 import com.goldskinmc.pocketglobes.common.client.GlobeRenderer;
+import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
+import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.time.ClientRoomRates;
@@ -14,10 +16,12 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterSpecialModelRendererEvent;
+import net.neoforged.neoforge.client.submit.RenderPhaseKeys;
 import net.neoforged.neoforge.common.NeoForge;
 
-/** NeoForge's client layer: the globe's renderers (placed and held), the room packets, the stand-ins' ticks. */
+/** NeoForge's client layer: the globe's renderers (placed and held, and the miniatures' feature renderer), the room packets, the stand-ins' ticks. */
 @Mod(value = PocketGlobes.ID, dist = Dist.CLIENT)
 public final class PocketGlobesNeoForgeClient {
 	public PocketGlobesNeoForgeClient(IEventBus modBus) {
@@ -30,5 +34,15 @@ public final class PocketGlobesNeoForgeClient {
 		modBus.addListener(RegisterSpecialModelRendererEvent.class,
 				event -> event.register(GlobeItemRenderer.ID, GlobeItemRenderer.Unbaked.MAP_CODEC));
 		NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> ClientRooms.tick());
+		// Rooms' blocks drawn from buffers on the graphics card: a renderer for each dispatcher that asks
+		NeoForge.EVENT_BUS.addListener(RegisterFeatureRenderersEvent.class,
+				event -> event.register(MiniatureFeatureRenderer.TYPE, new MiniatureFeatureRenderer()));
+		MiniatureGpu.submitter = (collector, node, translucent) -> {
+			if (translucent) {
+				collector.submitSpecial(RenderPhaseKeys.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
+			} else {
+				collector.submitSpecial(RenderPhaseKeys.SOLID, node);
+			}
+		};
 	}
 }

@@ -9,12 +9,14 @@ import java.util.EnumMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
+import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.RenderShape;
@@ -22,12 +24,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3fc;
+import org.jspecify.annotations.Nullable;
 
 /**
- * A room baked once into vertices per render layer, in room-local blocks, with its own light baked in. Each frame the
- * renderer replays it through a vanilla moving-block render type under the globe's transform: no OpenGL of our own, no
- * loader render events, and shader packs treat it as they treat moving pistons. Baked again only when the room's snapshot
- * changes.
+ * A room baked once into vertices per render layer, in room-local blocks, with its own light baked in. Uploaded to the
+ * graphics card ({@link GpuRoomMeshes}) and drawn from there with vanilla's block pipelines under each globe's transform;
+ * with that off ({@link MiniatureGpu}), the renderer replays it each frame through a vanilla moving-block render type.
+ * Shader packs treat both as they treat moving pistons. Baked again only when the room's snapshot changes or resources
+ * reload.
  */
 public final class RoomMesh {
 	/** One layer's vertices: 5 floats (x, y, z, u, v) and 3 ints (colour, light, packed normal) each. */
@@ -86,18 +90,40 @@ public final class RoomMesh {
 				out.addVertex(px, py, pz, ints[i], floats[f + 3], floats[f + 4], overlay, ints[i + 1], tx, ty, tz);
 			}
 		}
+
+		/**
+		 * Writes the layer in room-local blocks for an upload to the graphics card, with the room's light table baked into the
+		 * colours at full light (as {@link MiniatureSky#relit} does per frame), or with its raw light when the table is null.
+		 */
+		void replay(VertexConsumer out, float @Nullable [] table) {
+			int overlay = OverlayTexture.NO_OVERLAY;
+			for (int v = 0; v < vertices; v++) {
+				int f = v * 5;
+				int i = v * 3;
+				int color = ints[i], light = ints[i + 1], packed = ints[i + 2];
+				if (table != null) {
+					color = MiniatureSky.relitColour(table, color, light);
+					light = LightCoordsUtil.FULL_BRIGHT;
+				}
+				out.addVertex(floats[f], floats[f + 1], floats[f + 2], color, floats[f + 3], floats[f + 4], overlay, light, (byte) packed / 127f,
+						(byte) (packed >> 8) / 127f, (byte) (packed >> 16) / 127f);
+			}
+		}
 	}
 
 	public final int room;
 	public final int version;
 	public final int size;
 	public final long bakeNanos;
+	/** The block models it was baked from: a resource reload makes new ones, and the room is baked again. */
+	final BlockStateModelSet models;
 	private final Map<ChunkSectionLayer, Layer> layers;
 
-	private RoomMesh(int room, int version, int size, Map<ChunkSectionLayer, Layer> layers, long bakeNanos) {
+	private RoomMesh(int room, int version, int size, BlockStateModelSet models, Map<ChunkSectionLayer, Layer> layers, long bakeNanos) {
 		this.room = room;
 		this.version = version;
 		this.size = size;
+		this.models = models;
 		this.layers = layers;
 		this.bakeNanos = bakeNanos;
 	}
@@ -125,7 +151,7 @@ public final class RoomMesh {
 		return () -> bake(snapshot, biome, models, ao, cutoutLeaves, colors);
 	}
 
-	private static RoomMesh bake(RoomSnapshot snapshot, Biome biome, net.minecraft.client.renderer.block.BlockStateModelSet models, boolean ao,
+	private static RoomMesh bake(RoomSnapshot snapshot, Biome biome, BlockStateModelSet models, boolean ao,
 			boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
@@ -148,7 +174,7 @@ public final class RoomMesh {
 				}
 			}
 		}
-		return new RoomMesh(snapshot.room(), snapshot.version(), s, layers, System.nanoTime() - t0);
+		return new RoomMesh(snapshot.room(), snapshot.version(), s, models, layers, System.nanoTime() - t0);
 	}
 
 	private static void put(Map<ChunkSectionLayer, Layer> layers, ChunkSectionLayer layer, float x, float y, float z, BakedQuad quad,

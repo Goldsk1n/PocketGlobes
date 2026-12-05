@@ -32,7 +32,8 @@ import org.jspecify.annotations.Nullable;
  * into the vertex colour, and the vertex is sent at full light. Under the world's lightmap full light is white, so the colour
  * is the room's light; and since it travels in the vertex colour through the ordinary moving-block render types, shader packs
  * (which ignore the vanilla lightmap and light by the light coordinates) still get the room's day and night. A separate
- * lightmap texture per room would need a render type of our own bound to it, which packs would not use.
+ * lightmap texture per room would need a render type of our own bound to it, which packs would not use. Meshes kept on the
+ * graphics card ({@link GpuRoomMeshes}) carry the same colours, baked in at upload.
  */
 public final class MiniatureSky {
 	private static final Identifier WHITE = PocketGlobes.id("textures/misc/white.png");
@@ -256,6 +257,29 @@ public final class MiniatureSky {
 		return table == null ? geometry : (pose, out) -> geometry.render(pose, new Relit(out, table));
 	}
 
+	/** The room's light table for meshes uploaded with it baked in ({@link GpuRoomMeshes}); null while the room's sky is unknown. */
+	static float @Nullable [] lightTable(int room) {
+		return table(room);
+	}
+
+	/** A vertex colour lit by the room's light table at the vertex's (smooth) light coordinates, to be drawn at full light. */
+	static int relitColour(float[] table, int color, int light) {
+		// smooth light: block and sky levels times 16 in the low and high halves
+		float bl = Mth.clamp((light & 0xFFFF) / 16.0F, 0, 15), sl = Mth.clamp((light >>> 16 & 0xFFFF) / 16.0F, 0, 15);
+		int b0 = (int) bl, s0 = (int) sl, b1 = Math.min(b0 + 1, 15), s1 = Math.min(s0 + 1, 15);
+		float fb = bl - b0, fs = sl - s0;
+		float r = 0, g = 0, b = 0;
+		for (int k = 0; k < 4; k++) {
+			int bi = (k & 1) == 0 ? b0 : b1, si = (k & 2) == 0 ? s0 : s1;
+			float wgt = ((k & 1) == 0 ? 1 - fb : fb) * ((k & 2) == 0 ? 1 - fs : fs);
+			int i = (bi * 16 + si) * 3;
+			r += table[i] * wgt;
+			g += table[i + 1] * wgt;
+			b += table[i + 2] * wgt;
+		}
+		return ARGB.color(ARGB.alpha(color), (int) (ARGB.red(color) * r), (int) (ARGB.green(color) * g), (int) (ARGB.blue(color) * b));
+	}
+
 	/**
 	 * A light for an entity in the miniature: entities cannot take the room's light in their colour, so they get the block light
 	 * level whose (time-free) brightness is nearest the room's light at their place.
@@ -295,21 +319,7 @@ public final class MiniatureSky {
 
 		@Override
 		public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
-			// smooth light: block and sky levels times 16 in the low and high halves
-			float bl = Mth.clamp((light & 0xFFFF) / 16.0F, 0, 15), sl = Mth.clamp((light >>> 16 & 0xFFFF) / 16.0F, 0, 15);
-			int b0 = (int) bl, s0 = (int) sl, b1 = Math.min(b0 + 1, 15), s1 = Math.min(s0 + 1, 15);
-			float fb = bl - b0, fs = sl - s0;
-			float r = 0, g = 0, b = 0;
-			for (int k = 0; k < 4; k++) {
-				int bi = (k & 1) == 0 ? b0 : b1, si = (k & 2) == 0 ? s0 : s1;
-				float wgt = ((k & 1) == 0 ? 1 - fb : fb) * ((k & 2) == 0 ? 1 - fs : fs);
-				int i = (bi * 16 + si) * 3;
-				r += table[i] * wgt;
-				g += table[i + 1] * wgt;
-				b += table[i + 2] * wgt;
-			}
-			int lit = ARGB.color(ARGB.alpha(color), (int) (ARGB.red(color) * r), (int) (ARGB.green(color) * g), (int) (ARGB.blue(color) * b));
-			out.addVertex(x, y, z, lit, u, v, overlay, LightCoordsUtil.FULL_BRIGHT, nx, ny, nz);
+			out.addVertex(x, y, z, relitColour(table, color, light), u, v, overlay, LightCoordsUtil.FULL_BRIGHT, nx, ny, nz);
 		}
 
 		@Override

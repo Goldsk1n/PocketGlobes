@@ -64,7 +64,8 @@ public final class ClientRooms {
 	/**
 	 * The room's mesh. When its snapshot changed, a new one is baked on a worker thread (as vanilla compiles chunk sections)
 	 * and the old one is drawn until it is done, so the render thread never waits: a 32³ room takes 5-11 ms to bake, and
-	 * several changing in one frame stalled it for 27 ms (G5, day 2). Render thread.
+	 * several changing in one frame stalled it for 27 ms (G5, day 2). Baked again after a resource reload too (new models
+	 * and atlas). Render thread.
 	 */
 	public static @Nullable RoomMesh mesh(int room) {
 		RoomSnapshot snapshot = SNAPSHOTS.get(room);
@@ -83,7 +84,9 @@ public final class ClientRooms {
 			baking = null;
 		}
 		RoomMesh mesh = MESHES.get(room);
-		if ((mesh == null || mesh.version != snapshot.version()) && baking == null) {
+		boolean stale = mesh == null || mesh.version != snapshot.version()
+				|| mesh.models != Minecraft.getInstance().getModelManager().getBlockStateModelSet();   // resources reloaded
+		if (stale && baking == null) {
 			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot), Util.backgroundExecutor())
 					.exceptionally(e -> {
 						PocketGlobes.LOG.error("baking room {} failed", room, e);
@@ -184,6 +187,7 @@ public final class ClientRooms {
 		ENTITIES.clear();
 		PENDING.clear();
 		BAKING.clear();   // a bake still running finishes into nothing
+		GpuRoomMeshes.clear();
 	}
 
 	private ClientRooms() {

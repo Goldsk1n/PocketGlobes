@@ -1,0 +1,63 @@
+package com.goldskinmc.pocketglobes.common.client;
+
+import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import org.joml.Matrix4f;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The switch between the two ways of drawing a room's blocks: from vertex buffers kept on the graphics card
+ * ({@link MiniatureFeatureRenderer}, {@link GpuRoomMeshes}), or the old way, every vertex written again each frame through
+ * a moving-block render type. The GPU way is the default; {@code -Dpocketglobes.gpuMeshes=false} turns it off, and it
+ * turns itself off for the session the first time it throws (for shader packs that misbehave with it).
+ */
+public final class MiniatureGpu {
+	/** Hands a node to the frame's collector in the solid or translucent phase; set by the loader layer. */
+	public interface Submitter {
+		void submit(SubmitNodeCollector collector, MiniatureFeatureRenderer.Submit node, boolean translucent);
+	}
+
+	public static @Nullable Submitter submitter;
+	private static final boolean ENABLED = !"false".equalsIgnoreCase(System.getProperty("pocketglobes.gpuMeshes"));
+	private static volatile boolean failed;
+	/** Set when the frame dispatcher made our renderer: nodes submitted before that would have nothing to draw them. */
+	static volatile boolean rendererMade;
+
+	public static boolean active() {
+		return ENABLED && !failed && rendererMade && submitter != null;
+	}
+
+	/** Turns the GPU way off for the session, logging once. */
+	public static void fail(String what, Throwable error) {
+		if (!failed) {
+			failed = true;
+			PocketGlobes.LOG.error("{} miniatures on the GPU failed; drawing them the old way for the rest of the session", what, error);
+		}
+	}
+
+	/** Submits the room's blocks under the pose (room-local blocks); false when the old way must draw them. */
+	static boolean submit(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector) {
+		Submitter out = submitter;
+		if (!active() || out == null) {
+			return false;
+		}
+		try {
+			Matrix4f matrix = new Matrix4f(pose.last().pose());
+			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+				RoomMesh.Layer data = mesh.layer(layer);
+				if (data != null && data.vertices() > 0) {
+					out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, layer), layer == ChunkSectionLayer.TRANSLUCENT);
+				}
+			}
+			return true;
+		} catch (Throwable e) {
+			fail("Submitting", e);
+			return false;
+		}
+	}
+
+	private MiniatureGpu() {
+	}
+}
