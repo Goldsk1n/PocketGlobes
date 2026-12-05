@@ -60,7 +60,11 @@ public final class SwapAnimations {
 
 	private static final List<Anim> ACTIVE = new ArrayList<>();
 
+	/** Swaps seen this session (for tests). */
+	public static int received;
+
 	public static void onEffect(Payloads.SwapEffect effect) {
+		received++;
 		ACTIVE.add(new Anim(effect));
 	}
 
