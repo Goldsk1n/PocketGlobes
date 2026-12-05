@@ -10,9 +10,11 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
@@ -43,7 +45,8 @@ final class GpuRoomMeshes {
 		byte @Nullable [] light;
 		long checked;
 		long used;
-		final Map<VertexFormat, Buffer[]> uploads = new HashMap<>();
+		/** Per cube of the room (the same object while a bake leaves the cube alone), per vertex format. */
+		final Map<RoomMesh.Section, Map<VertexFormat, Buffer[]>> uploads = new IdentityHashMap<>();
 	}
 
 	private static final Map<Integer, Room> ROOMS = new HashMap<>();
@@ -52,14 +55,28 @@ final class GpuRoomMeshes {
 	private static boolean relitThisFrame;
 
 	/** The layer's buffer in the format, uploaded first if it is not yet; null when the layer is empty. */
-	static @Nullable Buffer get(RoomMesh mesh, ChunkSectionLayer layer, VertexFormat format) {
+	static @Nullable Buffer get(RoomMesh mesh, int section, ChunkSectionLayer layer, VertexFormat format) {
 		long now = System.nanoTime();
 		Room room = ROOMS.computeIfAbsent(mesh.room, r -> new Room());
 		room.used = now;
 		if (room.mesh != mesh) {
-			retire(room);
+			// a new bake: cubes it kept keep their buffers, the others go (all of them if the light changed meanwhile)
+			byte[] light = lightKey(mesh.room);
+			if (room.mesh == null || !Arrays.equals(light, room.light)) {
+				retire(room);
+			} else {
+				Set<RoomMesh.Section> kept = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+				kept.addAll(Arrays.asList(mesh.sections()));
+				for (Iterator<Map.Entry<RoomMesh.Section, Map<VertexFormat, Buffer[]>>> it = room.uploads.entrySet().iterator(); it.hasNext(); ) {
+					Map.Entry<RoomMesh.Section, Map<VertexFormat, Buffer[]>> e = it.next();
+					if (!kept.contains(e.getKey())) {
+						retire(e.getValue());
+						it.remove();
+					}
+				}
+			}
 			room.mesh = mesh;
-			room.light = lightKey(mesh.room);
+			room.light = light;
 			room.checked = now;
 		} else if (now - room.checked >= LIGHT_CHECK_NANOS && !relitThisFrame) {
 			// one room's light uploaded again a frame, so rooms first drawn together do not all upload in the same frame
@@ -71,10 +88,12 @@ final class GpuRoomMeshes {
 				relitThisFrame = true;
 			}
 		}
-		Buffer[] buffers = room.uploads.get(format);
+		RoomMesh.Section cube = mesh.sections()[section];
+		Map<VertexFormat, Buffer[]> byFormat = room.uploads.computeIfAbsent(cube, c -> new HashMap<>());
+		Buffer[] buffers = byFormat.get(format);
 		if (buffers == null) {
-			buffers = upload(mesh, format, room.light);
-			room.uploads.put(format, buffers);
+			buffers = upload(mesh.room, cube, format, room.light);
+			byFormat.put(format, buffers);
 		}
 		return buffers[layer.ordinal()];
 	}
@@ -92,7 +111,7 @@ final class GpuRoomMeshes {
 		return key;
 	}
 
-	private static Buffer[] upload(RoomMesh mesh, VertexFormat format, byte @Nullable [] light) {
+	private static Buffer[] upload(int roomId, RoomMesh.Section cube, VertexFormat format, byte @Nullable [] light) {
 		float[] table = null;
 		if (light != null) {
 			table = new float[light.length];
@@ -102,7 +121,7 @@ final class GpuRoomMeshes {
 		}
 		Buffer[] out = new Buffer[LAYERS.length];
 		for (ChunkSectionLayer layer : LAYERS) {
-			RoomMesh.Layer data = mesh.layer(layer);
+			RoomMesh.Layer data = cube.layer(layer);
 			if (data == null || data.vertices() == 0) {
 				continue;
 			}
@@ -112,7 +131,7 @@ final class GpuRoomMeshes {
 				try (MeshData built = builder.build()) {
 					if (built != null) {
 						GpuBuffer vertices = RenderSystem.getDevice()
-								.createBuffer(() -> "Pocket Globes room " + mesh.room + " " + layer, GpuBuffer.USAGE_VERTEX, built.vertexBuffer());
+								.createBuffer(() -> "Pocket Globes room " + roomId + " " + layer, GpuBuffer.USAGE_VERTEX, built.vertexBuffer());
 						int[] starts = new int[RoomMesh.Layer.BUCKETS + 1];
 						for (int b = 0; b <= RoomMesh.Layer.BUCKETS; b++) {
 							starts[b] = data.bucketStart(b);
@@ -126,14 +145,20 @@ final class GpuRoomMeshes {
 	}
 
 	private static void retire(Room room) {
-		for (Buffer[] buffers : room.uploads.values()) {
+		for (Map<VertexFormat, Buffer[]> byFormat : room.uploads.values()) {
+			retire(byFormat);
+		}
+		room.uploads.clear();
+	}
+
+	private static void retire(Map<VertexFormat, Buffer[]> byFormat) {
+		for (Buffer[] buffers : byFormat.values()) {
 			for (Buffer buffer : buffers) {
 				if (buffer != null) {
 					RETIRED.add(buffer.vertices());
 				}
 			}
 		}
-		room.uploads.clear();
 	}
 
 	/** After a frame's draws: closes replaced buffers once the GPU is done with them, and lets unused rooms go. */

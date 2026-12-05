@@ -27,7 +27,8 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A room baked once into vertices per render layer, in room-local blocks, with its own light baked in. Uploaded to the
+ * A room baked into vertices per render layer, in room-local blocks, with its own light baked in, in cubes of
+ * {@link #SECTION} blocks ({@link Section}): a change bakes again only the cubes it touches. Uploaded to the
  * graphics card ({@link GpuRoomMeshes}) and drawn from there with vanilla's block pipelines under each globe's transform;
  * with that off ({@link MiniatureGpu}), the renderer replays it each frame through a vanilla moving-block render type.
  * Shader packs treat both as they treat moving pistons. Baked again only when the room's snapshot changes or resources
@@ -137,36 +138,113 @@ public final class RoomMesh {
 		}
 	}
 
+	/** Rooms are baked in cubes of this many blocks, as vanilla compiles chunk sections: a change re-bakes only its cubes. */
+	public static final int SECTION = 16;
+
+	/**
+	 * One cube of the room ({@link #SECTION} blocks a side, or the whole room when smaller), its layers in room-local
+	 * blocks. Never changed once baked: a bake that leaves a cube alone hands the same object on, and its buffers on the
+	 * graphics card with it ({@link GpuRoomMeshes}).
+	 */
+	public static final class Section {
+		public final int x0, y0, z0, span;
+		private final Map<ChunkSectionLayer, Layer> layers;
+
+		Section(int x0, int y0, int z0, int span, Map<ChunkSectionLayer, Layer> layers) {
+			this.x0 = x0;
+			this.y0 = y0;
+			this.z0 = z0;
+			this.span = span;
+			this.layers = layers;
+		}
+
+		public @Nullable Layer layer(ChunkSectionLayer layer) {
+			return layers.get(layer);
+		}
+	}
+
 	public final int room;
 	public final int version;
 	public final int size;
+	/** The time the last bake took: the changed cubes only. */
 	public final long bakeNanos;
+	/** How many cubes that bake made again (the rest came from the mesh before). */
+	public final int sectionsBaked;
 	/** The block models it was baked from: a resource reload makes new ones, and the room is baked again. */
 	final BlockStateModelSet models;
-	private final Map<ChunkSectionLayer, Layer> layers;
+	/** The snapshot it was baked from, to find the cubes the next snapshot changes. */
+	final RoomSnapshot snapshot;
+	private final Section[] sections;
 
-	private RoomMesh(int room, int version, int size, BlockStateModelSet models, Map<ChunkSectionLayer, Layer> layers, long bakeNanos) {
-		this.room = room;
-		this.version = version;
-		this.size = size;
+	private RoomMesh(RoomSnapshot snapshot, BlockStateModelSet models, Section[] sections, long bakeNanos, int sectionsBaked) {
+		this.room = snapshot.room();
+		this.version = snapshot.version();
+		this.size = snapshot.size();
+		this.snapshot = snapshot;
 		this.models = models;
-		this.layers = layers;
+		this.sections = sections;
 		this.bakeNanos = bakeNanos;
+		this.sectionsBaked = sectionsBaked;
 	}
 
-	public Layer layer(ChunkSectionLayer layer) {
-		return layers.get(layer);
+	public Section[] sections() {
+		return sections;
 	}
 
 	public int quads() {
-		return layers.values().stream().mapToInt(l -> l.vertices / 4).sum();
+		int n = 0;
+		for (Section section : sections) {
+			for (Layer layer : section.layers.values()) {
+				n += layer.vertices / 4;
+			}
+		}
+		return n;
+	}
+
+	/** Cubes along one side. */
+	private static int perSide(int size) {
+		return Math.max(1, (size + SECTION - 1) / SECTION);
+	}
+
+	/**
+	 * The cubes a change from {@code before} to {@code after} touches: those holding a changed cell (block or light) or one
+	 * of its neighbours, since a block's faces and smooth light depend on the blocks round it. Null when everything must be
+	 * baked (no mesh before, another size).
+	 */
+	static boolean @Nullable [] changedSections(@Nullable RoomSnapshot before, RoomSnapshot after) {
+		if (before == null || before.size() != after.size()) {
+			return null;
+		}
+		int s = after.size(), per = perSide(s);
+		boolean[] dirty = new boolean[per * per * per];
+		int[] cb = before.cells(), ca = after.cells();
+		byte[] lb = before.light(), la = after.light();
+		var pb = before.palette();
+		var pa = after.palette();
+		for (int i = 0; i < ca.length; i++) {
+			if (la[i] == lb[i] && pa.get(ca[i]) == pb.get(cb[i])) {
+				continue;
+			}
+			int x = i % s, z = i / s % s, y = i / (s * s);
+			for (int dy = -1; dy <= 1; dy++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						int nx = x + dx, ny = y + dy, nz = z + dz;
+						if (nx >= 0 && ny >= 0 && nz >= 0 && nx < s && ny < s && nz < s) {
+							dirty[(ny / SECTION * per + nz / SECTION) * per + nx / SECTION] = true;
+						}
+					}
+				}
+			}
+		}
+		return dirty;
 	}
 
 	/**
 	 * Gathers what a bake needs from the game on the render thread, and gives the bake itself, which may run on any thread
 	 * (it reads only the snapshot, baked models and colours, as vanilla's section compiler does). Fluids are not drawn yet.
 	 */
-	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot) {
+	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before) {
 		Minecraft mc = Minecraft.getInstance();
 		Biome biome = mc.level == null ? null
 				: mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).map(h -> h.value()).orElse(null);
@@ -174,22 +252,53 @@ public final class RoomMesh {
 		boolean ao = mc.options.ambientOcclusion().get();
 		boolean cutoutLeaves = mc.options.cutoutLeaves().get();
 		var colors = mc.getBlockColors();
-		return () -> bake(snapshot, biome, models, ao, cutoutLeaves, colors);
+		// cubes of the mesh before are kept only when it was baked with the same models and settings' look (a reload or
+		// another smooth-light setting bakes everything)
+		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves ? before : null;
+		return () -> bake(snapshot, keep, biome, models, ao, cutoutLeaves, colors);
 	}
 
-	private static RoomMesh bake(RoomSnapshot snapshot, Biome biome, BlockStateModelSet models, boolean ao,
+	/** The look settings it was baked with. */
+	private boolean ao, cutoutLeaves;
+
+	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, boolean ao,
 			boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
+		int s = snapshot.size(), per = perSide(s), span = Math.min(SECTION, s);
+		boolean[] dirty = changedSections(before == null ? null : before.snapshot, snapshot);
+		Section[] sections = new Section[per * per * per];
+		int baked = 0;
+		for (int sy = 0; sy < per; sy++) {
+			for (int sz = 0; sz < per; sz++) {
+				for (int sx = 0; sx < per; sx++) {
+					int index = (sy * per + sz) * per + sx;
+					if (dirty != null && !dirty[index]) {
+						sections[index] = before.sections[index];
+						continue;
+					}
+					sections[index] = bakeSection(snapshot, getter, renderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span);
+					baked++;
+				}
+			}
+		}
+		RoomMesh mesh = new RoomMesh(snapshot, models, sections, System.nanoTime() - t0, baked);
+		mesh.ao = ao;
+		mesh.cutoutLeaves = cutoutLeaves;
+		return mesh;
+	}
+
+	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, BlockStateModelSet models,
+			boolean cutoutLeaves, int x0, int y0, int z0, int span) {
 		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
 		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(parts, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		int s = snapshot.size();
-		for (int y = 0; y < s; y++) {
-			for (int z = 0; z < s; z++) {
-				for (int x = 0; x < s; x++) {
+		int s = snapshot.size(), x1 = Math.min(x0 + span, s), y1 = Math.min(y0 + span, s), z1 = Math.min(z0 + span, s);
+		for (int y = y0; y < y1; y++) {
+			for (int z = z0; z < z1; z++) {
+				for (int x = x0; x < x1; x++) {
 					BlockState state = snapshot.state(x, y, z);
 					if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) {
 						continue;
@@ -212,7 +321,7 @@ public final class RoomMesh {
 			joined.bucketStart[Layer.BUCKETS] = joined.vertices / 4;
 			layers.put(layer, joined);
 		});
-		return new RoomMesh(snapshot.room(), snapshot.version(), s, models, layers, System.nanoTime() - t0);
+		return new Section(x0, y0, z0, span, layers);
 	}
 
 	/** The group of a quad: its direction's index when all four corners lie in one plane square to that axis, else the last. */

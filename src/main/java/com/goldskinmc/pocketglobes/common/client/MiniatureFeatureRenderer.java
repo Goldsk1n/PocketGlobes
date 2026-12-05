@@ -40,11 +40,12 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 	public static final FeatureRendererType<Submit> TYPE = FeatureRendererType.create("Pocket Globes miniature");
 
 	/** One layer of a room under a pose (room-local blocks to the camera). */
-	public record Submit(Matrix4f pose, RoomMesh mesh, ChunkSectionLayer layer) implements TranslucentSubmit {
+	public record Submit(Matrix4f pose, RoomMesh mesh, int section, ChunkSectionLayer layer) implements TranslucentSubmit {
 		@Override
 		public float distanceToCameraSq() {
-			float middle = mesh.size / 2.0F;
-			return TranslucentSubmit.computeDistanceToCameraSq(pose, middle, middle, middle);
+			RoomMesh.Section cube = mesh.sections()[section];
+			float half = cube.span / 2.0F;
+			return TranslucentSubmit.computeDistanceToCameraSq(pose, cube.x0 + half, cube.y0 + half, cube.z0 + half);
 		}
 
 		@Override
@@ -89,11 +90,11 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 			int indices = 0;
 			for (Submit submit : submits) {
 				VertexFormat format = Objects.requireNonNull(pipeline(submit.layer(), null).getVertexFormatBinding(0));
-				GpuRoomMeshes.Buffer buffer = GpuRoomMeshes.get(submit.mesh(), submit.layer(), format);
+				GpuRoomMeshes.Buffer buffer = GpuRoomMeshes.get(submit.mesh(), submit.section(), submit.layer(), format);
 				if (buffer == null) {
 					continue;
 				}
-				int[] ranges = facingRanges(buffer.bucketStart(), submit.pose(), submit.mesh().size);
+				int[] ranges = facingRanges(buffer.bucketStart(), submit.pose(), submit.mesh().sections()[submit.section()]);
 				if (ranges.length == 0) {
 					continue;
 				}
@@ -164,18 +165,19 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 	/**
 	 * The groups of faces that can face the camera, as ranges of quads. The camera sits at the pose's origin (poses are
 	 * camera-relative); in room-local blocks a face turned +X can face it only if the camera is past the face's plane on +X,
-	 * so when the camera is below the room's lowest X no +X face can (and so on for each side). The GPU culls those faces
+	 * so when the camera is below the cube's lowest X no +X face in it can (and so on for each side). The GPU culls those faces
 	 * anyway; leaving them out saves their vertices, a third to a half of a room seen from outside.
 	 */
-	private static int[] facingRanges(int[] start, Matrix4f pose, int size) {
+	private static int[] facingRanges(int[] start, Matrix4f pose, RoomMesh.Section cube) {
 		org.joml.Vector3f eye = new Matrix4f(pose).invert().transformPosition(new org.joml.Vector3f());
 		boolean[] draw = new boolean[RoomMesh.Layer.BUCKETS];
-		draw[0] = eye.y < size;   // down: faces turned -Y
-		draw[1] = eye.y > 0;      // up
-		draw[2] = eye.z < size;   // north: -Z
-		draw[3] = eye.z > 0;      // south
-		draw[4] = eye.x < size;   // west: -X
-		draw[5] = eye.x > 0;      // east
+		int x0 = cube.x0, y0 = cube.y0, z0 = cube.z0, x1 = x0 + cube.span, y1 = y0 + cube.span, z1 = z0 + cube.span;
+		draw[0] = eye.y < y1;   // down: faces turned -Y
+		draw[1] = eye.y > y0;   // up
+		draw[2] = eye.z < z1;   // north: -Z
+		draw[3] = eye.z > z0;   // south
+		draw[4] = eye.x < x1;   // west: -X
+		draw[5] = eye.x > x0;   // east
 		draw[6] = true;           // facing no axis
 		int[] out = new int[2 * RoomMesh.Layer.BUCKETS];
 		int n = 0;

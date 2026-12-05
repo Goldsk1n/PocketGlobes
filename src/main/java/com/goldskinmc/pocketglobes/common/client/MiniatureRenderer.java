@@ -113,9 +113,11 @@ public final class MiniatureRenderer {
 	}
 
 	private static void submitLayer(RoomMesh mesh, ChunkSectionLayer layer, RenderType type, PoseStack pose, SubmitNodeCollector collector) {
-		RoomMesh.Layer data = mesh.layer(layer);
-		if (data != null && data.vertices() > 0) {
-			collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, data::write));
+		for (RoomMesh.Section section : mesh.sections()) {
+			RoomMesh.Layer data = section.layer(layer);
+			if (data != null && data.vertices() > 0) {
+				collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, data::write));
+			}
 		}
 	}
 

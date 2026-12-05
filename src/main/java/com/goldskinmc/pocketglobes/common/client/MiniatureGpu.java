@@ -45,10 +45,13 @@ public final class MiniatureGpu {
 		}
 		try {
 			Matrix4f matrix = new Matrix4f(pose.last().pose());
-			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
-				RoomMesh.Layer data = mesh.layer(layer);
-				if (data != null && data.vertices() > 0) {
-					out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, layer), layer == ChunkSectionLayer.TRANSLUCENT);
+			RoomMesh.Section[] sections = mesh.sections();
+			for (int i = 0; i < sections.length; i++) {
+				for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+					RoomMesh.Layer data = sections[i].layer(layer);
+					if (data != null && data.vertices() > 0) {
+						out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer), layer == ChunkSectionLayer.TRANSLUCENT);
+					}
 				}
 			}
 			return true;

@@ -36,6 +36,8 @@ public final class ClientRooms {
 	/** The last bake's time, for tests (G5: under 5 ms a change). */
 	public static volatile long lastBakeNanos;
 	public static volatile int bakes;
+	/** Every bake's time and cubes baked again since last taken, for tests (render thread). */
+	public static final List<long[]> BAKE_LOG = new java.util.ArrayList<>();
 
 	private static final class Stand {
 		final Entity entity;
@@ -79,6 +81,9 @@ public final class ClientRooms {
 			if (baked != null) {
 				lastBakeNanos = baked.bakeNanos;
 				bakes++;
+				if (BAKE_LOG.size() < 10_000) {
+					BAKE_LOG.add(new long[] {baked.bakeNanos, baked.sectionsBaked, baked.sections().length});
+				}
 				MESHES.put(room, baked);
 			}
 			baking = null;
@@ -87,7 +92,8 @@ public final class ClientRooms {
 		boolean stale = mesh == null || mesh.version != snapshot.version()
 				|| mesh.models != Minecraft.getInstance().getModelManager().getBlockStateModelSet();   // resources reloaded
 		if (stale && baking == null) {
-			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot), Util.backgroundExecutor())
+			// only the cubes the change touches are baked again; the rest come from the mesh drawn now
+			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot, mesh), Util.backgroundExecutor())
 					.exceptionally(e -> {
 						PocketGlobes.LOG.error("baking room {} failed", room, e);
 						return null;
