@@ -19,14 +19,21 @@ public final class PocketGlobesServer {
 		}
 		Rooms.tick(server);
 		SwapGesture.tick(server);
+		Swap.tick(server);
 		RoomWatch.tick(server);
 		RoomTimes.tick(server);
+	}
+
+	/** Before the worlds are saved: swaps still placing are finished, so the save holds them whole. */
+	public static void stopping(MinecraftServer server) {
+		Swap.finishAll(server);
 	}
 
 	public static void stopped() {
 		resumed = false;
 		Rooms.serverStopped();
 		SwapGesture.serverStopped();
+		Swap.serverStopped();
 		RoomTimes.serverStopped();
 		RoomWatch.serverStopped();
 		HolderIndex.clear();

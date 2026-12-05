@@ -40,9 +40,11 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		});
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Entities.TYPE, Payloads.Entities.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.SwapEffect.TYPE, Payloads.SwapEffect.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(RoomRates.TYPE, RoomRates.CODEC);
 		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);
+		ServerLifecycleEvents.SERVER_STOPPING.register(PocketGlobesServer::stopping);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PocketGlobesServer.stopped());
 		CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> PocketGlobesCommands.register(dispatcher));
 	}

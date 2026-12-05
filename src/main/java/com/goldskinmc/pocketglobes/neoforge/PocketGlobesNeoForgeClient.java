@@ -7,6 +7,7 @@ import com.goldskinmc.pocketglobes.common.client.RoomHolderItemRenderer;
 import com.goldskinmc.pocketglobes.common.client.RoomHolderRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
+import com.goldskinmc.pocketglobes.common.client.SwapAnimations;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.time.ClientRoomRates;
@@ -18,6 +19,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterSpecialModelRendererEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.submit.RenderPhaseKeys;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -27,6 +29,10 @@ public final class PocketGlobesNeoForgeClient {
 	public PocketGlobesNeoForgeClient(IEventBus modBus) {
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
+		Payloads.onSwapEffect = SwapAnimations::onEffect;
+		// A swap's two sides shrinking into and growing out of the globe
+		NeoForge.EVENT_BUS.addListener(SubmitCustomGeometryEvent.class, event -> SwapAnimations.submit(event.getPoseStack(), event.getSubmitNodeCollector(),
+				event.getLevelRenderState().cameraRenderState));
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,

@@ -104,6 +104,7 @@ public final class ClientRooms {
 
 	/** Applies the latest entity lists and ticks the stand-ins once. Client tick. */
 	public static void tick() {
+		SwapAnimations.tick();
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			clear();
@@ -188,6 +189,7 @@ public final class ClientRooms {
 	}
 
 	public static void clear() {
+		SwapAnimations.clear();
 		SNAPSHOTS.clear();
 		MESHES.clear();
 		ENTITIES.clear();

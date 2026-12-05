@@ -16,5 +16,6 @@
   "pocketglobes.swap.player_in_room": "%s is inside the globe",
   "pocketglobes.swap.immovable": "%s at %s cannot be moved",
   "pocketglobes.swap.immovable_inside": "%s inside the globe cannot be moved",
-  "pocketglobes.swap.protected": "You may not break blocks at %s"
+  "pocketglobes.swap.protected": "You may not break blocks at %s",
+  "pocketglobes.swap.busy": "Still swapping here: wait a moment"
 }

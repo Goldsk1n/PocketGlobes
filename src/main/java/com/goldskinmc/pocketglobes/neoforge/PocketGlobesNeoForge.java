@@ -25,6 +25,7 @@ import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -55,9 +56,11 @@ public final class PocketGlobesNeoForge implements Platform {
 		modBus.addListener(RegisterPayloadHandlersEvent.class, event -> event.registrar("1")
 				.playToClient(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC, (payload, context) -> Payloads.onSnapshot.accept(payload))
 				.playToClient(Payloads.Entities.TYPE, Payloads.Entities.CODEC, (payload, context) -> Payloads.onEntities.accept(payload))
+				.playToClient(Payloads.SwapEffect.TYPE, Payloads.SwapEffect.CODEC, (payload, context) -> Payloads.onSwapEffect.accept(payload))
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload)));
 		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));
+		NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> PocketGlobesServer.stopping(event.getServer()));
 		NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> PocketGlobesServer.stopped());
 		NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> PocketGlobesCommands.register(event.getDispatcher()));
 	}

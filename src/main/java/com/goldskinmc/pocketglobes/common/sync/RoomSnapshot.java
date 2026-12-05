@@ -15,6 +15,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -62,7 +63,11 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 
 	/** Reads a loaded room from the pocket dimension. */
 	public static RoomSnapshot capture(ServerLevel pocket, int room, int size) {
-		BlockPos o = Rooms.origin(room);
+		return capture(pocket, Rooms.origin(room), room, size);
+	}
+
+	/** Reads the cube of {@code size} whose lowest corner is {@code o} from any level, as the snapshot of {@code room}. */
+	public static RoomSnapshot capture(ServerLevel pocket, BlockPos o, int room, int size) {
 		int n = size * size * size;
 		int[] cells = new int[n];
 		byte[] light = new byte[n];
@@ -93,6 +98,59 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 			}
 		}
 		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms));
+	}
+
+	/**
+	 * The same cube turned round its vertical middle as a structure placed with {@code rotation} turns it: cells move, block
+	 * states turn (a furnace's front), light goes with its cell.
+	 */
+	public RoomSnapshot rotated(Rotation rotation) {
+		if (rotation == Rotation.NONE) {
+			return this;
+		}
+		int n = cells.length, s = size;
+		int[] c = new int[n];
+		byte[] l = new byte[n];
+		int[] to = new int[n];
+		for (int y = 0, i = 0; y < s; y++) {
+			for (int z = 0; z < s; z++) {
+				for (int x = 0; x < s; x++, i++) {
+					int nx, nz;
+					switch (rotation) {
+						case CLOCKWISE_90 -> {
+							nx = s - 1 - z;
+							nz = x;
+						}
+						case CLOCKWISE_180 -> {
+							nx = s - 1 - x;
+							nz = s - 1 - z;
+						}
+						default -> {
+							nx = z;
+							nz = s - 1 - x;
+						}
+					}
+					int j = index(nx, y, nz);
+					c[j] = cells[i];
+					l[j] = light[i];
+					to[i] = j;
+				}
+			}
+		}
+		List<BlockState> turned = new ArrayList<>(palette.size());
+		for (BlockState state : palette) {
+			turned.add(state.rotate(rotation));
+		}
+		int[] holders = new int[holderCells.length];
+		for (int k = 0; k < holders.length; k++) {
+			holders[k] = to[holderCells[k]];
+		}
+		return new RoomSnapshot(room, size, version, turned, c, l, holders, holderRooms);
+	}
+
+	/** The same cells as the snapshot of another room id (the client's stand-ins for a swap's two sides). */
+	public RoomSnapshot withRoom(int room) {
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
 	}
 
 	private static int[] toArray(List<Integer> list) {

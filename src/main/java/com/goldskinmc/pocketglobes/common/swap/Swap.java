@@ -6,11 +6,14 @@ import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
+import com.goldskinmc.pocketglobes.common.sync.Payloads;
+import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -33,11 +36,16 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Clearable;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -46,6 +54,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -151,6 +160,9 @@ public final class Swap {
 		if (level == null || plan.dimension == PocketGlobes.POCKET) {
 			return Component.translatable("pocketglobes.swap.not_here");
 		}
+		if (busy(plan)) {
+			return Component.translatable("pocketglobes.swap.busy");
+		}
 		BlockPos min = plan.min, max = plan.max();
 		if (min.getY() < level.getMinY() || max.getY() > level.getMaxY()) {
 			return Component.translatable("pocketglobes.swap.height");
@@ -200,12 +212,25 @@ public final class Swap {
 		return String.format(java.util.Locale.ROOT, "%.1f", ns / 1e6);
 	}
 
-	/** Does the swap after {@link #check}; false (with the reason logged) when it could not be done. */
+	/** Does the swap at once, with nothing shown (the command, tests); false (with the reason logged) when it could not be done. */
 	public static boolean run(MinecraftServer server, Plan plan) {
+		return run(server, plan, null);
+	}
+
+	/**
+	 * Does the swap after {@link #check}; false (with the reason logged) when it could not be done. With {@code by} (the player
+	 * holding the globe), it is seen: players near the box are sent both sides as they were ({@link Payloads.SwapEffect}), the
+	 * box's contents go into the room at once and shrink into the globe on their screens, and the room's contents come out of
+	 * the globe and are placed in the box {@link #SETTLE_TICKS} later, once they have grown into it there.
+	 */
+	public static boolean run(MinecraftServer server, Plan plan, @Nullable ServerPlayer by) {
 		long t0 = System.nanoTime();
 		ServerLevel level = server.getLevel(plan.dimension);
 		ServerLevel pocket = Rooms.pocket(server);
 		BlockPos origin = Rooms.origin(plan.room);
+		if (by != null) {
+			sendEffect(level, pocket, plan, by);
+		}
 		StructureTemplate world = new StructureTemplate();
 		// air is left out of both copies: both boxes are emptied before placing, so it is there anyway (an empty 32³ room is
 		// 31 thousand air blocks, which made copying, the journal and placing several times slower)
@@ -226,18 +251,22 @@ public final class Swap {
 		if (Boolean.getBoolean("pocketglobes.debug.swapStopAfterJournal")) {
 			return false;   // dev only, for tests: as if the server stopped right after writing the journal
 		}
-		boolean done = apply(server, journal);
-		if (done) {
-			try {
-				Files.deleteIfExists(file);
-			} catch (IOException e) {
-				PocketGlobes.LOG.warn("swap journal {} could not be deleted", file, e);
+		boolean done;
+		if (by == null) {
+			done = apply(server, journal, true);
+			if (done) {
+				deleteJournal(file);
+			}
+		} else {
+			done = apply(server, journal, false);
+			if (done) {
+				SETTLING.add(new Settling(journal, file, level.getGameTime() + SETTLE_TICKS));
 			}
 		}
 		lastNanos = System.nanoTime() - t0;
-		PocketGlobes.LOG.info("swapped room {} ({}³) with {} {} facing {} in {} ms (copy {}, journal {}, empty {}, place {})", plan.room, plan.size,
+		PocketGlobes.LOG.info("swapped room {} ({}³) with {} {} facing {} in {} ms (copy {}, journal {}, empty {}, place {}){}", plan.room, plan.size,
 				plan.dimension.identifier(), plan.min.toShortString(), plan.facing.getName(), ms(lastNanos), ms(copyNanos), ms(journalNanos), ms(emptyNanos),
-				ms(placeNanos));
+				ms(placeNanos), by == null ? "" : "; the room's side follows in " + SETTLE_TICKS + " ticks");
 		return done;
 	}
 
@@ -245,10 +274,128 @@ public final class Swap {
 	public static long lastNanos, copyNanos, journalNanos, emptyNanos, placeNanos;
 
 	/**
-	 * Empties both boxes and places both sides. The same from the start every time, so a swap half done when the server
-	 * stopped is finished by doing it again. If placing throws, the old contents go back where they were.
+	 * Ticks from a seen swap to its room side being placed in the box: the shrink ({@link #SHRINK_TICKS}), then the grow
+	 * ({@link #GROW_TICKS}) starting {@link #GROW_START} ticks in. The client draws them from these.
 	 */
-	private static boolean apply(MinecraftServer server, Journal j) {
+	public static final int SHRINK_TICKS = 20, GROW_START = 16, GROW_TICKS = 20, SETTLE_TICKS = GROW_START + GROW_TICKS;
+
+	/** A seen swap whose room side is still on its way out of the globe. */
+	private record Settling(Journal journal, Path file, long due) {
+	}
+
+	private static final List<Settling> SETTLING = new ArrayList<>();
+
+	/** Whether a seen swap is still placing its room side (tests wait for this). */
+	public static boolean settling() {
+		return !SETTLING.isEmpty();
+	}
+
+	/** Whether the room, or a box overlapping the plan's, is still in a seen swap. */
+	static boolean busy(Plan plan) {
+		for (Settling s : SETTLING) {
+			Plan p = s.journal.plan;
+			if (p.room == plan.room || p.dimension == plan.dimension && p.box().intersects(plan.box())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Places the room sides that are due. Server tick. */
+	public static void tick(MinecraftServer server) {
+		if (SETTLING.isEmpty()) {
+			return;
+		}
+		for (Iterator<Settling> it = SETTLING.iterator(); it.hasNext(); ) {
+			Settling s = it.next();
+			ServerLevel level = server.getLevel(s.journal.plan.dimension);
+			if (level == null || level.getGameTime() >= s.due) {
+				it.remove();
+				settle(server, s);
+			}
+		}
+	}
+
+	/** Places every room side still on its way: the server is stopping, and must save the world whole. */
+	public static void finishAll(MinecraftServer server) {
+		List<Settling> all = List.copyOf(SETTLING);
+		SETTLING.clear();
+		for (Settling s : all) {
+			settle(server, s);
+		}
+	}
+
+	public static void serverStopped() {
+		SETTLING.clear();   // finished at stopping; a crash leaves their journals, which the next start replays
+	}
+
+	private static void settle(MinecraftServer server, Settling s) {
+		Plan plan = s.journal.plan;
+		ServerLevel level = server.getLevel(plan.dimension);
+		if (level == null) {
+			PocketGlobes.LOG.error("swap of room {}: dimension {} is gone; journal kept", plan.room, plan.dimension.identifier());
+			return;
+		}
+		try {
+			long t0 = System.nanoTime();
+			makeRoom(level, plan);
+			place(server, s.journal.room, Rooms.origin(plan.room), level, plan.min, plan.toWorld());
+			moveRoomHolders(server, s.journal);
+			deleteJournal(s.file);
+			Vec3 centre = plan.box().getCenter();
+			level.sendParticles(ParticleTypes.END_ROD, centre.x, centre.y, centre.z, plan.size * 4, plan.size * 0.3, plan.size * 0.3, plan.size * 0.3, 0.02);
+			level.playSound(null, centre.x, centre.y, centre.z, SoundEvents.AMETHYST_CLUSTER_PLACE, SoundSource.BLOCKS, 2.0F, 0.7F);
+			PocketGlobes.LOG.info("room {}'s side placed at {} in {} ms", plan.room, plan.min.toShortString(), ms(System.nanoTime() - t0));
+		} catch (RuntimeException e) {
+			PocketGlobes.LOG.error("placing room {}'s side failed; putting both sides back", plan.room, e);
+			putBack(server, s.journal, level);
+			deleteJournal(s.file);
+		}
+	}
+
+	/**
+	 * The box cleared for the room side coming out: whatever came into it while that side was on its way (blocks placed,
+	 * sand fallen, water flowed) is broken with its drops, and creatures in it are lifted onto its top, so nothing is
+	 * lost and nobody is buried.
+	 */
+	private static void makeRoom(ServerLevel level, Plan plan) {
+		AABB box = plan.box();
+		for (Entity e : level.getEntitiesOfClass(Entity.class, box, e -> e instanceof LivingEntity)) {
+			e.teleportTo(e.getX(), box.maxY, e.getZ());
+		}
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		for (int y = plan.size - 1; y >= 0; y--) {
+			for (int z = 0; z < plan.size; z++) {
+				for (int x = 0; x < plan.size; x++) {
+					p.set(plan.min.getX() + x, plan.min.getY() + y, plan.min.getZ() + z);
+					BlockState state = level.getBlockState(p);
+					if (state.isAir()) {
+						continue;
+					}
+					if (state.getBlock() instanceof LiquidBlock) {
+						level.setBlock(p, Blocks.AIR.defaultBlockState(), CLEAR_FLAGS);
+					} else {
+						level.destroyBlock(p, true);
+					}
+				}
+			}
+		}
+	}
+
+	private static void deleteJournal(Path file) {
+		try {
+			Files.deleteIfExists(file);
+		} catch (IOException e) {
+			PocketGlobes.LOG.warn("swap journal {} could not be deleted", file, e);
+		}
+	}
+
+	/**
+	 * Empties both boxes and places the world's side in the room, and with {@code whole} the room's side in the box. The same
+	 * from the start every time, so a swap half done when the server stopped is finished by doing it again. If placing
+	 * throws, the old contents go back where they were.
+	 */
+	private static boolean apply(MinecraftServer server, Journal j, boolean whole) {
 		Plan plan = j.plan;
 		ServerLevel level = server.getLevel(plan.dimension);
 		ServerLevel pocket = Rooms.pocket(server);
@@ -263,26 +410,63 @@ public final class Swap {
 			empty(pocket, origin, plan.size);
 			long t1 = System.nanoTime();
 			place(server, j.world, plan.min, pocket, origin, plan.toRoom());
-			place(server, j.room, origin, level, plan.min, plan.toWorld());
+			if (whole) {
+				place(server, j.room, origin, level, plan.min, plan.toWorld());
+			}
 			long t2 = System.nanoTime();
-			moveHolders(server, j);
+			moveWorldHolders(server, j);
+			if (whole) {
+				moveRoomHolders(server, j);
+			}
 			emptyNanos = t1 - t0;
 			placeNanos = t2 - t1;
 			return true;
 		} catch (RuntimeException e) {
 			PocketGlobes.LOG.error("swap of room {} failed while placing; putting both sides back", plan.room, e);
-			try {
-				empty(level, plan.min, plan.size);
-				empty(pocket, origin, plan.size);
-				place(server, j.world, plan.min, level, plan.min, Rotation.NONE);
-				place(server, j.room, origin, pocket, origin, Rotation.NONE);
-				return false;
-			} catch (RuntimeException again) {
-				PocketGlobes.LOG.error("putting back room {} failed too; journal kept in {}", plan.room, JOURNAL_DIR, again);
-				throw again;
-			}
+			putBack(server, j, level);
+			return false;
 		}
 	}
+
+	private static void putBack(MinecraftServer server, Journal j, ServerLevel level) {
+		Plan plan = j.plan;
+		ServerLevel pocket = Rooms.pocket(server);
+		BlockPos origin = Rooms.origin(plan.room);
+		try {
+			empty(level, plan.min, plan.size);
+			empty(pocket, origin, plan.size);
+			place(server, j.world, plan.min, level, plan.min, Rotation.NONE);
+			place(server, j.room, origin, pocket, origin, Rotation.NONE);
+		} catch (RuntimeException again) {
+			PocketGlobes.LOG.error("putting back room {} failed too; journal kept in {}", plan.room, JOURNAL_DIR, again);
+			throw again;
+		}
+	}
+
+	/**
+	 * Both sides as they are, to the players who can see the box (and the one swapping): each draws the box's side shrinking
+	 * into the globe and the room's growing out of it. The room's side is sent turned as it will be placed.
+	 */
+	private static void sendEffect(ServerLevel level, ServerLevel pocket, Plan plan, ServerPlayer by) {
+		Vec3 centre = plan.box().getCenter();
+		List<ServerPlayer> near = new ArrayList<>();
+		for (ServerPlayer p : level.players()) {
+			if (p == by || p.distanceToSqr(centre) < EFFECT_RANGE * EFFECT_RANGE) {
+				near.add(p);
+			}
+		}
+		if (near.isEmpty()) {
+			return;
+		}
+		RoomSnapshot in = RoomSnapshot.capture(level, plan.min, 0, plan.size);
+		RoomSnapshot out = RoomSnapshot.capture(pocket, Rooms.origin(plan.room), 0, plan.size).rotated(plan.toWorld());
+		Payloads.SwapEffect payload = new Payloads.SwapEffect(by.getId(), plan.min, in, out);
+		for (ServerPlayer p : near) {
+			PocketGlobes.platform.send(p, payload);
+		}
+	}
+
+	private static final double EFFECT_RANGE = 128;
 
 	/** Removes every block and every entity but players from the box, with nothing dropped. */
 	private static void empty(ServerLevel level, BlockPos min, int size) {
@@ -359,12 +543,14 @@ public final class Swap {
 	}
 
 	/** Globes carried across by the swap: their rooms' homes and every player's way back through them follow them. */
-	private static void moveHolders(MinecraftServer server, Journal j) {
+	private static void moveWorldHolders(MinecraftServer server, Journal j) {
 		Plan plan = j.plan;
-		RoomData data = RoomData.get(server);
-		BlockPos origin = Rooms.origin(plan.room);
-		moveHolders(data, j.world, plan.dimension, plan.min, Rotation.NONE, PocketGlobes.POCKET, origin, plan.toRoom());
-		moveHolders(data, j.room, PocketGlobes.POCKET, origin, Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
+		moveHolders(RoomData.get(server), j.world, plan.dimension, plan.min, Rotation.NONE, PocketGlobes.POCKET, Rooms.origin(plan.room), plan.toRoom());
+	}
+
+	private static void moveRoomHolders(MinecraftServer server, Journal j) {
+		Plan plan = j.plan;
+		moveHolders(RoomData.get(server), j.room, PocketGlobes.POCKET, Rooms.origin(plan.room), Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
 	}
 
 	private static void moveHolders(RoomData data, StructureTemplate from, ResourceKey<Level> fromDim, BlockPos fromMin, Rotation fromRot,
@@ -405,7 +591,7 @@ public final class Swap {
 					PocketGlobes.LOG.warn("finishing a swap the server stopped in: room {} with {} {}", j.plan.room, j.plan.dimension.identifier(),
 							j.plan.min.toShortString());
 					Rooms.pocket(server).getChunk(Rooms.origin(j.plan.room));   // loads the room
-					if (apply(server, j)) {
+					if (apply(server, j, true)) {
 						Files.delete(file);
 					}
 				} catch (IOException | RuntimeException e) {

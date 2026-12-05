@@ -2,6 +2,7 @@ package com.goldskinmc.pocketglobes.common.sync;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -13,6 +14,8 @@ public final class Payloads {
 	public static java.util.function.Consumer<Snapshot> onSnapshot = p -> {
 	};
 	public static java.util.function.Consumer<Entities> onEntities = p -> {
+	};
+	public static java.util.function.Consumer<SwapEffect> onSwapEffect = p -> {
 	};
 
 	/** A room's blocks and light, whole, when it changed. */
@@ -31,6 +34,23 @@ public final class Payloads {
 		public static final Type<Entities> TYPE = new Type<>(PocketGlobes.id("room_entities"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Entities> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, Entities::room, ByteBufCodecs.VAR_INT, Entities::tick, EntitySnap.LIST, Entities::entities, Entities::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * A swap seen: the box's contents ({@code in}, as they stood) shrink into the globe held by entity {@code holder}, and the
+	 * room's ({@code out}, turned as they will be placed) grow out of it into the box whose lowest corner is {@code min}. Sent
+	 * before the swap's block changes, so it arrives first.
+	 */
+	public record SwapEffect(int holder, BlockPos min, RoomSnapshot in, RoomSnapshot out) implements CustomPacketPayload {
+		public static final Type<SwapEffect> TYPE = new Type<>(PocketGlobes.id("swap_effect"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, SwapEffect> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, SwapEffect::holder, BlockPos.STREAM_CODEC, SwapEffect::min, RoomSnapshot.CODEC, SwapEffect::in,
+				RoomSnapshot.CODEC, SwapEffect::out, SwapEffect::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

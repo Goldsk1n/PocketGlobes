@@ -61,7 +61,7 @@ public final class SwapGesture {
 				stack.set(PocketGlobes.ROOM.get(), room);
 				plan = Swap.Plan.of(room, size, player.level().dimension(), clicked, facing);
 			}
-			if (Swap.run(player.level().getServer(), plan)) {
+			if (Swap.run(player.level().getServer(), plan, player)) {
 				effect(player, plan);
 				player.sendOverlayMessage(Component.translatable("pocketglobes.swap.done"));
 			} else {

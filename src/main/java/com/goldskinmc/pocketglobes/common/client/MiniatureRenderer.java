@@ -72,13 +72,8 @@ public final class MiniatureRenderer {
 		pose.pushPose();
 		pose.translate(frame.roomX(), frame.roomY(), frame.roomZ());
 		pose.scale(scale, scale, scale);
-		if (SKIP.contains("blocks")) {
-			// left out for measuring
-		} else if (!MiniatureGpu.submit(mesh, pose, collector)) {
-			// the old way: every vertex written again this frame
-			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
-			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
-			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+		if (!SKIP.contains("blocks")) {   // left out for measuring
+			submitBlocks(mesh, pose, collector);
 		}
 		submitEntities(room, snapshot, pose, collector, camera);
 		// The holders inside, each drawing its own room in its own frame, while they are big enough on screen to see
@@ -99,6 +94,16 @@ public final class MiniatureRenderer {
 			pose.popPose();
 		}
 		pose.popPose();
+	}
+
+	/** A mesh's blocks under the pose (mesh-local blocks): from the graphics card's buffers, or the old way. */
+	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector) {
+		if (!MiniatureGpu.submit(mesh, pose, collector)) {
+			// the old way: every vertex written again this frame
+			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
+			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
+			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+		}
 	}
 
 	/** How many pixels across the unit block at the pose's origin is on screen, roughly. */
