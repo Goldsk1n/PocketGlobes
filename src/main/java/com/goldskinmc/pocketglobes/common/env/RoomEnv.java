@@ -32,6 +32,11 @@ public final class RoomEnv {
 	public final RoomWeather weather;
 	/** Sky darkening for this tick, as vanilla's {@code Level.skyDarken}: 0 at noon, 11 at midnight. */
 	public volatile int darken;
+	/**
+	 * Whether the room has a sky of its own (set by its player, or a time rate other than 1): then its miniature draws it.
+	 * Otherwise the room's clock and weather follow the world round its globe, and the glass shows that world.
+	 */
+	public volatile boolean ownSky;
 	/** Counts refreshes, so client caches know when values moved. */
 	public int ticks;
 	private volatile @Nullable EnvironmentAttributeSystem system;

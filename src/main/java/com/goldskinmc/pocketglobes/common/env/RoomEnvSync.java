@@ -30,14 +30,14 @@ public final class RoomEnvSync {
 
 	/** One room's clock and weather. {@code paused} is true also while advance_time is off. */
 	public record State(int room, int size, long ticks, float rate, boolean paused, float rain, Biome.Precipitation precipitation, int ticksLeft,
-			float ramp) implements CustomPacketPayload {
+			float ramp, boolean ownSky) implements CustomPacketPayload {
 		public static final Type<State> TYPE = new Type<>(PocketGlobes.id("room_env"));
 		public static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(State::write, State::read);
 
 		static State of(RoomEnv env, boolean advance) {
 			RoomWeather w = env.weather;
 			return new State(env.room, env.size, env.clock.totalTicks(), env.clock.rate(), env.clock.isPaused() || !advance, w.rainLevel(1.0F),
-					w.precipitation(), w.ticksLeft(), w.ramp());
+					w.precipitation(), w.ticksLeft(), w.ramp(), env.ownSky);
 		}
 
 		private void write(FriendlyByteBuf buf) {
@@ -50,11 +50,12 @@ public final class RoomEnvSync {
 			buf.writeByte(precipitation.ordinal());
 			buf.writeVarInt(ticksLeft);
 			buf.writeFloat(ramp);
+			buf.writeBoolean(ownSky);
 		}
 
 		private static State read(FriendlyByteBuf buf) {
 			return new State(buf.readVarInt(), buf.readVarInt(), buf.readLong(), buf.readFloat(), buf.readBoolean(), buf.readFloat(),
-					Biome.Precipitation.values()[buf.readByte()], buf.readVarInt(), buf.readFloat());
+					Biome.Precipitation.values()[buf.readByte()], buf.readVarInt(), buf.readFloat(), buf.readBoolean());
 		}
 
 		@Override

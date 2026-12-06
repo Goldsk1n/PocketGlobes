@@ -24,18 +24,35 @@ public final class RoomEnvData extends SavedData {
 	}
 
 	public static final Codec<RoomEnvData> CODEC = RecordCodecBuilder.create(i -> i.group(
-			Entry.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values()))).apply(i, RoomEnvData::new));
+			Entry.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
+			Codec.INT.listOf().optionalFieldOf("own_sky", List.of()).forGetter(d -> List.copyOf(d.ownSky))).apply(i, RoomEnvData::new));
 	// As RoomData: saved data of a mod has no fixer of its own
 	public static final SavedDataType<RoomEnvData> TYPE = new SavedDataType<>(PocketGlobes.id("room_env"), RoomEnvData::new, CODEC,
 			DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
 
 	private final Map<Integer, Entry> rooms = new TreeMap<>();
+	private final java.util.Set<Integer> ownSky = new java.util.TreeSet<>();
 
 	public RoomEnvData() {
 	}
 
-	private RoomEnvData(List<Entry> entries) {
+	private RoomEnvData(List<Entry> entries, List<Integer> ownSky) {
 		entries.forEach(e -> rooms.put(e.room, e));
+		this.ownSky.addAll(ownSky);
+	}
+
+	/**
+	 * Whether the player gave the room a sky of its own (set its time or weather, or shook it). Without one a room's clock and
+	 * weather follow the world its globe stands in, so the sky inside is the sky outside and the glass shows the world.
+	 */
+	public boolean ownSky(int room) {
+		return ownSky.contains(room);
+	}
+
+	public void setOwnSky(int room, boolean own) {
+		if (own ? ownSky.add(room) : ownSky.remove(room)) {
+			setDirty();
+		}
 	}
 
 	public static RoomEnvData get(MinecraftServer server) {

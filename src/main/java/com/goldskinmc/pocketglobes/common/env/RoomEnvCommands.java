@@ -36,6 +36,9 @@ public final class RoomEnvCommands {
 								.then(Commands.literal("midnight").executes(c -> time(c, 18000)))
 								.then(Commands.argument("time", TimeArgument.time()).executes(c -> time(c, IntegerArgumentType.getInteger(c, "time")))))
 						.then(Commands.literal("query").executes(RoomEnvCommands::query)))
+				.then(Commands.literal("sky")
+						.then(Commands.literal("own").executes(c -> sky(c, true)))
+						.then(Commands.literal("follow").executes(c -> sky(c, false))))
 				.then(Commands.literal("weather")
 						.then(Commands.literal("clear").executes(c -> weather(c, Biome.Precipitation.NONE, 0)))
 						.then(weatherKind("rain", Biome.Precipitation.RAIN))
@@ -68,6 +71,16 @@ public final class RoomEnvCommands {
 		RoomEnvServer.setWeather(c.getSource().getServer(), room, kind, ticks, RoomWeather.VANILLA_RAMP);
 		c.getSource().sendSuccess(() -> Component.literal("room " + room + " weather " + kind.getSerializedName()
 				+ (kind == Biome.Precipitation.NONE ? "" : " for " + ticks + " ticks")), true);
+		return room;
+	}
+
+	private static int sky(CommandContext<CommandSourceStack> c, boolean own) throws CommandSyntaxException {
+		int room = target(c, false);
+		RoomEnvServer.setOwnSky(c.getSource().getServer(), room, own);
+		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
+		boolean still = !own && env != null && env.ownSky;
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + (own ? " keeps a sky of its own"
+				: still ? " follows the world outside once its time runs at the normal rate" : " follows the sky of the world outside")), true);
 		return room;
 	}
 

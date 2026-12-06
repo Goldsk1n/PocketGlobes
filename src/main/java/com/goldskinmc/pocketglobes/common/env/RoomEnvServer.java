@@ -1,5 +1,6 @@
 package com.goldskinmc.pocketglobes.common.env;
 
+import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
@@ -51,6 +52,7 @@ public final class RoomEnvServer {
 			entry = data.create(room, server.overworld().getOverworldClockTime());
 		}
 		env = new RoomEnv(room, info.get().size(), entry.clock(), entry.weather());
+		env.ownSky = data.ownSky(room) || com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, room).factor() != 1;
 		env.build(server.registryAccess());
 		return RoomEnvs.SERVER.add(env);
 	}
@@ -83,9 +85,20 @@ public final class RoomEnvServer {
 		// Every saved room's time passes, loaded or not, as the overworld's does
 		for (RoomEnvData.Entry entry : data.all()) {
 			// the time of day runs at the room's rate (day 4): a frozen room's sun stands still, a 4x room's crosses 4x as fast
-			entry.clock().setRate((float) com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, entry.room()).factor());
-			entry.clock().tick(advance);
-			entry.weather().tick();
+			float rate = (float) com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, entry.room()).factor();
+			boolean own = data.ownSky(entry.room()) || rate != 1;
+			RoomEnv env = RoomEnvs.SERVER.get(entry.room());
+			if (env != null && env.ownSky != own) {
+				env.ownSky = own;
+				RoomEnvSync.markDirty(entry.room());
+			}
+			if (own) {
+				entry.clock().setRate(rate);
+				entry.clock().tick(advance);
+				entry.weather().tick();
+			} else {
+				follow(server, entry);
+			}
 		}
 		data.changed();
 		for (RoomEnv env : RoomEnvs.SERVER.all()) {
@@ -94,6 +107,43 @@ public final class RoomEnvServer {
 		sleep(pocket, advance);
 		settleSnow(pocket);
 		RoomEnvSync.tick(server, pocket, advance);
+	}
+
+	/**
+	 * A room without a sky of its own takes the time and weather of the world round its globe: the overworld's clock (as a
+	 * new room's starts), the rain where the globe stands, or, for a globe inside another room, that room's.
+	 */
+	private static void follow(MinecraftServer server, RoomEnvData.Entry entry) {
+		entry.clock().setRate(1);
+		GlobeRef home = RoomData.get(server).room(entry.room()).flatMap(RoomData.Room::home).orElse(null);
+		ServerLevel level = server.overworld();
+		BlockPos at = null;
+		if (home != null && home.placed().isPresent()) {
+			ServerLevel l = server.getLevel(home.placed().get().dimension());
+			if (l != null) {
+				level = l;
+				at = home.placed().get().pos();
+			}
+		} else if (home != null && home.holder().isPresent()) {
+			ServerPlayer holder = server.getPlayerList().getPlayer(home.holder().get());
+			if (holder != null) {
+				level = holder.level();
+				at = holder.blockPosition();
+			}
+		}
+		if (level.dimension() == PocketGlobes.POCKET && at != null) {
+			RoomEnv parent = RoomEnvs.SERVER.at(at.getX(), at.getZ());
+			if (parent != null && parent.room != entry.room()) {
+				entry.clock().set(parent.clock.totalTicks());
+				entry.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation());
+				return;
+			}
+			level = server.overworld();
+			at = null;
+		}
+		entry.clock().set(server.overworld().getOverworldClockTime());
+		Biome.Precipitation kind = at == null ? Biome.Precipitation.RAIN : level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel());
+		entry.weather().follow(level.getRainLevel(1.0F), level.isRaining(), kind);
 	}
 
 	/**
@@ -192,6 +242,7 @@ public final class RoomEnvServer {
 			return false;
 		}
 		env.clock.set(Math.floorDiv(env.clock.totalTicks(), (long) RoomClock.DAY) * RoomClock.DAY + Math.floorMod(timeOfDay, RoomClock.DAY));
+		ownSky(server, env, true);
 		changed(server, env);
 		return true;
 	}
@@ -203,6 +254,7 @@ public final class RoomEnvServer {
 			return false;
 		}
 		env.weather.start(precipitation, ticks, ramp);
+		ownSky(server, env, true);
 		changed(server, env);
 		return true;
 	}
@@ -210,6 +262,22 @@ public final class RoomEnvServer {
 	/** A shaken globe: snow in its room for a minute, coming on fast. */
 	public static boolean shake(MinecraftServer server, int room, int ticks) {
 		return setWeather(server, room, Biome.Precipitation.SNOW, ticks, SHAKE_RAMP);
+	}
+
+	/** Gives the room a sky of its own, or lets it follow the world round its globe again. */
+	public static boolean setOwnSky(MinecraftServer server, int room, boolean own) {
+		RoomEnv env = env(server, room);
+		if (env == null) {
+			return false;
+		}
+		ownSky(server, env, own);
+		changed(server, env);
+		return true;
+	}
+
+	private static void ownSky(MinecraftServer server, RoomEnv env, boolean own) {
+		RoomEnvData.get(server).setOwnSky(env.room, own);
+		env.ownSky = own || com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, env.room).factor() != 1;
 	}
 
 	private static void changed(MinecraftServer server, RoomEnv env) {

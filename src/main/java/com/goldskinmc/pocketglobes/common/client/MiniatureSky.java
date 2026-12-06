@@ -48,6 +48,45 @@ public final class MiniatureSky {
 
 	private static final Map<Integer, Light> LIGHTS = new HashMap<>();
 
+	/**
+	 * How a room's own sky shows in the glass. SOLID: a box of the room's sky behind it, hiding the world. TINT: a see-through
+	 * wash of the room's sky colour over the world behind, with the sun, moon, stars and snow or rain drawn whole. Rooms that
+	 * follow the world's sky draw none (clear glass). Chosen by {@code -Dpocketglobes.skyStyle=solid|tint} while the owner
+	 * picks; tests switch it.
+	 */
+	public enum Style {
+		SOLID, TINT
+	}
+
+	public static volatile Style style = "tint".equalsIgnoreCase(System.getProperty("pocketglobes.skyStyle")) ? Style.TINT : Style.SOLID;
+	/** How strong the tint's wash is. */
+	public static final float TINT_ALPHA = 0.6F;
+	/** How long a sky takes to come or go when a room gets one or gives it up. */
+	private static final long FADE_NANOS = 1_000_000_000L;
+
+	private record Fade(float value, long nanos) {
+	}
+
+	private static final Map<Integer, Fade> FADES = new HashMap<>();
+
+	/**
+	 * How much of a room's own sky shows: 1 with one, 0 following the world's; easing between over a second when it
+	 * changes. A room first seen starts where it is. Render thread.
+	 */
+	public static float ownSky(int room) {
+		RoomEnv env = ClientRoomEnvs.get(room);
+		float target = env != null && env.ownSky ? 1 : 0;
+		long now = System.nanoTime();
+		Fade f = FADES.get(room);
+		float value = f == null ? target : f.value;
+		if (f != null && value != target) {
+			float step = Math.min(now - f.nanos, 100_000_000L) / (float) FADE_NANOS;
+			value = target > value ? Math.min(target, value + step) : Math.max(target, value - step);
+		}
+		FADES.put(room, new Fade(value, now));
+		return value;
+	}
+
 	/** Draws the room's sky in the frame's sky box; the pose maps the holder's block units. */
 	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector) {
 		submit(room, f, pose, collector, 1);
@@ -58,6 +97,7 @@ public final class MiniatureSky {
 	 * flying into a globe the room's sky gives way to the world round the globe, which is the room's outside.
 	 */
 	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade) {
+		fade *= ownSky(room);
 		if (fade <= 0) {
 			return;
 		}
@@ -75,9 +115,12 @@ public final class MiniatureSky {
 		Biome.Precipitation falling = env.weather.precipitation();
 		var level = Minecraft.getInstance().level;
 		float time = (level == null ? 0 : level.getGameTime()) + partial;
-		collector.submitCustomGeometry(pose, fade < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
-			alpha = fade;
+		boolean tint = style == Style.TINT;
+		float all = fade;
+		collector.submitCustomGeometry(pose, tint || all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
+			alpha = tint ? all * TINT_ALPHA : all;
 			backdrop(f, p, out, sky, sunrise, sunAngle);
+			alpha = all;
 			if (stars > 0) {
 				stars(f, p, out, sky, stars * (1 - rain));
 			}

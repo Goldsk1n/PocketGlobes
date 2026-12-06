@@ -58,6 +58,18 @@ public final class RoomWeather {
 		}
 	}
 
+	/**
+	 * Follows weather outside: its rain level as it is now, and on or off as it is going, so the client's steps between syncs
+	 * fade the same way vanilla's do.
+	 */
+	public void follow(float rain, boolean raining, Biome.Precipitation kind) {
+		this.oRain = this.rain;
+		this.rain = rain;
+		this.precipitation = rain > 0 || raining ? kind : Biome.Precipitation.NONE;
+		this.ticksLeft = raining && kind != Biome.Precipitation.NONE ? -1 : 0;
+		this.ramp = VANILLA_RAMP;
+	}
+
 	/** Copies a synced state (the client side). */
 	public void set(float rain, Biome.Precipitation precipitation, int ticksLeft, float ramp) {
 		this.oRain = this.rain;   // from where the client had it, so a sync never jumps within a frame
