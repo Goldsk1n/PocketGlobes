@@ -150,6 +150,12 @@ public final class RoomTimes {
 		return serverStats;
 	}
 
+	/** Passes a room dropped since the server started: {late (the server's tick was due), over a budget}. */
+	public static long[] dropReasons(int room) {
+		RoomState s = states.get(room);
+		return s == null ? new long[2] : new long[] {s.slot.droppedLate(), s.slot.droppedBudget()};
+	}
+
 	/** Rooms ticked (or held) since the server started. */
 	public static List<Integer> knownRooms() {
 		return List.copyOf(states.keySet());

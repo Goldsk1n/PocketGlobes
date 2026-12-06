@@ -21,33 +21,33 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(WeatherCommand.class)
 abstract class WeatherCommandMixin {
 	@Unique
-	private static int pocketglobes$weather(CommandSourceStack source, int duration, Biome.Precipitation kind, String name,
+	private static int pocketglobes$weather(CommandSourceStack source, int duration, Biome.Precipitation kind, String key,
 			Operation<Integer> original) {
 		RoomEnv env = RoomTime.ownRoomAt(source);
 		if (env == null) {
 			int r = original.call(source, duration);
 			if (RoomTime.followsAt(source)) {
-				source.sendSuccess(() -> Component.translatable("pocketglobes.weather.world"), false);
+				source.sendSuccess(() -> Component.translatable(key.endsWith("thunder") ? "pocketglobes.weather.world_thunder" : "pocketglobes.weather.world"), false);
 			}
 			return r;
 		}
 		RoomEnvServer.setWeather(source.getServer(), env.room, kind, kind == Biome.Precipitation.NONE ? 0 : duration, RoomWeather.VANILLA_RAMP);
-		source.sendSuccess(() -> Component.translatable("pocketglobes.weather.room", name), true);
+		source.sendSuccess(() -> Component.translatable(key), true);
 		return duration;
 	}
 
 	@WrapMethod(method = "setClear")
 	private static int pocketglobes$clear(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.NONE, "clear", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.NONE, "pocketglobes.weather.room.clear", original);
 	}
 
 	@WrapMethod(method = "setRain")
 	private static int pocketglobes$rain(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "rain", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "pocketglobes.weather.room.rain", original);
 	}
 
 	@WrapMethod(method = "setThunder")
 	private static int pocketglobes$thunder(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "rain", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "pocketglobes.weather.room.thunder", original);
 	}
 }

@@ -32,6 +32,8 @@ public final class PassScheduler {
 		private long extraNs;
 		private long maxNs;
 		private long averageNs;
+		/** Passes dropped since the start because the server's tick was due (it ran late), or for the budgets. */
+		private long droppedLate, droppedBudget;
 
 		public Slot(int room) {
 			this.room = room;
@@ -70,6 +72,14 @@ public final class PassScheduler {
 		/** The longest single pass this tick. */
 		public long maxNs() {
 			return maxNs;
+		}
+
+		public long droppedLate() {
+			return droppedLate;
+		}
+
+		public long droppedBudget() {
+			return droppedBudget;
 		}
 
 		/** The predicted cost of one pass. */
@@ -111,8 +121,14 @@ public final class PassScheduler {
 					continue;
 				}
 				long estimate = slot.averageNs;
-				if (slot.extraNs + estimate > limits.roomExtraNs || estimate > extrasLeft || clock.getAsLong() + estimate > limits.deadlineNs) {
+				if (clock.getAsLong() + estimate > limits.deadlineNs) {
 					slot.dropped++;
+					slot.droppedLate++;
+					continue;
+				}
+				if (slot.extraNs + estimate > limits.roomExtraNs || estimate > extrasLeft) {
+					slot.dropped++;
+					slot.droppedBudget++;
 					continue;
 				}
 				long t0 = clock.getAsLong();

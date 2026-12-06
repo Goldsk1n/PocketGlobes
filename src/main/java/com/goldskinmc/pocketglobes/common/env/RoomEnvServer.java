@@ -53,6 +53,9 @@ public final class RoomEnvServer {
 		}
 		env = new RoomEnv(room, info.get().size(), entry.clock(), entry.weather());
 		env.ownSky = data.ownSky(room) || com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, room).factor() != 1;
+		if (!env.ownSky) {
+			follow(server, entry);   // from the first frame its world's time and weather (the End's clock, say), not the overworld's
+		}
 		env.build(server.registryAccess());
 		return RoomEnvs.SERVER.add(env);
 	}
@@ -110,20 +113,10 @@ public final class RoomEnvServer {
 	}
 
 	/**
-	 * A room without a sky of its own takes the time and weather of the world round its globe: the overworld's clock (as a
-	 * new room's starts), the rain where the globe stands, or, for a globe inside another room, that room's.
+	 * A room without a sky of its own takes the time and weather of the world round its globe: that world's clock, the rain
+	 * where the globe stands, or, for a globe inside another room, that room's.
 	 */
 	private static void follow(MinecraftServer server, RoomEnvData.Entry entry) {
-		// the world's clock as it runs, paused or at another rate (/time pause, /time rate), so clients step the room alike
-		var worldClock = server.overworld().dimensionType().defaultClock();
-		if (worldClock.isPresent()) {
-			var instance = server.clockManager().getInstance(worldClock.get());
-			entry.clock().setRate(instance.rate());
-			entry.clock().setPaused(instance.isPaused());
-		} else {
-			entry.clock().setRate(1);
-			entry.clock().setPaused(false);
-		}
 		GlobeRef home = RoomData.get(server).room(entry.room()).flatMap(RoomData.Room::home).orElse(null);
 		ServerLevel level = server.overworld();
 		BlockPos at = null;
@@ -152,7 +145,12 @@ public final class RoomEnvServer {
 			level = server.overworld();
 			at = null;
 		}
-		entry.clock().set(server.overworld().getOverworldClockTime());
+		// the clock of the world round the globe (the End has one of its own; a world with none, the Nether, has the
+		// overworld's), as it runs: paused or at another rate (/time pause, /time rate), so clients step the room alike
+		var clock = server.clockManager().getInstance(RoomTime.clockOf(level));
+		entry.clock().set(clock.totalTicks());
+		entry.clock().setRate(clock.rate());
+		entry.clock().setPaused(clock.isPaused());
 		Biome.Precipitation kind = at == null ? Biome.Precipitation.RAIN : level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel());
 		entry.weather().follow(level.getRainLevel(1.0F), level.isRaining(), kind);
 	}

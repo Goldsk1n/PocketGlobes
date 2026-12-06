@@ -3,7 +3,10 @@ package com.goldskinmc.pocketglobes.common.env;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Holder;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.clock.WorldClock;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,6 +42,24 @@ public final class RoomTime {
 	public static boolean followsAt(CommandSourceStack source) {
 		int here = roomAt(source);
 		return here > 0 && RoomSleep.base(source.getServer(), here).level() != null;
+	}
+
+	/** A world's clock: its dimension's own (the overworld's, the End's), or the overworld's for one without (the Nether). */
+	public static Holder<WorldClock> clockOf(ServerLevel level) {
+		return level.dimensionType().defaultClock().or(() -> level.getServer().overworld().dimensionType().defaultClock()).orElseThrow();
+	}
+
+	/**
+	 * The clock {@code /time} without a named clock acts on, run in a room that follows the world: the clock of the world
+	 * round its globe (the pocket's own default is the overworld's), or null outside such a room.
+	 */
+	public static @Nullable Holder<WorldClock> followedClockAt(CommandSourceStack source) {
+		int here = roomAt(source);
+		if (here <= 0) {
+			return null;
+		}
+		ServerLevel base = RoomSleep.base(source.getServer(), here).level();
+		return base == null ? null : clockOf(base);
 	}
 
 	/** As vanilla's time commands return a time. */

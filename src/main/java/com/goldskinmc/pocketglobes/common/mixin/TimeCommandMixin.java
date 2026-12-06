@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.mixin;
 
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
+import com.goldskinmc.pocketglobes.common.env.RoomEnvData;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomTime;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -35,7 +36,9 @@ abstract class TimeCommandMixin {
 
 	@WrapMethod(method = "getDefaultClock")
 	private static Holder<WorldClock> pocketglobes$markDefault(CommandSourceStack source, Operation<Holder<WorldClock>> original) {
-		Holder<WorldClock> clock = original.call(source);
+		// in a room that follows the world: the clock of the world round its globe (the End's, say), not the pocket's default
+		Holder<WorldClock> followed = RoomTime.followedClockAt(source);
+		Holder<WorldClock> clock = followed != null ? followed : original.call(source);
 		pocketglobes$byDefault.set(source);
 		return clock;
 	}
@@ -123,6 +126,7 @@ abstract class TimeCommandMixin {
 		if (env == null) {
 			int r = original.call(source, clock, paused);
 			pocketglobes$worldNote(source, "pocketglobes.time.world");
+			pocketglobes$pauseRule(source, paused);
 			return r;
 		}
 		if (env.clock.isPaused() == paused) {
@@ -131,7 +135,16 @@ abstract class TimeCommandMixin {
 		}
 		RoomEnvServer.setPaused(source.getServer(), env, paused);
 		source.sendSuccess(() -> Component.translatable(paused ? "pocketglobes.time.room.pause" : "pocketglobes.time.room.resume"), true);
+		pocketglobes$pauseRule(source, paused);
 		return 1;
+	}
+
+	/** After a pause, where there are rooms: what it stopped and what would stop them all. */
+	@Unique
+	private static void pocketglobes$pauseRule(CommandSourceStack source, boolean paused) {
+		if (paused && !RoomEnvData.get(source.getServer()).all().isEmpty()) {
+			source.sendSuccess(() -> Component.translatable("pocketglobes.time.pause_rule"), false);
+		}
 	}
 
 	@WrapMethod(method = "setRate")

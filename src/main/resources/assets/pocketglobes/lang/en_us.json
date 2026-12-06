@@ -29,6 +29,10 @@
   "pocketglobes.time.room.resume": "Resumed this room's own time; the world outside is unchanged",
   "pocketglobes.time.room.rate": "This room's time runs at its own rate: set it with /pocketglobes room rate",
   "pocketglobes.weather.world": "This room follows the world outside its globe, so this changed that world's weather, for everyone there",
-  "pocketglobes.weather.room": "Set this room's own weather to %s; the world outside is unchanged",
+  "pocketglobes.weather.world_thunder": "This room follows the world outside its globe, so this changed that world's weather, for everyone there. Rooms have no thunder: they get rain",
+  "pocketglobes.weather.room.clear": "Cleared this room's own weather; the world outside is unchanged",
+  "pocketglobes.weather.room.rain": "Set this room's own weather to rain; the world outside is unchanged",
+  "pocketglobes.weather.room.thunder": "Rooms have no thunder: set this room's own weather to rain instead; the world outside is unchanged",
+  "pocketglobes.time.pause_rule": "/time pause stops only this clock. To freeze every room, turn the daylight cycle off (gamerule advance_time false)",
   "pocketglobes.sleep.no_night": "You can't sleep here: the world outside this globe has no night. Give the room its own time to sleep in it"
 }
