@@ -3,6 +3,11 @@ package com.goldskinmc.pocketglobes.common.mixin;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvs;
+import com.goldskinmc.pocketglobes.common.env.RoomSleep;
+import java.util.List;
+import net.minecraft.server.level.ServerPlayer;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -43,6 +48,57 @@ abstract class ServerLevelMixin {
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/SleepStatus;areEnoughSleeping(I)Z"))
 	private boolean pocketglobes$noLevelSleep(SleepStatus status, int percentage, Operation<Boolean> original) {
 		return ((ServerLevel) (Object) this).dimension() != PocketGlobes.POCKET && original.call(status, percentage);
+	}
+
+	@Shadow
+	@Final
+	private SleepStatus sleepStatus;
+	@Shadow
+	@Final
+	private List<ServerPlayer> players;
+
+	/**
+	 * Players in rooms that follow this world count in its sleep vote (RoomSleep). The pocket's own count is not used (its
+	 * rooms vote apart), so a change there is passed on to the other levels.
+	 */
+	@WrapMethod(method = "updateSleepingPlayerList")
+	private void pocketglobes$followersVote(Operation<Void> original) {
+		ServerLevel self = (ServerLevel) (Object) this;
+		if (self.dimension() == PocketGlobes.POCKET) {
+			for (ServerLevel level : self.getServer().getAllLevels()) {
+				if (level != self) {
+					level.updateSleepingPlayerList();
+				}
+			}
+			return;
+		}
+		List<ServerPlayer> voters = RoomSleep.voters(self, players);
+		if (voters == players) {
+			original.call();
+		} else if (sleepStatus.update(voters)) {
+			RoomSleep.announce(self, sleepStatus, voters);
+		}
+	}
+
+	/** Each tick, before the vote is read: followers move between rooms without this level hearing of it. */
+	@Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/SleepStatus;areEnoughSleeping(I)Z"))
+	private void pocketglobes$recount(BooleanSupplier haveTime, CallbackInfo ci) {
+		ServerLevel self = (ServerLevel) (Object) this;
+		if (self.dimension() != PocketGlobes.POCKET && !RoomSleep.followers(self).isEmpty()) {
+			self.updateSleepingPlayerList();
+		}
+	}
+
+	@WrapOperation(method = "tick", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/server/players/SleepStatus;areEnoughDeepSleeping(ILjava/util/List;)Z"))
+	private boolean pocketglobes$followersDeepSleep(SleepStatus status, int percentage, List<ServerPlayer> list, Operation<Boolean> original) {
+		ServerLevel self = (ServerLevel) (Object) this;
+		return original.call(status, percentage, self.dimension() == PocketGlobes.POCKET ? list : RoomSleep.voters(self, list));
+	}
+
+	@Inject(method = "wakeUpAllPlayers", at = @At("TAIL"))
+	private void pocketglobes$wakeFollowers(CallbackInfo ci) {
+		RoomSleep.wake((ServerLevel) (Object) this);
 	}
 
 	@Inject(method = "tickPrecipitation", at = @At("HEAD"), cancellable = true)

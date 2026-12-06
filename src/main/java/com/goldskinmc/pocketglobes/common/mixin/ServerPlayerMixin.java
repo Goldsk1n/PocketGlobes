@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.mixin;
 
 import com.goldskinmc.pocketglobes.common.env.RoomEnvs;
+import com.goldskinmc.pocketglobes.common.env.RoomSleep;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.datafixers.util.Either;
@@ -29,6 +30,13 @@ abstract class ServerPlayerMixin {
 	private Either<Player.BedSleepingProblem, Unit> pocketglobes$bedRoom(AbstractBedBlock bed, BlockState state, BedRule rule, BlockPos pos,
 			Operation<Either<Player.BedSleepingProblem, Unit>> original) {
 		ServerPlayer self = (ServerPlayer) (Object) this;
-		return RoomEnvs.inRoom(self.level(), pos.getX() + 0.5, pos.getZ() + 0.5, () -> original.call(bed, state, rule, pos));
+		// a room following the world sleeps as that world does: no sleep where it has no night (RoomSleep)
+		BedRule roomRule = RoomSleep.rule(self, pos, rule);
+		Either<Player.BedSleepingProblem, Unit> result = RoomEnvs.inRoom(self.level(), pos.getX() + 0.5, pos.getZ() + 0.5,
+				() -> original.call(bed, state, roomRule, pos));
+		if (result.right().isPresent()) {
+			RoomSleep.hint(self, pos);
+		}
+		return result;
 	}
 }

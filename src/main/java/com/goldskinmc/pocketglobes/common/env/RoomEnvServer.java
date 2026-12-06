@@ -147,7 +147,8 @@ public final class RoomEnvServer {
 	}
 
 	/**
-	 * Sleeping per room (vanilla's level-wide skip is off in the pocket, H11): once enough of the players in a room sleep, as
+	 * Sleeping per room with its own time (vanilla's level-wide skip is off in the pocket, H11; rooms that follow the world
+	 * sleep with it, RoomSleep): once enough of the players in such a room sleep, as
 	 * players_sleeping_percentage asks, that room's clock moves on to the next morning, its weather clears and they wake.
 	 */
 	private static void sleep(ServerLevel pocket, boolean advance) {
@@ -156,7 +157,11 @@ public final class RoomEnvServer {
 			return;
 		}
 		for (RoomEnv env : RoomEnvs.SERVER.all()) {
-			List<ServerPlayer> inside = pocket.getPlayers(p -> !p.isSpectator() && RoomLayout.roomAt(p.getBlockX(), p.getBlockZ()) == env.room);
+			if (!RoomSleep.ownTime(pocket.getServer(), env.room)) {
+				continue;   // its nights are the world's (RoomSleep)
+			}
+			// its own players and those in following rooms nested in it
+			List<ServerPlayer> inside = RoomSleep.sleepersOf(pocket, env.room);
 			if (inside.isEmpty()) {
 				continue;
 			}
