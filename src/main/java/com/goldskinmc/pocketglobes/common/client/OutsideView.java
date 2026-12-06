@@ -220,6 +220,19 @@ public final class OutsideView {
 		for (Entity entity : ClientRooms.entities(standIn(v.room()))) {
 			n++;
 			out.append(' ').append(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath());
+			if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
+				StringBuilder worn = new StringBuilder();
+				for (var slot : com.goldskinmc.pocketglobes.common.sync.EntitySnap.SLOTS) {
+					var stack = living.getItemBySlot(slot);
+					if (!stack.isEmpty()) {
+						worn.append(worn.isEmpty() ? "" : " ").append(slot.getName()).append('=')
+								.append(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath());
+					}
+				}
+				if (!worn.isEmpty()) {
+					out.append('(').append(worn).append(')');
+				}
+			}
 		}
 		return "creatures " + n + out;
 	}

@@ -7,17 +7,26 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /**
  * One entity in a room, as its miniature draws it: where it is in room-local blocks, which way it faces, and for a player who
- * it is (so the miniature wears their skin). Sent every tick for the rooms a player can see.
+ * it is (so the miniature wears their skin). Sent every tick for the rooms a player can see. {@code equipment}, what it holds
+ * and wears in {@link #SLOTS} order, comes only when it changed since that player was last sent it; null keeps the last.
  */
 public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw,
-		byte flags, @Nullable UUID player, @Nullable String name) {
+		byte flags, @Nullable UUID player, @Nullable String name, @Nullable List<ItemStack> equipment) {
+	/** The slots equipment is sent for, in order. */
+	public static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS,
+			EquipmentSlot.CHEST, EquipmentSlot.HEAD};
+
 	public static final byte ON_GROUND = 1;
 	public static final byte CROUCHING = 2;
 	public static final byte SWINGING = 4;
+	/** An armour stand showing its arms (without them its stand-in holds nothing). */
+	public static final byte ARMS = 8;
 	private static final StreamCodec<RegistryFriendlyByteBuf, EntityType<?>> TYPE = ByteBufCodecs.registry(Registries.ENTITY_TYPE);
 
 	/** An entity as seen from {@code origin}: its place in blocks from there, its facing, and who it is when a player. */
@@ -33,10 +42,17 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 		if (e instanceof net.minecraft.world.entity.LivingEntity living && living.isSwinging()) {
 			flags |= SWINGING;
 		}
+		if (e instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.showArms()) {
+			flags |= ARMS;
+		}
 		net.minecraft.world.entity.player.Player player = e instanceof net.minecraft.world.entity.player.Player p ? p : null;
 		return new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - origin.getX()), (float) (e.getY() - origin.getY()),
 				(float) (e.getZ() - origin.getZ()), e.getYRot(), e.getXRot(), e.getYHeadRot(), body, flags, player == null ? null : player.getUUID(),
-				player == null ? null : player.getGameProfile().name());
+				player == null ? null : player.getGameProfile().name(), null);
+	}
+
+	public EntitySnap withEquipment(List<ItemStack> stacks) {
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, stacks);
 	}
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, EntitySnap> CODEC = StreamCodec.of((buf, s) -> {
@@ -55,6 +71,12 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 			buf.writeUUID(s.player);
 			buf.writeUtf(s.name == null ? "" : s.name, 16);
 		}
+		buf.writeBoolean(s.equipment != null);
+		if (s.equipment != null) {
+			for (int i = 0; i < SLOTS.length; i++) {
+				ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, i < s.equipment.size() ? s.equipment.get(i) : ItemStack.EMPTY);
+			}
+		}
 	}, buf -> {
 		int id = ByteBufCodecs.VAR_INT.decode(buf);
 		EntityType<?> type = TYPE.decode(buf);
@@ -67,7 +89,14 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 			player = buf.readUUID();
 			name = buf.readUtf(16);
 		}
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name);
+		List<ItemStack> equipment = null;
+		if (buf.readBoolean()) {
+			equipment = new java.util.ArrayList<>(SLOTS.length);
+			for (int i = 0; i < SLOTS.length; i++) {
+				equipment.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buf));
+			}
+		}
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment);
 	});
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, List<EntitySnap>> LIST = CODEC.apply(ByteBufCodecs.list(256));

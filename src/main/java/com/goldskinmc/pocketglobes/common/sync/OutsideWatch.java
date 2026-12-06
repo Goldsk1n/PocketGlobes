@@ -10,9 +10,11 @@ import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -22,8 +24,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
@@ -67,6 +71,8 @@ public final class OutsideWatch {
 	/** Where each player's creature places are measured from, for as long as they are in the room, and how many were sent last. */
 	private static final Map<UUID, BlockPos> entityOrigin = new HashMap<>();
 	private static final Map<UUID, Integer> sentEntities = new HashMap<>();
+	/** For each player, what each creature's equipment was when last sent to them (a hash), so it goes only when it changed. */
+	private static final Map<UUID, Map<Integer, Integer>> sentEquipment = new HashMap<>();
 	/** The most creatures sent round one globe. */
 	private static final int MAX_ENTITIES = 128;
 	public static long captureNanos;
@@ -88,6 +94,7 @@ public final class OutsideWatch {
 				sentMove.remove(id);
 				entityOrigin.remove(id);
 				sentEntities.remove(id);
+				sentEquipment.remove(id);
 				continue;
 			}
 			int room = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
@@ -123,15 +130,29 @@ public final class OutsideWatch {
 				sentMove.remove(id);
 				if (last == null || last.room() != room) {
 					entityOrigin.put(id, c.min);
+					sentEquipment.remove(id);   // the client drops its stand-ins with a new room
 				}
 			}
 			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
 				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
 				List<EntitySnap> snaps = new ArrayList<>(around.size());
+				Map<Integer, Integer> equipped = sentEquipment.computeIfAbsent(id, k -> new HashMap<>());
+				Set<Integer> present = new HashSet<>();
 				for (Entity e : around) {
-					snaps.add(EntitySnap.of(e, origin));
+					EntitySnap snap = EntitySnap.of(e, origin);
+					if (e instanceof LivingEntity living) {
+						List<ItemStack> stacks = equipment(living, room);
+						int hash = hash(stacks);
+						Integer was = equipped.put(e.getId(), hash);
+						if (was == null || was != hash) {
+							snap = snap.withEquipment(stacks);
+						}
+						present.add(e.getId());
+					}
+					snaps.add(snap);
 				}
+				equipped.keySet().retainAll(present);
 				sentEntities.put(id, snaps.size());
 				PocketGlobes.platform.send(player, new Payloads.OutsideEntities(room, origin, now, snaps));
 			}
@@ -149,6 +170,7 @@ public final class OutsideWatch {
 			sentMove.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			sentEquipment.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 		}
 		updateTickets(server, kept);
 	}
@@ -163,6 +185,28 @@ public final class OutsideWatch {
 			found = found.subList(0, MAX_ENTITIES);
 		}
 		return found;
+	}
+
+	/**
+	 * What a creature holds and wears, in {@link EntitySnap#SLOTS} order. The globe of the room the player is in is left out of
+	 * its holder's hand: drawn giant it would stand round the room itself, and the hand's exact place is not the globe's.
+	 */
+	private static List<ItemStack> equipment(LivingEntity living, int room) {
+		List<ItemStack> stacks = new ArrayList<>(EntitySnap.SLOTS.length);
+		for (EquipmentSlot slot : EntitySnap.SLOTS) {
+			ItemStack stack = living.getItemBySlot(slot);
+			Integer in = stack.get(PocketGlobes.ROOM.get());
+			stacks.add(in != null && in == room ? ItemStack.EMPTY : stack.copy());
+		}
+		return stacks;
+	}
+
+	private static int hash(List<ItemStack> stacks) {
+		int h = 1;
+		for (ItemStack stack : stacks) {
+			h = 31 * h + (stack.isEmpty() ? 0 : ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
+		}
+		return h;
 	}
 
 	/** Whether the room's cube is taken again this tick. */
@@ -318,6 +362,7 @@ public final class OutsideWatch {
 		sentMove.clear();
 		entityOrigin.clear();
 		sentEntities.clear();
+		sentEquipment.clear();
 	}
 
 	private OutsideWatch() {

@@ -56,7 +56,27 @@ public final class ClientRooms {
 	}
 
 	public static void onEntities(Payloads.Entities payload) {
-		PENDING.put(payload.room(), payload.entities());
+		List<EntitySnap> before = PENDING.get(payload.room());
+		List<EntitySnap> list = payload.entities();
+		if (before != null) {
+			// two lists in one client tick: equipment the first brought must not be lost under the second's "unchanged"
+			Map<Integer, List<net.minecraft.world.item.ItemStack>> carried = new HashMap<>();
+			for (EntitySnap snap : before) {
+				if (snap.equipment() != null) {
+					carried.put(snap.id(), snap.equipment());
+				}
+			}
+			if (!carried.isEmpty()) {
+				list = new java.util.ArrayList<>(list);
+				for (int i = 0; i < list.size(); i++) {
+					EntitySnap snap = list.get(i);
+					if (snap.equipment() == null && carried.containsKey(snap.id())) {
+						list.set(i, snap.withEquipment(carried.get(snap.id())));
+					}
+				}
+			}
+		}
+		PENDING.put(payload.room(), list);
 	}
 
 	public static @Nullable RoomSnapshot snapshot(int room) {
@@ -127,6 +147,11 @@ public final class ClientRooms {
 					room.put(snap.id(), stand = new Stand(entity, snap));
 				}
 				stand.snap = snap;
+				if (snap.equipment() != null && stand.entity instanceof LivingEntity living) {
+					for (int i = 0; i < EntitySnap.SLOTS.length && i < snap.equipment().size(); i++) {
+						living.setItemSlot(EntitySnap.SLOTS[i], snap.equipment().get(i));
+					}
+				}
 			}
 			room.keySet().retainAll(seen);
 		}
@@ -177,6 +202,9 @@ public final class ClientRooms {
 		entity.setOnGround(s.has(EntitySnap.ON_GROUND));
 		entity.setPose(s.has(EntitySnap.CROUCHING) ? Pose.CROUCHING : Pose.STANDING);
 		entity.setShiftKeyDown(s.has(EntitySnap.CROUCHING));
+		if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.showArms() != s.has(EntitySnap.ARMS)) {
+			stand.setShowArms(s.has(EntitySnap.ARMS));
+		}
 	}
 
 	/** Forgets a room's stand-ins (they are made again, in place, from the next list). */
