@@ -6,6 +6,8 @@ package com.goldskinmc.pocketglobes.common.time;
  */
 public final class PassStats {
 	public static final int SIZE = 100;
+	/** Ticks in the window the achieved rate is measured over: a minute. */
+	public static final int MINUTE = 1200;
 
 	private final int[] planned = new int[SIZE];
 	private final int[] run = new int[SIZE];
@@ -15,6 +17,11 @@ public final class PassStats {
 	private final long[] maxPassNs = new long[SIZE];
 	private int next;
 	private int filled;
+	/** Passes run in each of the last {@link #MINUTE} ticks, and their sum. */
+	private final short[] minuteRun = new short[MINUTE];
+	private int minuteNext;
+	private int minuteFilled;
+	private long minuteSum;
 
 	private long totalPlanned;
 	private long totalRun;
@@ -33,12 +40,26 @@ public final class PassStats {
 		this.maxPassNs[next] = maxPassNs;
 		next = (next + 1) % SIZE;
 		filled = Math.min(filled + 1, SIZE);
+		minuteSum += run - minuteRun[minuteNext];
+		minuteRun[minuteNext] = (short) Math.min(run, Short.MAX_VALUE);
+		minuteNext = (minuteNext + 1) % MINUTE;
+		minuteFilled = Math.min(minuteFilled + 1, MINUTE);
 		totalPlanned += planned;
 		totalRun += run;
 		totalDropped += dropped;
 		totalFirstNs += firstNs;
 		totalExtraNs += extraNs;
 		ticks++;
+	}
+
+	/** Ticks the achieved rate is measured over: the last minute, or fewer since the room started ticking. */
+	public int minuteTicks() {
+		return minuteFilled;
+	}
+
+	/** The rate the room ran at over {@link #minuteTicks()}: passes run per tick (2 for a double room that dropped none). */
+	public double minuteRate() {
+		return minuteFilled == 0 ? 0 : (double) minuteSum / minuteFilled;
 	}
 
 	/** Ticks held in the ring (up to {@link #SIZE}). */

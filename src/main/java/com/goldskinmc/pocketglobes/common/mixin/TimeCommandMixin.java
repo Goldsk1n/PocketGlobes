@@ -4,6 +4,7 @@ import com.goldskinmc.pocketglobes.common.env.RoomEnv;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvData;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomTime;
+import com.goldskinmc.pocketglobes.common.time.RateReport;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -157,7 +158,8 @@ abstract class TimeCommandMixin {
 			return r;
 		}
 		// the room's rate drives its machines as well as its sun: one setting, its own command
-		throw new SimpleCommandExceptionType(Component.translatable("pocketglobes.time.room.rate")).create();
+		throw new SimpleCommandExceptionType(Component.translatable("pocketglobes.time.room.rate").append(". ")
+				.append(RateReport.line(source.getServer(), env.room))).create();
 	}
 
 	@WrapMethod(method = "queryTime")
@@ -170,6 +172,7 @@ abstract class TimeCommandMixin {
 		}
 		long total = env.clock.totalTicks();
 		source.sendSuccess(() -> Component.translatable("pocketglobes.time.room.query", total), false);
+		source.sendSuccess(() -> RateReport.line(source.getServer(), env.room), false);
 		return RoomTime.wrap(total);
 	}
 

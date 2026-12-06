@@ -36,6 +36,7 @@ public final class RoomEnvCommands {
 								.then(Commands.literal("midnight").executes(c -> time(c, 18000)))
 								.then(Commands.argument("time", TimeArgument.time()).executes(c -> time(c, IntegerArgumentType.getInteger(c, "time")))))
 						.then(Commands.literal("query").executes(RoomEnvCommands::query)))
+				.then(Commands.literal("info").executes(RoomEnvCommands::info))
 				.then(Commands.literal("sky")
 						.then(Commands.literal("own").executes(c -> sky(c, true)))
 						.then(Commands.literal("follow").executes(c -> sky(c, false))))
@@ -93,7 +94,25 @@ public final class RoomEnvCommands {
 		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d: time of day %d (day %d), darkening %d, %s %.2f, %d ticks left",
 				room, env.clock.dayTime(), env.clock.totalTicks() / RoomClock.DAY, env.darken, env.weather.precipitation().getSerializedName(),
 				env.weather.rainLevel(1.0F), env.weather.ticksLeft())), false);
+		c.getSource().sendSuccess(() -> com.goldskinmc.pocketglobes.common.time.RateReport.line(c.getSource().getServer(), room), false);
 		return env.clock.dayTime();
+	}
+
+	/** {@code room info}: the room's size, whose time and weather it has, and its rate as set and as it ran. */
+	private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+		var server = c.getSource().getServer();
+		int room = target(c, false);
+		RoomEnv env = RoomEnvServer.env(server, room);
+		if (env == null) {
+			return 0;
+		}
+		RoomSleep.Base base = RoomSleep.base(server, room);
+		String time = base.level() != null ? "follows " + base.level().dimension().identifier() + " outside its globe"
+				: base.room() == room ? "has its own" : "follows room " + base.room() + " round its globe";
+		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d, %d³: time and weather %s; time of day %d, %s",
+				room, env.size, time, env.clock.dayTime(), env.weather.precipitation().getSerializedName())), false);
+		c.getSource().sendSuccess(() -> com.goldskinmc.pocketglobes.common.time.RateReport.line(server, room), false);
+		return room;
 	}
 
 	/** The room the command is about; fails when there is none. */

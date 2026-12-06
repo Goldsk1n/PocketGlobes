@@ -72,6 +72,10 @@ public final class RoomTimes {
 	@FunctionalInterface
 	public interface PassListener {
 		void onPass(ServerLevel pocket, int room, long roomTime);
+
+		/** The pass is done (also when it threw). */
+		default void onPassEnd(ServerLevel pocket, int room) {
+		}
 	}
 
 	/** One room's work held back this tick, in vanilla's order. */
@@ -139,6 +143,22 @@ public final class RoomTimes {
 	public static int passesThisTick(int room) {
 		RoomState s = states.get(room);
 		return s == null || s.planStamp != tick ? 0 : s.slot.run();
+	}
+
+	/**
+	 * The rate a room ran at over the last minute (passes run per server tick), and over how many ticks; null for a room that
+	 * did not tick in the last second (not loaded: nothing in it runs).
+	 */
+	public static @Nullable Achieved achieved(int room) {
+		RoomState s = states.get(room);
+		if (s == null || tick - s.planStamp > 20 || s.stats.minuteTicks() == 0) {
+			return null;
+		}
+		return new Achieved(s.stats.minuteRate(), s.stats.minuteTicks());
+	}
+
+	/** A rate as run: passes per server tick, over this many ticks. */
+	public record Achieved(double factor, int ticks) {
 	}
 
 	public static Optional<PassStats> stats(int room) {
@@ -407,6 +427,9 @@ public final class RoomTimes {
 			}
 		} finally {
 			access.pocketglobes$setHandlingTick(false);
+			for (PassListener listener : listeners) {
+				listener.onPassEnd(level, room);
+			}
 			passRoom = -1;
 			profiler.pop();
 		}

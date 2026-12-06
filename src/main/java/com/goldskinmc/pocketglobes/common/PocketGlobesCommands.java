@@ -9,6 +9,7 @@ import com.goldskinmc.pocketglobes.common.swap.Swap;
 import com.goldskinmc.pocketglobes.common.swap.SwapSettings;
 import com.goldskinmc.pocketglobes.common.time.PassStats;
 import com.goldskinmc.pocketglobes.common.time.Rate;
+import com.goldskinmc.pocketglobes.common.time.RateReport;
 import com.goldskinmc.pocketglobes.common.time.RoomTimes;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -124,8 +125,10 @@ public final class PocketGlobesCommands {
 			c.getSource().sendFailure(Component.literal("look at a globe or stand in a room"));
 			return 0;
 		}
+		Component before = RateReport.line(c.getSource().getServer(), room);
 		RoomTimes.setRate(c.getSource().getServer(), room, rate);
-		c.getSource().sendSuccess(() -> Component.literal("room " + room + " now runs at " + rate.id() + " (" + rate.factor() + "x)"), true);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " now runs at " + rate.id() + " (" + RateReport.factor(rate.factor())
+				+ "). Before: ").append(before), true);
 		return 1;
 	}
 
@@ -147,6 +150,7 @@ public final class PocketGlobesCommands {
 				RoomTimes.ROOM_EXTRA_BUDGET_NS / 1e6))
 				.orElse(String.format(Locale.ROOT, "room %d at %s, time %d; not ticked since the server started", room, rate.id(), time));
 		c.getSource().sendSuccess(() -> Component.literal(line), false);
+		c.getSource().sendSuccess(() -> RateReport.line(c.getSource().getServer(), room), false);
 		return 1;
 	}
 
