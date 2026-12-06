@@ -23,6 +23,10 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<OutsideEntities> onOutsideEntities = p -> {
 	};
+	public static java.util.function.Consumer<Zoom> onZoom = p -> {
+	};
+	public static java.util.function.Consumer<ZoomOut> onZoomOut = p -> {
+	};
 
 	/** A room's blocks and light, whole, when it changed. */
 	public record Snapshot(RoomSnapshot snapshot) implements CustomPacketPayload {
@@ -86,6 +90,43 @@ public final class Payloads {
 	 * its holder's world, and how far it is turned ({@code yaw}, the holder's body's, 0 facing south). Sent every tick it moved
 	 * or turned to the players inside, who draw the outside following it.
 	 */
+	/**
+	 * Going into a placed globe: the camera flies into its miniature over {@code ticks} ticks, to where the player will stand
+	 * in the room ({@code arrival}, the feet, in the room's blocks from its corner) facing {@code yaw}; the server moves them in
+	 * as it ends. {@code ticks} 0 calls a flight off (the player walked away, the globe went).
+	 */
+	public record Zoom(int room, BlockPos globe, double ax, double ay, double az, float yaw, int ticks) implements CustomPacketPayload {
+		public static final Type<Zoom> TYPE = new Type<>(PocketGlobes.id("zoom"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Zoom> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, Zoom::room, BlockPos.STREAM_CODEC, Zoom::globe, ByteBufCodecs.DOUBLE, Zoom::ax, ByteBufCodecs.DOUBLE, Zoom::ay,
+				ByteBufCodecs.DOUBLE, Zoom::az, ByteBufCodecs.FLOAT, Zoom::yaw, ByteBufCodecs.VAR_INT, Zoom::ticks, Zoom::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * Leaving a room by a placed globe, sent just before the move: the camera starts in the globe's miniature where the player
+	 * stood in the room ({@code from}, the feet, in the room's blocks from its corner) and flies out to where they stand
+	 * beside it ({@code to}, the feet, in the world), over {@code ticks}. {@code holder} is the globe's block, for its frame.
+	 */
+	public record ZoomOut(int room, BlockPos globe, net.minecraft.world.level.block.state.BlockState holder, net.minecraft.world.phys.Vec3 from,
+			net.minecraft.world.phys.Vec3 to, int ticks) implements CustomPacketPayload {
+		public static final Type<ZoomOut> TYPE = new Type<>(PocketGlobes.id("zoom_out"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, ZoomOut> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, ZoomOut::room, BlockPos.STREAM_CODEC, ZoomOut::globe,
+				ByteBufCodecs.idMapper(net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY), ZoomOut::holder,
+				net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::from, net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::to,
+				ByteBufCodecs.VAR_INT, ZoomOut::ticks, ZoomOut::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	public record OutsideMove(int room, double x, double y, double z, float yaw) implements CustomPacketPayload {
 		public static final Type<OutsideMove> TYPE = new Type<>(PocketGlobes.id("outside_move"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideMove> CODEC = StreamCodec.composite(

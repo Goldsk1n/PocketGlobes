@@ -1,5 +1,6 @@
 package com.goldskinmc.pocketglobes.common.client;
 
+import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
@@ -255,6 +256,16 @@ public final class RoomMesh {
 	 * (it reads only the snapshot, baked models and colours, as vanilla's section compiler does), fluids included.
 	 */
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before) {
+		int room = snapshot.room();
+		return prepare(snapshot, before, room > 0 ? new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)) : BlockPos.ZERO);
+	}
+
+	/**
+	 * As {@link #prepare(RoomSnapshot, RoomMesh)}, with the world place of the snapshot's corner: blocks pick their model's
+	 * random variant (grass's turned tops) by where they really are, so a room's miniature and the world round a globe look
+	 * block for block as the real ones do (flying into a globe, the room's blocks stand in for its chunks).
+	 */
+	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before, BlockPos seedOrigin) {
 		Minecraft mc = Minecraft.getInstance();
 		Biome biome = mc.level == null ? null
 				: mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).map(h -> h.value()).orElse(null);
@@ -265,15 +276,19 @@ public final class RoomMesh {
 		var colors = mc.getBlockColors();
 		// cubes of the mesh before are kept only when it was baked with the same models and settings' look (a reload or
 		// another smooth-light setting bakes everything)
-		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves ? before : null;
-		return () -> bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors);
+		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves
+				&& before.seedOrigin.equals(seedOrigin) ? before : null;
+		BlockPos origin = seedOrigin.immutable();
+		return () -> bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin);
 	}
 
 	/** The look settings it was baked with. */
 	private boolean ao, cutoutLeaves;
+	/** Where the snapshot's corner is in the world, for the blocks' random variants. */
+	private BlockPos seedOrigin = BlockPos.ZERO;
 
 	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, FluidStateModelSet fluids,
-			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors) {
+			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors, BlockPos seedOrigin) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
@@ -290,7 +305,8 @@ public final class RoomMesh {
 						sections[index] = before.sections[index];
 						continue;
 					}
-					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span);
+					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span,
+							seedOrigin);
 					baked++;
 				}
 			}
@@ -298,11 +314,13 @@ public final class RoomMesh {
 		RoomMesh mesh = new RoomMesh(snapshot, models, sections, System.nanoTime() - t0, baked);
 		mesh.ao = ao;
 		mesh.cutoutLeaves = cutoutLeaves;
+		mesh.seedOrigin = seedOrigin;
 		return mesh;
 	}
 
 	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, FluidRenderer fluidRenderer,
-			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span) {
+			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span, BlockPos seedOrigin) {
+		BlockPos.MutableBlockPos world = new BlockPos.MutableBlockPos();
 		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
 		BlockQuadOutput solid = (x, y, z, quad, instance) -> put(parts, ChunkSectionLayer.SOLID, x, y, z, quad, instance);
@@ -326,7 +344,7 @@ public final class RoomMesh {
 						continue;
 					}
 					renderer.tesselateBlock(ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? solid : out, x, y, z, getter, pos, state,
-							models.get(state), state.getSeed(pos));
+							models.get(state), state.getSeed(world.setWithOffset(seedOrigin, x, y, z)));
 				}
 			}
 		}

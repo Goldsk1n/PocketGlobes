@@ -99,7 +99,7 @@ public final class OutsideWatch {
 		// first the area each room needs: as far as the farthest-seeing player inside it sees
 		Map<Integer, Integer> radii = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			int room = player.level().dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) : -1;
+			int room = roomOf(player);
 			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
 			Spot spot = info == null ? null : spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
 			if (spot != null) {
@@ -108,7 +108,8 @@ public final class OutsideWatch {
 		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID id = player.getUUID();
-			if (player.level().dimension() != PocketGlobes.POCKET) {
+			int room = roomOf(player);
+			if (room < 0) {
 				sent.remove(id);
 				sentMove.remove(id);
 				entityOrigin.remove(id);
@@ -116,7 +117,6 @@ public final class OutsideWatch {
 				sentEquipment.remove(id);
 				continue;
 			}
-			int room = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
 			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
 			if (info == null) {
 				continue;
@@ -198,6 +198,14 @@ public final class OutsideWatch {
 	}
 
 	/** How many blocks round the globe this player can see from inside its room, at most {@link #MAX_RADIUS}. */
+	/** The room whose outside a player needs: the one they are in, or the one they are flying into (sent ahead). */
+	private static int roomOf(ServerPlayer player) {
+		if (player.level().dimension() == PocketGlobes.POCKET) {
+			return RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+		}
+		return Rooms.flyingInto(player.getUUID());
+	}
+
 	private static int radiusFor(MinecraftServer server, ServerPlayer player, RoomData.Room info, Spot spot) {
 		MiniatureFrame frame = spot.holder != null ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(spot.level.getBlockState(spot.centre));
 		float scale = info.size() / (frame == null ? MiniatureFrame.GLOBE : frame).roomWidth();

@@ -54,7 +54,7 @@ public final class OutsideView {
 			entityOrigin = null;
 		}
 		RoomMesh keep = drawn != null && drawn.min().equals(payload.min()) ? mesh : null;
-		var bake = RoomMesh.prepare(payload.area().withRoom(standIn(payload.room())), keep);
+		var bake = RoomMesh.prepare(payload.area().withRoom(standIn(payload.room())), keep, payload.min());
 		bakingFor = payload;
 		baking = CompletableFuture.supplyAsync(bake, Util.backgroundExecutor()).exceptionally(e -> {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
@@ -142,6 +142,17 @@ public final class OutsideView {
 		bakingFor = null;
 		moveFrom = moveTo = null;
 		yawFrom = yawTo = 0;
+	}
+
+	/** The outside last drawn for a room (its area's place and blocks), or null: stands in for the world flying out. */
+	static Payloads.@Nullable Outside drawnFor(int room) {
+		Payloads.Outside v = drawn;
+		return v != null && v.room() == room && mesh != null ? v : null;
+	}
+
+	/** Its baked blocks, in the area's own blocks (the giant scale is only how it is drawn from inside). */
+	static @Nullable RoomMesh meshFor(int room) {
+		return drawnFor(room) == null ? null : mesh;
 	}
 
 	/** Draws the outside while the camera is in the room it belongs to. The pose stack is the world's. */

@@ -3,6 +3,7 @@ package com.goldskinmc.pocketglobes.common.room;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
+import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -94,6 +95,16 @@ public final class Rooms {
 	 * box from the south puts you at its south edge), facing in.
 	 */
 	public static boolean enter(ServerPlayer player, GlobeRef globe, Vec3 globeCentre, int roomId) {
+		return enter(player, globe, roomId, sideOf(player, globeCentre));
+	}
+
+	/** The side of a globe someone stands on, level: the side of the room they come in by. */
+	private static Direction sideOf(Entity entity, Vec3 globeCentre) {
+		Direction from = Direction.getApproximateNearest(entity.getX() - globeCentre.x, 0, entity.getZ() - globeCentre.z);
+		return from.getAxis().isVertical() ? Direction.SOUTH : from;
+	}
+
+	private static boolean enter(ServerPlayer player, GlobeRef globe, int roomId, Direction from) {
 		MinecraftServer server = player.level().getServer();
 		RoomData data = RoomData.get(server);
 		Optional<RoomData.Room> found = data.room(roomId);
@@ -101,10 +112,6 @@ public final class Rooms {
 			return false;
 		}
 		RoomData.Room room = found.get();
-		Direction from = Direction.getApproximateNearest(player.getX() - globeCentre.x, 0, player.getZ() - globeCentre.z);
-		if (from.getAxis().isVertical()) {
-			from = Direction.SOUTH;
-		}
 		ServerLevel level = pocket(server);
 		Vec3 arrival = arrival(level, room, from);
 		ParaboxRules.Place here = placeOf(player);
@@ -116,6 +123,68 @@ public final class Rooms {
 		float yaw = from.getOpposite().toYRot();
 		teleport(player, new TeleportTransition(level, arrival, Vec3.ZERO, yaw, 0, TeleportTransition.DO_NOTHING));
 		return true;
+	}
+
+	/** How long the camera flies into a globe's miniature before its player is moved in: 1.2 s. */
+	public static final int ZOOM_TICKS = 24;
+	/** How far a player may wander while flying in before the flight is called off. */
+	private static final double ZOOM_LEAVE = 3;
+
+	/** A player flying into a placed globe: moved in at {@code due}, by the side they stood on when they asked. */
+	private record Flight(GlobalPos globe, int room, Direction side, Vec3 from, int due) {
+	}
+
+	private static final Map<UUID, Flight> flights = new HashMap<>();
+
+	/**
+	 * Going into a placed globe the seamless way: the player's camera flies into its miniature ({@link Payloads.Zoom}) and
+	 * they are moved in as it ends, {@link #ZOOM_TICKS} later, so the room they arrive in is the miniature they flew into.
+	 * The world round the globe is sent ahead meanwhile ({@link #flyingInto}).
+	 */
+	public static boolean zoomInto(ServerPlayer player, GlobalPos globe, Vec3 globeCentre, int roomId) {
+		if (flights.containsKey(player.getUUID())) {
+			return true;
+		}
+		MinecraftServer server = player.level().getServer();
+		Optional<RoomData.Room> found = RoomData.get(server).room(roomId);
+		if (found.isEmpty() || !settled(player)) {
+			return false;
+		}
+		Direction side = sideOf(player, globeCentre);
+		Vec3 arrival = arrival(pocket(server), found.get(), side);
+		BlockPos o = origin(roomId);
+		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ZOOM_TICKS));
+		PocketGlobes.platform.send(player, new Payloads.Zoom(roomId, globe.pos(), arrival.x - o.getX(), arrival.y - o.getY(), arrival.z - o.getZ(),
+				side.getOpposite().toYRot(), ZOOM_TICKS));
+		return true;
+	}
+
+	/** The room a player outside is flying into, or -1. */
+	public static int flyingInto(UUID player) {
+		Flight f = flights.get(player);
+		return f == null ? -1 : f.room();
+	}
+
+	/** Moves in the players whose flight ended; calls off the flights of those who left, died or lost the globe. */
+	private static void flights(MinecraftServer server) {
+		for (Map.Entry<UUID, Flight> e : List.copyOf(flights.entrySet())) {
+			Flight f = e.getValue();
+			ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
+			ServerLevel level = server.getLevel(f.globe().dimension());
+			boolean gone = player == null || !player.isAlive() || level == null || player.level() != level
+					|| player.position().distanceTo(f.from()) > ZOOM_LEAVE || !(level.getBlockEntity(f.globe().pos()) instanceof RoomHolder);
+			if (gone) {
+				flights.remove(e.getKey());
+				if (player != null) {
+					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0));
+				}
+			} else if (tickCount >= f.due()) {
+				flights.remove(e.getKey());
+				if (!enter(player, GlobeRef.placed(f.globe()), f.room(), f.side())) {
+					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0));
+				}
+			}
+		}
 	}
 
 	/** Where someone coming in from a side stands: the middle of that edge, on top of whatever is built there. */
@@ -161,6 +230,13 @@ public final class Rooms {
 				yield fallback(server, player);
 			}
 		};
+		if (out != null && where instanceof ParaboxRules.Resolution.Arrive<GlobeRef> a && a.globe().placed().isPresent()) {
+			// the camera flies out of the globe's miniature (Payloads.ZoomOut); sent before the move, so it comes first
+			GlobalPos at = a.globe().placed().get();
+			BlockPos o = origin(current);
+			PocketGlobes.platform.send(player, new Payloads.ZoomOut(current, at.pos(), out.newLevel().getBlockState(at.pos()),
+					player.position().subtract(o.getX(), o.getY(), o.getZ()), out.position(), ZOOM_TICKS));
+		}
 		teleport(player, out != null ? out : fallback(server, player));
 	}
 
@@ -334,6 +410,7 @@ public final class Rooms {
 
 	public static void tick(MinecraftServer server) {
 		tickCount++;
+		flights(server);
 		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
 		if (pocket == null) {
 			return;
@@ -454,6 +531,7 @@ public final class Rooms {
 	/** Forgets per-server state when a server stops (singleplayer opens a new one each time). */
 	public static void serverStopped() {
 		lastMove.clear();
+		flights.clear();
 		ticketed.clear();
 	}
 

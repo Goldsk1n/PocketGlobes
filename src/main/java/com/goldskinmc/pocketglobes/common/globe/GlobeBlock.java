@@ -76,7 +76,7 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 		}
 		if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe
 				&& globe.room() > 0) {
-			Rooms.enter(serverPlayer, GlobeRef.placed(GlobalPos.of(level.dimension(), pos)), globe.bounds().getCenter(), globe.room());
+			Rooms.zoomInto(serverPlayer, GlobalPos.of(level.dimension(), pos), globe.bounds().getCenter(), globe.room());
 		}
 		return InteractionResult.SUCCESS;
 	}

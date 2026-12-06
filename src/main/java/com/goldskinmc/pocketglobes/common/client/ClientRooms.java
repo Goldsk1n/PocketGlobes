@@ -125,6 +125,7 @@ public final class ClientRooms {
 	/** Applies the latest entity lists and ticks the stand-ins once. Client tick. */
 	public static void tick() {
 		SwapAnimations.tick();
+		GlobeZoom.tick();
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			clear();

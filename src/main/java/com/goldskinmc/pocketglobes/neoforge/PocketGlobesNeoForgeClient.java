@@ -7,6 +7,7 @@ import com.goldskinmc.pocketglobes.common.client.RoomHolderItemRenderer;
 import com.goldskinmc.pocketglobes.common.client.RoomHolderRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureFeatureRenderer;
 import com.goldskinmc.pocketglobes.common.client.MiniatureGpu;
+import com.goldskinmc.pocketglobes.common.client.GlobeZoom;
 import com.goldskinmc.pocketglobes.common.client.OutsideView;
 import com.goldskinmc.pocketglobes.common.client.SwapAnimations;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvSync;
@@ -33,11 +34,14 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
+		Payloads.onZoom = GlobeZoom::onZoom;
+		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
 		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
 		NeoForge.EVENT_BUS.addListener(SubmitCustomGeometryEvent.class, event -> {
 			SwapAnimations.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 			OutsideView.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
+			GlobeZoom.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;

@@ -11,7 +11,11 @@
 		"ServerPlayerMixin"
 	],
 	"client": [
-		"client.ClientLevelMixin"
+		"client.CameraMixin",
+		"client.ClientLevelMixin",
+		"client.FogRendererMixin",
+		"client.LevelLoadingScreenMixin",
+		"client.MinecraftMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -50,6 +50,17 @@ public final class MiniatureSky {
 
 	/** Draws the room's sky in the frame's sky box; the pose maps the holder's block units. */
 	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector) {
+		submit(room, f, pose, collector, 1);
+	}
+
+	/**
+	 * As {@link #submit(int, MiniatureFrame, PoseStack, SubmitNodeCollector)}, see-through by {@code fade} (1 solid, 0 gone):
+	 * flying into a globe the room's sky gives way to the world round the globe, which is the room's outside.
+	 */
+	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade) {
+		if (fade <= 0) {
+			return;
+		}
 		RoomEnv env = ClientRoomEnvs.get(room);
 		if (env == null) {
 			return;
@@ -64,7 +75,8 @@ public final class MiniatureSky {
 		Biome.Precipitation falling = env.weather.precipitation();
 		var level = Minecraft.getInstance().level;
 		float time = (level == null ? 0 : level.getGameTime()) + partial;
-		collector.submitCustomGeometry(pose, RenderTypes.entitySolid(WHITE), (p, out) -> {
+		collector.submitCustomGeometry(pose, fade < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
+			alpha = fade;
 			backdrop(f, p, out, sky, sunrise, sunAngle);
 			if (stars > 0) {
 				stars(f, p, out, sky, stars * (1 - rain));
@@ -198,6 +210,9 @@ public final class MiniatureSky {
 	}
 
 	/** A quad turned to face along the given normal (its winding is fixed to match), lit full and flat. */
+	/** The see-through of the sky being written now (render thread). */
+	private static float alpha = 1;
+
 	private static void quad(PoseStack.Pose p, VertexConsumer out, float[] v, int[] colours, float nx, float ny, float nz) {
 		float ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2];
 		float bx = v[6] - v[0], by = v[7] - v[1], bz = v[8] - v[2];
@@ -205,7 +220,8 @@ public final class MiniatureSky {
 		boolean flip = cx * nx + cy * ny + cz * nz < 0;
 		for (int k = 0; k < 4; k++) {
 			int i = flip ? 3 - k : k;
-			out.addVertex(p, v[i * 3], v[i * 3 + 1], v[i * 3 + 2]).setColor(colours[i]).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
+			int colour = alpha < 1 ? ARGB.multiplyAlpha(colours[i], alpha) : colours[i];
+			out.addVertex(p, v[i * 3], v[i * 3 + 1], v[i * 3 + 2]).setColor(colour).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
 					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);   // flat: the entity shader's light from above is full
 		}
 	}

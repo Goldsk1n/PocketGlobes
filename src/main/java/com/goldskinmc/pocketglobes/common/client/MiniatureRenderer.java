@@ -65,15 +65,18 @@ public final class MiniatureRenderer {
 		}
 		globesDrawn++;
 		deepest = Math.max(deepest, depth);
-		if (!SKIP.contains("sky")) {
-			MiniatureSky.submit(room, frame, pose, collector);   // the room's own sky and weather behind it
+		if (!SKIP.contains("sky") && !inside(frame, pose)) {
+			// the room's own sky and weather behind it; fading as the camera flies into the globe, where the world round the
+			// globe stands for the room's outside, and left out with the camera inside it
+			MiniatureSky.submit(room, frame, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1);
 		}
 		float scale = frame.roomWidth() / mesh.size;
 		pose.pushPose();
 		pose.translate(frame.roomX(), frame.roomY(), frame.roomZ());
 		pose.scale(scale, scale, scale);
 		if (!SKIP.contains("blocks")) {   // left out for measuring
-			submitBlocks(mesh, pose, collector);
+			// the room being flown into: written each frame through the pose, so its fog is measured from the camera
+			submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room);
 		}
 		submitEntities(room, snapshot, pose, collector, camera);
 		// The holders inside, each drawing its own room in its own frame, while they are big enough on screen to see
@@ -96,9 +99,25 @@ public final class MiniatureRenderer {
 		pose.popPose();
 	}
 
+	/** Whether the camera is inside the frame's sky box (the pose is the holder's, camera-relative). */
+	private static boolean inside(MiniatureFrame frame, PoseStack pose) {
+		Vector3f c = new org.joml.Matrix4f(pose.last().pose()).invert().transformPosition(new Vector3f());
+		return c.x > frame.skyMinX() && c.x < frame.skyMaxX() && c.z > frame.skyMinZ() && c.z < frame.skyMaxZ()
+				&& c.y > frame.skyBottom() && c.y < frame.skyTop();
+	}
+
 	/** A mesh's blocks under the pose (mesh-local blocks): from the graphics card's buffers, or the old way. */
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector) {
-		if (!MiniatureGpu.submit(mesh, pose, collector)) {
+		submitBlocks(mesh, pose, collector, false);
+	}
+
+	/**
+	 * As {@link #submitBlocks(RoomMesh, PoseStack, SubmitNodeCollector)}; {@code exact} writes the vertices this frame
+	 * through the pose, camera-relative, so fog is measured from the camera (the graphics card's buffers measure it from the
+	 * mesh's corner in its own blocks, which shows once the fog is near: flying into a globe).
+	 */
+	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact) {
+		if (exact || !MiniatureGpu.submit(mesh, pose, collector)) {
 			// the old way: every vertex written again this frame
 			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
@@ -133,7 +152,11 @@ public final class MiniatureRenderer {
 		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
 		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		int s = snapshot.size();
+		int self = GlobeZoom.room() == room && mc.player != null ? mc.player.getId() : Integer.MIN_VALUE;
 		for (Entity entity : ClientRooms.entities(room)) {
+			if (entity.getId() == self) {
+				continue;   // flying out of a room: its last list still has the player where the camera starts
+			}
 			try {
 				EntityRenderState state = dispatcher.extractEntity(entity, partial);
 				double x = Mth.lerp(partial, entity.xOld, entity.getX());
