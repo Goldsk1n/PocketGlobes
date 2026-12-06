@@ -145,12 +145,19 @@ public final class RoomSleep {
 		if (base == null || base.level() == null) {
 			return rule;
 		}
-		BedRule outside = base.at() == null ? base.level().environmentAttributes().getDimensionValue(EnvironmentAttributes.BED_RULE)
-				: base.level().environmentAttributes().getValue(EnvironmentAttributes.BED_RULE, base.at());
+		BedRule outside = bedRule(base.level(), base.at());
 		if (outside.canSleep() != BedRule.Rule.NEVER) {
 			return rule;
 		}
 		return new BedRule(BedRule.Rule.NEVER, rule.canSetSpawn(), false, false, Optional.of(Component.translatable("pocketglobes.sleep.no_night")));
+	}
+
+	/**
+	 * A world's bed rule where a globe stands; for a globe whose place is not known, at the world's origin (the rule is
+	 * positional: a biome may set it, so it cannot be asked of the dimension alone).
+	 */
+	public static BedRule bedRule(ServerLevel level, @Nullable BlockPos at) {
+		return level.environmentAttributes().getValue(EnvironmentAttributes.BED_RULE, at == null ? BlockPos.ZERO : at);
 	}
 
 	/** After a player lay down in a following room: once a session, where its nights come from and how to have its own. */

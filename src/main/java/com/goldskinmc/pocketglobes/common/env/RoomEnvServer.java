@@ -18,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.attribute.BedRule;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -54,7 +55,7 @@ public final class RoomEnvServer {
 		env = new RoomEnv(room, info.get().size(), entry.clock(), entry.weather());
 		env.ownSky = data.ownSky(room) || com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, room).factor() != 1;
 		if (!env.ownSky) {
-			follow(server, entry);   // from the first frame its world's time and weather (the End's clock, say), not the overworld's
+			env.fixed = follow(server, entry);   // from the first frame its world's time and weather (the End's clock, say), not the overworld's
 		}
 		env.build(server.registryAccess());
 		return RoomEnvs.SERVER.add(env);
@@ -95,16 +96,23 @@ public final class RoomEnvServer {
 				env.ownSky = own;
 				RoomEnvSync.markDirty(entry.room());
 			}
+			RoomEnv.FixedSky fixed = null;
 			if (own) {
 				entry.clock().setRate(rate);
 				entry.clock().tick(advance);
 				entry.weather().tick();
 			} else {
-				follow(server, entry);
+				fixed = follow(server, entry);
+			}
+			if (env != null && !java.util.Objects.equals(env.fixed, fixed)) {
+				env.fixed = fixed;
+				env.build(server.registryAccess());
+				RoomEnvSync.markDirty(entry.room());
 			}
 		}
 		data.changed();
 		for (RoomEnv env : RoomEnvs.SERVER.all()) {
+			env.build(server.registryAccess());   // again only when its fixed sky or look changed
 			env.refresh();
 		}
 		sleep(pocket, advance);
@@ -114,9 +122,10 @@ public final class RoomEnvServer {
 
 	/**
 	 * A room without a sky of its own takes the time and weather of the world round its globe: that world's clock, the rain
-	 * where the globe stands, or, for a globe inside another room, that room's.
+	 * where the globe stands, or, for a globe inside another room, that room's. Gives the fixed sky the room takes when that
+	 * world has no night (its beds never sleep: the Nether, the End), or null.
 	 */
-	private static void follow(MinecraftServer server, RoomEnvData.Entry entry) {
+	private static RoomEnv.@Nullable FixedSky follow(MinecraftServer server, RoomEnvData.Entry entry) {
 		GlobeRef home = RoomData.get(server).room(entry.room()).flatMap(RoomData.Room::home).orElse(null);
 		ServerLevel level = server.overworld();
 		BlockPos at = null;
@@ -140,7 +149,7 @@ public final class RoomEnvServer {
 				entry.clock().setRate(parent.clock.rate());
 				entry.clock().setPaused(parent.clock.isPaused());
 				entry.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation());
-				return;
+				return parent.ownSky ? null : parent.fixed;
 			}
 			level = server.overworld();
 			at = null;
@@ -153,6 +162,13 @@ public final class RoomEnvServer {
 		entry.clock().setPaused(clock.isPaused());
 		Biome.Precipitation kind = at == null ? Biome.Precipitation.RAIN : level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel());
 		entry.weather().follow(level.getRainLevel(1.0F), level.isRaining(), kind);
+		// no night outside, none in here: the same test as the room's beds (RoomSleep.rule)
+		if (RoomSleep.bedRule(level, at).canSleep() != BedRule.Rule.NEVER) {
+			return null;
+		}
+		var biome = at == null ? null : level.getBiome(at).unwrapKey().orElse(null);
+		var dimension = level.dimensionTypeRegistration().unwrapKey().orElse(null);
+		return dimension == null ? null : new RoomEnv.FixedSky(dimension, biome != null ? biome : net.minecraft.world.level.biome.Biomes.THE_VOID);
 	}
 
 	/**

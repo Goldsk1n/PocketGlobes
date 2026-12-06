@@ -45,6 +45,7 @@ public final class ClientRoomEnvs {
 			env.weather.set(s.rain(), s.precipitation(), s.ticksLeft(), s.ramp());
 		}
 		env.ownSky = s.ownSky();
+		env.fixed = s.fixed();
 		ClientLevel level = Minecraft.getInstance().level;
 		if (level != null) {
 			env.build(level.registryAccess());

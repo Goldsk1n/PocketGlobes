@@ -16,7 +16,8 @@
 		"client.ClientLevelMixin",
 		"client.FogRendererMixin",
 		"client.LevelLoadingScreenMixin",
-		"client.MinecraftMixin"
+		"client.MinecraftMixin",
+		"client.SkyRendererMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

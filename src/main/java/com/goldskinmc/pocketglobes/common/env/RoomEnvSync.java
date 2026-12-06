@@ -15,7 +15,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.biome.Biome;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Sends room clocks and weather to the players who see them: those standing in the room and those watching its globes
@@ -30,14 +32,14 @@ public final class RoomEnvSync {
 
 	/** One room's clock and weather. {@code paused} is true also while advance_time is off. */
 	public record State(int room, int size, long ticks, float rate, boolean paused, float rain, Biome.Precipitation precipitation, int ticksLeft,
-			float ramp, boolean ownSky) implements CustomPacketPayload {
+			float ramp, boolean ownSky, RoomEnv.@Nullable FixedSky fixed) implements CustomPacketPayload {
 		public static final Type<State> TYPE = new Type<>(PocketGlobes.id("room_env"));
 		public static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(State::write, State::read);
 
 		static State of(RoomEnv env, boolean advance) {
 			RoomWeather w = env.weather;
 			return new State(env.room, env.size, env.clock.totalTicks(), env.clock.rate(), env.clock.isPaused() || !advance, w.rainLevel(1.0F),
-					w.precipitation(), w.ticksLeft(), w.ramp(), env.ownSky);
+					w.precipitation(), w.ticksLeft(), w.ramp(), env.ownSky, env.fixed);
 		}
 
 		private void write(FriendlyByteBuf buf) {
@@ -51,11 +53,17 @@ public final class RoomEnvSync {
 			buf.writeVarInt(ticksLeft);
 			buf.writeFloat(ramp);
 			buf.writeBoolean(ownSky);
+			buf.writeBoolean(fixed != null);
+			if (fixed != null) {
+				buf.writeResourceKey(fixed.dimension());
+				buf.writeResourceKey(fixed.biome());
+			}
 		}
 
 		private static State read(FriendlyByteBuf buf) {
 			return new State(buf.readVarInt(), buf.readVarInt(), buf.readLong(), buf.readFloat(), buf.readBoolean(), buf.readFloat(),
-					Biome.Precipitation.values()[buf.readByte()], buf.readVarInt(), buf.readFloat(), buf.readBoolean());
+					Biome.Precipitation.values()[buf.readByte()], buf.readVarInt(), buf.readFloat(), buf.readBoolean(),
+					buf.readBoolean() ? new RoomEnv.FixedSky(buf.readResourceKey(Registries.DIMENSION_TYPE), buf.readResourceKey(Registries.BIOME)) : null);
 		}
 
 		@Override
