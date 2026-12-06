@@ -19,5 +19,16 @@
   "pocketglobes.swap.protected": "You may not break blocks at %s",
   "pocketglobes.swap.busy": "Still swapping here: wait a moment",
   "pocketglobes.sleep.follows": "This room shares its nights with the world outside its globe. For nights of its own, give the room its own time: /pocketglobes room time set",
+  "pocketglobes.time.world": "This room follows the world outside its globe, so this changed that world's time, for everyone there",
+  "pocketglobes.time.world_query": "This room follows the world outside its globe: that is the world's time",
+  "pocketglobes.time.room.set": "Set this room's own time to %s; the world outside is unchanged",
+  "pocketglobes.time.room.query": "This room has its own time: %s",
+  "pocketglobes.time.room.timeline": "This room's own %s is at %s",
+  "pocketglobes.time.room.repetitions": "This room's own %s has repeated %s times",
+  "pocketglobes.time.room.pause": "Paused this room's own time; the world outside is unchanged",
+  "pocketglobes.time.room.resume": "Resumed this room's own time; the world outside is unchanged",
+  "pocketglobes.time.room.rate": "This room's time runs at its own rate: set it with /pocketglobes room rate",
+  "pocketglobes.weather.world": "This room follows the world outside its globe, so this changed that world's weather, for everyone there",
+  "pocketglobes.weather.room": "Set this room's own weather to %s; the world outside is unchanged",
   "pocketglobes.sleep.no_night": "You can't sleep here: the world outside this globe has no night. Give the room its own time to sleep in it"
 }

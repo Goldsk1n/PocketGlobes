@@ -6,9 +6,10 @@
 	"mixins": [
 		"EnvironmentAttributeSystemMixin",
 		"LevelMixin",
-		"ServerClockManagerMixin",
 		"ServerLevelMixin",
-		"ServerPlayerMixin"
+		"ServerPlayerMixin",
+		"TimeCommandMixin",
+		"WeatherCommandMixin"
 	],
 	"client": [
 		"client.CameraMixin",

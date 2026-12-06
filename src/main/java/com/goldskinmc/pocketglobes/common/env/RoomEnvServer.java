@@ -114,7 +114,16 @@ public final class RoomEnvServer {
 	 * new room's starts), the rain where the globe stands, or, for a globe inside another room, that room's.
 	 */
 	private static void follow(MinecraftServer server, RoomEnvData.Entry entry) {
-		entry.clock().setRate(1);
+		// the world's clock as it runs, paused or at another rate (/time pause, /time rate), so clients step the room alike
+		var worldClock = server.overworld().dimensionType().defaultClock();
+		if (worldClock.isPresent()) {
+			var instance = server.clockManager().getInstance(worldClock.get());
+			entry.clock().setRate(instance.rate());
+			entry.clock().setPaused(instance.isPaused());
+		} else {
+			entry.clock().setRate(1);
+			entry.clock().setPaused(false);
+		}
 		GlobeRef home = RoomData.get(server).room(entry.room()).flatMap(RoomData.Room::home).orElse(null);
 		ServerLevel level = server.overworld();
 		BlockPos at = null;
@@ -135,6 +144,8 @@ public final class RoomEnvServer {
 			RoomEnv parent = RoomEnvs.SERVER.at(at.getX(), at.getZ());
 			if (parent != null && parent.room != entry.room()) {
 				entry.clock().set(parent.clock.totalTicks());
+				entry.clock().setRate(parent.clock.rate());
+				entry.clock().setPaused(parent.clock.isPaused());
 				entry.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation());
 				return;
 			}
@@ -250,6 +261,19 @@ public final class RoomEnvServer {
 		ownSky(server, env, true);
 		changed(server, env);
 		return true;
+	}
+
+	/** Sets the room's clock as {@code /time set} does (total ticks, the day count with it); for rooms with a time of their own. */
+	public static void setTotalTicks(MinecraftServer server, RoomEnv env, long totalTicks) {
+		env.clock.set(Math.max(0, totalTicks));
+		ownSky(server, env, true);
+		changed(server, env);
+	}
+
+	/** Pauses or resumes the room's clock, as {@code /time pause} does the world's. */
+	public static void setPaused(MinecraftServer server, RoomEnv env, boolean paused) {
+		env.clock.setPaused(paused);
+		changed(server, env);
 	}
 
 	/** Rain or snow for {@code ticks} (-1 for no end), or NONE to clear, faded at {@code ramp} a tick. */
