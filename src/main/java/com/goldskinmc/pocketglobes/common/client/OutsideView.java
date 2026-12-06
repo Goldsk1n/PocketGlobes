@@ -4,7 +4,6 @@ import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
-import com.goldskinmc.pocketglobes.common.sync.OutsideWatch;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -126,7 +125,7 @@ public final class OutsideView {
 			}
 		}
 		Vec3 c = corner();
-		return "room " + v.room() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
+		return "room " + v.room() + " size " + area.size() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
 				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString()
 				+ String.format(java.util.Locale.ROOT, " yaw %.1f", c == null ? 0 : yaw()) : "");
 	}
@@ -154,6 +153,9 @@ public final class OutsideView {
 		if (baking != null && baking.isDone()) {
 			RoomMesh baked = baking.getNow(null);
 			if (baked != null && bakingFor != null && view != null && bakingFor.room() == view.room()) {
+				int c = bakingFor.area().size() / 2;
+				MiniatureFrame f = bakingFor.held() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(bakingFor.area().state(c, c, c));
+				baked.worldScale = bakingFor.size() / (f == null ? MiniatureFrame.GLOBE : f).roomWidth();   // drawn giant, fogged as the world
 				mesh = baked;
 				drawn = bakingFor;
 			}
@@ -165,7 +167,7 @@ public final class OutsideView {
 		if (v == null || mesh == null || RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z)) != v.room()) {
 			return;
 		}
-		int r = OutsideWatch.RADIUS;
+		int r = v.area().size() / 2;   // the area is centred on the globe
 		MiniatureFrame frame = v.held() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(v.area().state(r, r, r));
 		if (frame == null) {
 			return;

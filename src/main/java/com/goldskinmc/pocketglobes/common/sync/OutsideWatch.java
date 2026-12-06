@@ -4,6 +4,7 @@ import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
+import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -33,14 +35,17 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The world round a room's globe, for the players inside the room, who see it giant beyond the room's walls (the client's
- * {@code OutsideView}): the blocks and light within {@link #RADIUS} of the globe, as a cube snapshot centred on it, captured
+ * {@code OutsideView}): the blocks and light round the globe, as far as its players can see (see {@link #MAX_RADIUS}), as a cube snapshot centred on it, captured
  * every {@link #CAPTURE_TICKS} for rooms someone is in and sent when it changed. The chunks round the globe are kept loaded
  * (not ticking) by a ticket while someone is inside; chunks not loaded yet count as air. A globe held in a hand moves with
  * its holder: where it is goes to the players inside every tick it moved ({@link Payloads.OutsideMove}), and the cube is
@@ -48,15 +53,19 @@ import org.jspecify.annotations.Nullable;
  * holder among them) go every tick ({@link Payloads.OutsideEntities}), to be drawn giant too.
  */
 public final class OutsideWatch {
-	/** Blocks round the globe; seen from inside a 16³ room each is about 23 blocks, so 12 reaches some 280 blocks out. */
-	public static final int RADIUS = 12;
+	/**
+	 * The fewest and most blocks round the globe. Between them the area reaches as far as the farthest-seeing player inside
+	 * can see: their render distance over the room's scale, plus a block (seen from inside a 16³ room each block is about 23,
+	 * so render distance 12 needs 10). Beyond that the world's own fog has hidden it.
+	 */
+	public static final int MIN_RADIUS = 4, MAX_RADIUS = 32;
 	private static final int CAPTURE_TICKS = 20;
 	/** How far a held globe moves from the middle of the last cube before the cube is taken again round it. */
 	private static final int RECENTRE = 3;
 	/** The fewest ticks between two cubes taken round a moving held globe. */
 	private static final int RECENTRE_TICKS = 4;
 
-	private record Captured(int tick, ResourceKey<Level> dimension, BlockPos centre, BlockPos min, RoomSnapshot area) {
+	private record Captured(int tick, ResourceKey<Level> dimension, BlockPos centre, int radius, BlockPos min, RoomSnapshot area) {
 	}
 
 	/** Where a room's globe is: placed at {@code centre}, or in the hand of {@code holder}, who stands in {@code centre}. */
@@ -86,7 +95,17 @@ public final class OutsideWatch {
 		}
 		Map<Integer, Optional<Spot>> spots = new HashMap<>();
 		Map<Integer, List<Entity>> creatures = new HashMap<>();
-		Map<Integer, GlobalPos> kept = new HashMap<>();
+		Map<Integer, Keep> kept = new HashMap<>();
+		// first the area each room needs: as far as the farthest-seeing player inside it sees
+		Map<Integer, Integer> radii = new HashMap<>();
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			int room = player.level().dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) : -1;
+			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
+			Spot spot = info == null ? null : spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
+			if (spot != null) {
+				radii.merge(room, radiusFor(server, player, info, spot), Math::max);
+			}
+		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID id = player.getUUID();
 			if (player.level().dimension() != PocketGlobes.POCKET) {
@@ -107,16 +126,17 @@ public final class OutsideWatch {
 				continue;
 			}
 			Captured c = latest.get(room);
+			int radius = radii.getOrDefault(room, MIN_RADIUS);
 			// a held globe's ticket moves only with its cube: its holder may be a creature nobody else keeps loaded
 			BlockPos keep = spot.holder != null && c != null && c.dimension == spot.level.dimension() ? c.centre : spot.centre;
-			kept.put(room, GlobalPos.of(spot.level.dimension(), keep));
+			kept.put(room, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius));
 			if (!spot.level.isLoaded(spot.centre)) {
 				continue;   // loading: the ticket below was put on it last time, or is put on it now
 			}
-			if (c == null || c.tick != now && due(c, spot, now, refresh)) {
+			if (c == null || c.tick != now && (c.radius != radius || due(c, spot, now, refresh))) {
 				long t0 = System.nanoTime();
-				BlockPos min = spot.centre.offset(-RADIUS, -RADIUS, -RADIUS);
-				c = new Captured(now, spot.level.dimension(), spot.centre, min, capture(spot.level, min, room, 2 * RADIUS + 1));
+				BlockPos min = spot.centre.offset(-radius, -radius, -radius);
+				c = new Captured(now, spot.level.dimension(), spot.centre, radius, min, capture(spot.level, min, room, 2 * radius + 1));
 				latest.put(room, c);
 				captureNanos = System.nanoTime() - t0;
 			}
@@ -133,7 +153,8 @@ public final class OutsideWatch {
 					sentEquipment.remove(id);   // the client drops its stand-ins with a new room
 				}
 			}
-			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot));
+			int reach = c.radius;
+			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot, reach));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
 				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
 				List<EntitySnap> snaps = new ArrayList<>(around.size());
@@ -176,9 +197,17 @@ public final class OutsideWatch {
 		updateTickets(server, kept);
 	}
 
+	/** How many blocks round the globe this player can see from inside its room, at most {@link #MAX_RADIUS}. */
+	private static int radiusFor(MinecraftServer server, ServerPlayer player, RoomData.Room info, Spot spot) {
+		MiniatureFrame frame = spot.holder != null ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(spot.level.getBlockState(spot.centre));
+		float scale = info.size() / (frame == null ? MiniatureFrame.GLOBE : frame).roomWidth();
+		int chunks = Mth.clamp(player.requestedViewDistance(), 2, server.getPlayerList().getViewDistance());
+		return Mth.clamp(Mth.ceil(chunks * 16 / scale) + 1, MIN_RADIUS, MAX_RADIUS);
+	}
+
 	/** The creatures within the area round a globe (its holder among them), nearest first, at most {@link #MAX_ENTITIES}. */
-	private static List<Entity> creaturesAround(Spot spot) {
-		AABB box = new AABB(spot.centre).inflate(RADIUS);
+	private static List<Entity> creaturesAround(Spot spot, int radius) {
+		AABB box = new AABB(spot.centre).inflate(radius);
 		List<Entity> found = spot.level.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible() && !e.isSpectator());
 		if (found.size() > MAX_ENTITIES) {
 			Vec3 c = Vec3.atCenterOf(spot.centre);
@@ -237,8 +266,12 @@ public final class OutsideWatch {
 		return centre.subtract(f.roomX() + half, f.roomY() + half, f.roomZ() + half);
 	}
 
+	/** Where a room's ticket goes and how far round it. */
+	private record Keep(GlobalPos at, int radius) {
+	}
+
 	/** The chunks a ticket keeps loaded round each globe someone is inside of, and where. */
-	private record Held(GlobalPos at, List<ChunkPos> chunks) {
+	private record Held(Keep keep, List<ChunkPos> chunks) {
 	}
 
 	private static final Map<Integer, Held> tickets = new HashMap<>();
@@ -247,12 +280,12 @@ public final class OutsideWatch {
 	 * Keeps the chunks round each seen globe loaded but not ticking (the world there stands still, as it does with nobody
 	 * near: only its blocks are read), and lets go of the rest.
 	 */
-	private static void updateTickets(MinecraftServer server, Map<Integer, GlobalPos> seen) {
+	private static void updateTickets(MinecraftServer server, Map<Integer, Keep> seen) {
 		tickets.entrySet().removeIf(e -> {
-			if (e.getValue().at.equals(seen.get(e.getKey()))) {
+			if (e.getValue().keep.equals(seen.get(e.getKey()))) {
 				return false;
 			}
-			ServerLevel level = server.getLevel(e.getValue().at.dimension());
+			ServerLevel level = server.getLevel(e.getValue().keep.at().dimension());
 			if (level != null) {
 				for (ChunkPos chunk : e.getValue().chunks) {
 					level.getChunkSource().removeTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
@@ -260,15 +293,16 @@ public final class OutsideWatch {
 			}
 			return true;
 		});
-		for (Map.Entry<Integer, GlobalPos> e : seen.entrySet()) {
+		for (Map.Entry<Integer, Keep> e : seen.entrySet()) {
 			if (tickets.containsKey(e.getKey())) {
 				continue;
 			}
-			ServerLevel level = server.getLevel(e.getValue().dimension());
-			BlockPos p = e.getValue().pos();
+			ServerLevel level = server.getLevel(e.getValue().at().dimension());
+			BlockPos p = e.getValue().at().pos();
+			int radius = e.getValue().radius();
 			List<ChunkPos> chunks = new ArrayList<>();
-			for (int cx = (p.getX() - RADIUS) >> 4; cx <= (p.getX() + RADIUS) >> 4; cx++) {
-				for (int cz = (p.getZ() - RADIUS) >> 4; cz <= (p.getZ() + RADIUS) >> 4; cz++) {
+			for (int cx = (p.getX() - radius) >> 4; cx <= (p.getX() + radius) >> 4; cx++) {
+				for (int cz = (p.getZ() - radius) >> 4; cz <= (p.getZ() + radius) >> 4; cz++) {
 					ChunkPos chunk = new ChunkPos(cx, cz);
 					level.getChunkSource().addTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
 					chunks.add(chunk);
@@ -323,29 +357,73 @@ public final class OutsideWatch {
 		return new Spot((ServerLevel) holder.level(), centre, holder);
 	}
 
-	/** The cube of {@code size} from {@code min}, read only from chunks already loaded. */
+	/**
+	 * The cube of {@code size} from {@code min}, read only from chunks already loaded, a chunk section at a time: blocks from the
+	 * section's palette, light from its light arrays (a section with no sky array is lit as the cell above its top is).
+	 * Unloaded chunks and places outside the build height count as open air.
+	 */
 	private static RoomSnapshot capture(ServerLevel level, BlockPos min, int room, int size) {
 		int n = size * size * size;
 		int[] cells = new int[n];
 		byte[] light = new byte[n];
+		java.util.Arrays.fill(light, (byte) 15);   // open sky, no block light, until read
 		List<BlockState> palette = new ArrayList<>();
 		Map<BlockState, Integer> ids = new HashMap<>();
+		BlockState air = Blocks.AIR.defaultBlockState();
+		palette.add(air);
+		ids.put(air, 0);
+		LayerLightEventListener skyLight = level.getLightEngine().getLayerListener(LightLayer.SKY);
+		LayerLightEventListener blockLight = level.getLightEngine().getLayerListener(LightLayer.BLOCK);
+		int maxX = min.getX() + size - 1, maxY = min.getY() + size - 1, maxZ = min.getZ() + size - 1;
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		int i = 0;
-		for (int y = 0; y < size; y++) {
-			for (int z = 0; z < size; z++) {
-				for (int x = 0; x < size; x++, i++) {
-					p.set(min.getX() + x, min.getY() + y, min.getZ() + z);
-					LevelChunk chunk = chunk(level, p);
-					BlockState state = chunk == null || level.isOutsideBuildHeight(p) ? Blocks.AIR.defaultBlockState() : chunk.getBlockState(p);
-					Integer id = ids.get(state);
-					if (id == null) {
-						id = palette.size();
-						palette.add(state);
-						ids.put(state, id);
+		for (int cx = min.getX() >> 4; cx <= maxX >> 4; cx++) {
+			for (int cz = min.getZ() >> 4; cz <= maxZ >> 4; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				int x0 = Math.max(min.getX(), cx << 4), x1 = Math.min(maxX, (cx << 4) + 15);
+				int z0 = Math.max(min.getZ(), cz << 4), z1 = Math.min(maxZ, (cz << 4) + 15);
+				for (int sy = min.getY() >> 4; sy <= maxY >> 4; sy++) {
+					int index = chunk.getSectionIndexFromSectionY(sy);
+					if (index < 0 || index >= chunk.getSectionsCount()) {
+						continue;
 					}
-					cells[i] = id;
-					light[i] = chunk == null ? 15 : (byte) (level.getBrightness(LightLayer.BLOCK, p) << 4 | level.getBrightness(LightLayer.SKY, p));
+					LevelChunkSection section = chunk.getSection(index);
+					SectionPos at = SectionPos.of(cx, sy, cz);
+					DataLayer sky = skyLight.getDataLayerData(at);
+					DataLayer block = blockLight.getDataLayerData(at);
+					boolean empty = section.hasOnlyAir();
+					int y0 = Math.max(min.getY(), sy << 4), y1 = Math.min(maxY, (sy << 4) + 15);
+					for (int z = z0; z <= z1; z++) {
+						for (int x = x0; x <= x1; x++) {
+							int columnSky = -1;   // read once a column when the section has no sky array
+							for (int y = y0; y <= y1; y++) {
+								int i = ((y - min.getY()) * size + (z - min.getZ())) * size + (x - min.getX());
+								if (!empty) {
+									BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+									Integer id = ids.get(state);
+									if (id == null) {
+										id = palette.size();
+										palette.add(state);
+										ids.put(state, id);
+									}
+									cells[i] = id;
+								}
+								int s;
+								if (sky != null) {
+									s = sky.get(x & 15, y & 15, z & 15);
+								} else {
+									if (columnSky < 0) {
+										columnSky = level.getBrightness(LightLayer.SKY, p.set(x, (sy << 4) + 15, z));
+									}
+									s = columnSky;
+								}
+								int b = block == null ? 0 : block.get(x & 15, y & 15, z & 15);
+								light[i] = (byte) (b << 4 | s);
+							}
+						}
+					}
 				}
 			}
 		}

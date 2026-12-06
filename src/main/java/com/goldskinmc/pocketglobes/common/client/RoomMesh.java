@@ -125,7 +125,7 @@ public final class RoomMesh {
 		 * Writes the layer in room-local blocks for an upload to the graphics card, with the room's light table baked into the
 		 * colours at full light (as {@link MiniatureSky#relit} does per frame), or with its raw light when the table is null.
 		 */
-		void replay(VertexConsumer out, float @Nullable [] table) {
+		void replay(VertexConsumer out, float @Nullable [] table, float scale) {
 			int overlay = OverlayTexture.NO_OVERLAY;
 			for (int v = 0; v < vertices; v++) {
 				int f = v * 5;
@@ -135,7 +135,8 @@ public final class RoomMesh {
 					color = MiniatureSky.relitColour(table, color, light);
 					light = LightCoordsUtil.FULL_BRIGHT;
 				}
-				out.addVertex(floats[f], floats[f + 1], floats[f + 2], color, floats[f + 3], floats[f + 4], overlay, light, (byte) packed / 127f,
+				out.addVertex(floats[f] * scale, floats[f + 1] * scale, floats[f + 2] * scale, color, floats[f + 3], floats[f + 4], overlay, light,
+						(byte) packed / 127f,
 						(byte) (packed >> 8) / 127f, (byte) (packed >> 16) / 127f);
 			}
 		}
@@ -167,6 +168,12 @@ public final class RoomMesh {
 	}
 
 	public final int room;
+	/**
+	 * 0 for a miniature; otherwise the scale this mesh is drawn at as part of the world round the camera (the outside seen
+	 * from inside a room), which the graphics card's copy bakes into its corners so the world's own fog measures real
+	 * distances. Set before it is first drawn, and never changed.
+	 */
+	public volatile float worldScale;
 	public final int version;
 	public final int size;
 	/** The time the last bake took: the changed cubes only. */

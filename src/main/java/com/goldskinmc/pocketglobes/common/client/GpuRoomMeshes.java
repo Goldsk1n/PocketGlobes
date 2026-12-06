@@ -92,7 +92,7 @@ final class GpuRoomMeshes {
 		Map<VertexFormat, Buffer[]> byFormat = room.uploads.computeIfAbsent(cube, c -> new HashMap<>());
 		Buffer[] buffers = byFormat.get(format);
 		if (buffers == null) {
-			buffers = upload(mesh.room, cube, format, room.light);
+			buffers = upload(mesh.room, cube, format, room.light, mesh.worldScale > 0 ? mesh.worldScale : 1);
 			byFormat.put(format, buffers);
 		}
 		return buffers[layer.ordinal()];
@@ -111,7 +111,7 @@ final class GpuRoomMeshes {
 		return key;
 	}
 
-	private static Buffer[] upload(int roomId, RoomMesh.Section cube, VertexFormat format, byte @Nullable [] light) {
+	private static Buffer[] upload(int roomId, RoomMesh.Section cube, VertexFormat format, byte @Nullable [] light, float scale) {
 		float[] table = null;
 		if (light != null) {
 			table = new float[light.length];
@@ -127,7 +127,7 @@ final class GpuRoomMeshes {
 			}
 			try (ByteBufferBuilder bytes = new ByteBufferBuilder(data.vertices() * format.getVertexSize())) {
 				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, format);
-				data.replay(builder, table);
+				data.replay(builder, table, scale);
 				try (MeshData built = builder.build()) {
 					if (built != null) {
 						GpuBuffer vertices = RenderSystem.getDevice()

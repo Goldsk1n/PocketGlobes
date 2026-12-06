@@ -25,6 +25,8 @@ import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -98,7 +100,7 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 				if (ranges.length == 0) {
 					continue;
 				}
-				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(submit.pose()));
+				GpuBufferSlice transform = transform(view, submit.pose(), submit.mesh().worldScale);
 				draws.add(new Draw(buffer.vertices(), buffer.indexCount(), ranges, format, submit.layer(), transform));
 				indices = Math.max(indices, buffer.indexCount());
 			}
@@ -197,6 +199,24 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 	}
 
 	/** The moving-block render types' pipelines; the translucent one's improved-transparency variant for an OIT stage. */
+	private static final Vector4f WHITE = new Vector4f(1, 1, 1, 1);
+	private static final Matrix4f IDENTITY = new Matrix4f();
+
+	/**
+	 * The draw's transform. A miniature's is the view times its pose. A mesh drawn as part of the world (its corners already
+	 * at {@code worldScale}) is placed so the block shader's fog, which measures from {@code Position + ModelOffset}, measures
+	 * from the camera in real blocks: the offset is the camera in the mesh's own space, and the view takes it back off.
+	 */
+	private static GpuBufferSlice transform(Matrix4f view, Matrix4f pose, float worldScale) {
+		if (worldScale <= 0) {
+			return RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(pose));
+		}
+		Matrix4f placed = new Matrix4f(pose).scale(1 / worldScale);
+		Vector3f camera = new Matrix4f(placed).invert().transformPosition(new Vector3f());
+		Matrix4f modelView = new Matrix4f(view).mul(placed).translate(camera);
+		return RenderSystem.getDynamicUniforms().writeTransform(modelView, WHITE, camera.negate(new Vector3f()), IDENTITY);
+	}
+
 	private static RenderPipeline pipeline(ChunkSectionLayer layer, @Nullable OitStage stage) {
 		return switch (layer) {
 			case SOLID -> RenderPipelines.SOLID_BLOCK;
