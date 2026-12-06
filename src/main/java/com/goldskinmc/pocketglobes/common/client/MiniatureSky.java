@@ -48,19 +48,6 @@ public final class MiniatureSky {
 
 	private static final Map<Integer, Light> LIGHTS = new HashMap<>();
 
-	/**
-	 * How a room's own sky shows in the glass. SOLID: a box of the room's sky behind it, hiding the world. TINT: a see-through
-	 * wash of the room's sky colour over the world behind, with the sun, moon, stars and snow or rain drawn whole. Rooms that
-	 * follow the world's sky draw none (clear glass). Chosen by {@code -Dpocketglobes.skyStyle=solid|tint} while the owner
-	 * picks; tests switch it.
-	 */
-	public enum Style {
-		SOLID, TINT
-	}
-
-	public static volatile Style style = "tint".equalsIgnoreCase(System.getProperty("pocketglobes.skyStyle")) ? Style.TINT : Style.SOLID;
-	/** How strong the tint's wash is. */
-	public static final float TINT_ALPHA = 0.6F;
 	/** How long a sky takes to come or go when a room gets one or gives it up. */
 	private static final long FADE_NANOS = 1_000_000_000L;
 
@@ -115,12 +102,10 @@ public final class MiniatureSky {
 		Biome.Precipitation falling = env.weather.precipitation();
 		var level = Minecraft.getInstance().level;
 		float time = (level == null ? 0 : level.getGameTime()) + partial;
-		boolean tint = style == Style.TINT;
 		float all = fade;
-		collector.submitCustomGeometry(pose, tint || all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
-			alpha = tint ? all * TINT_ALPHA : all;
-			backdrop(f, p, out, sky, sunrise, sunAngle);
+		collector.submitCustomGeometry(pose, all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
 			alpha = all;
+			backdrop(f, p, out, sky, sunrise, sunAngle);
 			if (stars > 0) {
 				stars(f, p, out, sky, stars * (1 - rain));
 			}
