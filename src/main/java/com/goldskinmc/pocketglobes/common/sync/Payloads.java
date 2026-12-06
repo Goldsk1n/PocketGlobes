@@ -83,13 +83,14 @@ public final class Payloads {
 
 	/**
 	 * Where a held globe of {@code room} is this tick: the lowest corner of the block it would fill if it were placed there, in
-	 * its holder's world. Sent every tick it moved to the players inside, who draw the outside following it.
+	 * its holder's world, and how far it is turned ({@code yaw}, the holder's body's, 0 facing south). Sent every tick it moved
+	 * or turned to the players inside, who draw the outside following it.
 	 */
-	public record OutsideMove(int room, double x, double y, double z) implements CustomPacketPayload {
+	public record OutsideMove(int room, double x, double y, double z, float yaw) implements CustomPacketPayload {
 		public static final Type<OutsideMove> TYPE = new Type<>(PocketGlobes.id("outside_move"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideMove> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, OutsideMove::room, ByteBufCodecs.DOUBLE, OutsideMove::x, ByteBufCodecs.DOUBLE, OutsideMove::y,
-				ByteBufCodecs.DOUBLE, OutsideMove::z, OutsideMove::new);
+				ByteBufCodecs.DOUBLE, OutsideMove::z, ByteBufCodecs.FLOAT, OutsideMove::yaw, OutsideMove::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

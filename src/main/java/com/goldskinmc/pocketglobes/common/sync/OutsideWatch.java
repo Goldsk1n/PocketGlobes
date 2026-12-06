@@ -66,8 +66,8 @@ public final class OutsideWatch {
 	private static final Map<Integer, Captured> latest = new HashMap<>();
 	/** What each player was last sent: room and area. */
 	private static final Map<UUID, Payloads.Outside> sent = new HashMap<>();
-	/** Where each player was last told a held globe is. */
-	private static final Map<UUID, Vec3> sentMove = new HashMap<>();
+	/** Where each player was last told a held globe is, and how far it is turned (as a fourth number). */
+	private static final Map<UUID, double[]> sentMove = new HashMap<>();
 	/** Where each player's creature places are measured from, for as long as they are in the room, and how many were sent last. */
 	private static final Map<UUID, BlockPos> entityOrigin = new HashMap<>();
 	private static final Map<UUID, Integer> sentEntities = new HashMap<>();
@@ -158,10 +158,11 @@ public final class OutsideWatch {
 			}
 			if (held) {
 				Vec3 at = anchor(spot.holder);
-				Vec3 told = sentMove.get(id);
-				if (told == null || told.distanceToSqr(at) > 1.0E-6) {
-					sentMove.put(id, at);
-					PocketGlobes.platform.send(player, new Payloads.OutsideMove(room, at.x, at.y, at.z));
+				float yaw = Mth.wrapDegrees(spot.holder.yBodyRot);
+				double[] told = sentMove.get(id);
+				if (told == null || at.distanceToSqr(told[0], told[1], told[2]) > 1.0E-6 || Math.abs(Mth.wrapDegrees(yaw - told[3])) > 0.01) {
+					sentMove.put(id, new double[] {at.x, at.y, at.z, yaw});
+					PocketGlobes.platform.send(player, new Payloads.OutsideMove(room, at.x, at.y, at.z, yaw));
 				}
 			}
 		}

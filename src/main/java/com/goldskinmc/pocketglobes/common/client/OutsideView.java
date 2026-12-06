@@ -7,6 +7,7 @@ import com.goldskinmc.pocketglobes.common.room.RoomLayout;
 import com.goldskinmc.pocketglobes.common.sync.OutsideWatch;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -34,8 +35,9 @@ public final class OutsideView {
 	private static @Nullable RoomMesh mesh;
 	private static @Nullable CompletableFuture<@Nullable RoomMesh> baking;
 	private static Payloads.@Nullable Outside bakingFor;
-	/** A held globe's corner: where it was drawn when the latest move came, that move, and when it came. */
+	/** A held globe's corner: where it was drawn when the latest move came, that move, and when it came; its turn likewise. */
 	private static @Nullable Vec3 moveFrom, moveTo;
+	private static float yawFrom, yawTo;
 	private static long moveNanos;
 	/** Where the creatures' places are measured from (the server keeps it while the player stays in the room). */
 	private static @Nullable BlockPos entityOrigin;
@@ -81,9 +83,17 @@ public final class OutsideView {
 		}
 		Vec3 to = new Vec3(move.x(), move.y(), move.z());
 		Vec3 now = corner();
+		yawFrom = now == null ? move.yaw() : yaw();
+		yawTo = move.yaw();
 		moveFrom = now == null ? to : now;
 		moveTo = to;
 		moveNanos = System.nanoTime();
+	}
+
+	/** How far a held globe is turned now, gliding to the latest move's turn the short way round. */
+	private static float yaw() {
+		float t = (float) Math.min(1.0, (System.nanoTime() - moveNanos) / (double) GLIDE_NANOS);
+		return Mth.rotLerp(t, yawFrom, yawTo);
 	}
 
 	/** Where a held globe's corner is drawn now, gliding to the latest move; null before the first. */
@@ -117,7 +127,8 @@ public final class OutsideView {
 		}
 		Vec3 c = corner();
 		return "room " + v.room() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
-				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString() : "");
+				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString()
+				+ String.format(java.util.Locale.ROOT, " yaw %.1f", c == null ? 0 : yaw()) : "");
 	}
 
 	public static void clear() {
@@ -131,6 +142,7 @@ public final class OutsideView {
 		baking = null;
 		bakingFor = null;
 		moveFrom = moveTo = null;
+		yawFrom = yawTo = 0;
 	}
 
 	/** Draws the outside while the camera is in the room it belongs to. The pose stack is the world's. */
@@ -163,12 +175,19 @@ public final class OutsideView {
 		double ax = at == null ? r : at.x - v.min().getX();
 		double ay = at == null ? r : at.y - v.min().getY();
 		double az = at == null ? r : at.z - v.min().getZ();
+		// a held globe turns with its holder: the world outside turns the other way about the room's middle
+		float turn = at == null ? 0 : yaw();
 		try {
 			float k = v.size() / frame.roomWidth();
+			double half = v.size() / 2.0;
+			float w = frame.roomWidth() / 2;
 			pose.pushPose();
-			pose.translate(RoomLayout.originX(v.room()) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(v.room()) - cam.z);
+			pose.translate(RoomLayout.originX(v.room()) + half - cam.x, RoomLayout.FLOOR_Y + half - cam.y, RoomLayout.originZ(v.room()) + half - cam.z);
 			pose.scale(k, k, k);
-			pose.translate(-(frame.roomX() + ax), -(frame.roomY() + ay), -(frame.roomZ() + az));
+			if (turn != 0) {
+				pose.rotateDegrees(Axis.YP, turn);
+			}
+			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
 			submitEntities(v, pose, collector, camera);
 			pose.popPose();
