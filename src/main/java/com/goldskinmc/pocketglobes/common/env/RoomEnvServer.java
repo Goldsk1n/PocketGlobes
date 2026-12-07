@@ -143,6 +143,47 @@ public final class RoomEnvServer {
 	}
 
 	/**
+	 * The world round a room's globe as a room's state under {@link RoomEnvs#outsideId}: its clock and weather as a room
+	 * that follows it would take them, its fixed sky (no night there), and the biome where the globe stands. The client shows
+	 * it through the opening a player makes to leave, when the room's own look differs (owner, Dec 7).
+	 */
+	public static RoomEnvSync.@Nullable State outsideState(MinecraftServer server, int room, boolean advance) {
+		if (room <= 0) {
+			return null;
+		}
+		RoomEnvData.Entry scratch = new RoomEnvData.Entry(room, new RoomClock(0, 1.0F, false), new RoomWeather());
+		RoomEnv.FixedSky fixed = follow(server, scratch);
+		ResourceKey<Biome> biome = net.minecraft.world.level.biome.Biomes.PLAINS;
+		GlobeRef home = RoomData.get(server).room(room).flatMap(RoomData.Room::home).orElse(null);
+		ServerLevel level = null;
+		BlockPos at = null;
+		if (home != null && home.placed().isPresent()) {
+			level = server.getLevel(home.placed().get().dimension());
+			at = home.placed().get().pos();
+		} else if (home != null && home.holder().isPresent()) {
+			ServerPlayer holder = server.getPlayerList().getPlayer(home.holder().get());
+			if (holder != null) {
+				level = holder.level();
+				at = holder.blockPosition();
+			}
+		}
+		if (level != null && at != null) {
+			if (level.dimension() == PocketGlobes.POCKET) {
+				RoomEnv parent = RoomEnvs.SERVER.at(at.getX(), at.getZ());
+				if (parent != null) {
+					biome = parent.biome;
+				}
+			} else {
+				biome = level.getBiome(at).unwrapKey().orElse(biome);
+			}
+		}
+		RoomClock c = scratch.clock();
+		RoomWeather w = scratch.weather();
+		return new RoomEnvSync.State(RoomEnvs.outsideId(room), 16, c.totalTicks(), c.rate(), c.isPaused() || !advance, w.rainLevel(1.0F),
+				w.precipitation(), w.ticksLeft(), w.ramp(), w.thunder(), w.storm(), biome, false, fixed);
+	}
+
+	/**
 	 * A room without a sky of its own takes the time and weather of the world round its globe: that world's clock, the rain
 	 * where the globe stands, or, for a globe inside another room, that room's. Gives the fixed sky the room takes when that
 	 * world has no night (its beds never sleep: the Nether, the End), or null.

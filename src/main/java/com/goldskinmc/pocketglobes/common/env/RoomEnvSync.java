@@ -111,6 +111,21 @@ public final class RoomEnvSync {
 					sent++;
 				}
 			}
+			// the world round the globe of the room they stand in, for the opening they make to leave
+			if (player.level() == pocket) {
+				int here = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+				int outside = RoomEnvs.outsideId(here);
+				if (here > 0 && (all || !before.contains(outside))) {
+					State state = RoomEnvServer.outsideState(server, here, advance);
+					if (state != null) {
+						PocketGlobes.platform.send(player, state);
+						sent++;
+					}
+				}
+				if (here > 0) {
+					now.add(outside);
+				}
+			}
 			known.put(player.getUUID(), now);
 		}
 		known.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);

@@ -185,8 +185,22 @@ public final class RoomGlass {
 				box(p, out, s, s, 0, s + w, s + w, s, RAIL, wood, light);
 			}
 		});
+		// the outside's light in the opening when it looks unlike the room (another time, sky or weather): solid, on a plain
+		// white texture (drawn see-through, the giant view drawn after it showed through)
+		LeaveHold.Aim hold = LeaveHold.holdAim();
+		OutsideLook.Colours window = hold != null && hold.room() == room && s > 2 * OPENING_BOX && OutsideLook.differs(room) ? OutsideLook.colours(room) : null;
+		windowShown = window != null;
+		if (window != null) {
+			Vec3 eye = cam.subtract(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room));
+			float h = OPENING_BOX;
+			float ca = Mth.clamp(hold.a(), h, s - h), cb = Mth.clamp(hold.b(), h, s - h);
+			float r = 0.02F + OPENING * LeaveHold.progress(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+			collector.submitCustomGeometry(pose, RenderTypes.entitySolid(PLAIN_WHITE), (p, out) -> window(p, out, hold.side() - 1, s, e, ca, cb, r, window, eye));
+		}
 		pose.popPose();
 	}
+
+	private static final Identifier PLAIN_WHITE = PocketGlobes.id("textures/misc/white.png");
 
 	/**
 	 * A side with an opening growing in it from the crosshair: the glass round a square about the hold drawn whole, the glass
@@ -218,6 +232,91 @@ public final class RoomGlass {
 			ring(p, out, side, s, -e * 2, WHITE, ca, cb, c0, s0, c1, s1, r + RIM, r + RIM, r + RIM + RIM_GLOW, r + RIM + RIM_GLOW, soft, none,
 					LightCoordsUtil.FULL_BRIGHT);
 		}
+	}
+
+	/**
+	 * Where the opening a hold makes is centred, in the room's blocks on the glass (its middle kept a little in from the
+	 * side's edges, as {@link #opening} draws it), or null when the side is too small to hold one.
+	 */
+	public static @org.jspecify.annotations.Nullable Vec3 openingCentre(LeaveHold.Aim aim, int s) {
+		float h = OPENING_BOX;
+		if (s <= 2 * h) {
+			return null;
+		}
+		float[] at = onSide(aim.side() - 1, s, 0, Mth.clamp(aim.a(), h, s - h), Mth.clamp(aim.b(), h, s - h));
+		return new Vec3(at[0], at[1], at[2]);
+	}
+
+	/** The way out through a side (1 north ... 5 is the roof's 0 + 1, as {@link LeaveHold.Aim#side} counts). */
+	public static Vec3 outward(int aimSide) {
+		return switch (aimSide - 1) {
+			case 0 -> new Vec3(0, 1, 0);
+			case 1 -> new Vec3(0, 0, -1);
+			case 2 -> new Vec3(0, 0, 1);
+			case 3 -> new Vec3(-1, 0, 0);
+			default -> new Vec3(1, 0, 0);
+		};
+	}
+
+	/** Whether the last frame's opening showed the outside's light, for tests. */
+	public static volatile boolean windowShown;
+	/**
+	 * Rings the window's disc is drawn in, ever finer toward its middle (radius by the cube of the ring's place): the glide
+	 * ends a few hundredths of a block from the middle, where even rings left the whole screen in one ring and its colours
+	 * smeared into a blob.
+	 */
+	private static final int WINDOW_RINGS = 18;
+
+	/**
+	 * The outside in the opening: a disc filling it, each corner coloured as the outside looks along the line from the eye
+	 * through it ({@link OutsideLook}: its sky above the eye's level, the haze at its horizon, its ground below), full bright,
+	 * a hair outside the glass so the rim shows over it.
+	 */
+	private static void window(PoseStack.Pose p, VertexConsumer out, int side, int s, float e, float ca, float cb, float r,
+			OutsideLook.Colours look, Vec3 eye) {
+		for (int ring = 0; ring < WINDOW_RINGS; ring++) {
+			float fi = (float) ring / WINDOW_RINGS, fo = (float) (ring + 1) / WINDOW_RINGS;
+			float ri = r * fi * fi * fi, ro = r * fo * fo * fo;
+			for (int k = 0; k < OPENING_SEGMENTS; k++) {
+				double t0 = Math.PI * 2 * k / OPENING_SEGMENTS, t1 = Math.PI * 2 * (k + 1) / OPENING_SEGMENTS;
+				float c0 = (float) Math.cos(t0), s0 = (float) Math.sin(t0), c1 = (float) Math.cos(t1), s1 = (float) Math.sin(t1);
+				float[] a = {ca + c0 * ri, ca + c1 * ri, ca + c1 * ro, ca + c0 * ro};
+				float[] b = {cb + s0 * ri, cb + s1 * ri, cb + s1 * ro, cb + s0 * ro};
+				int[] colour = new int[4];
+				for (int n = 0; n < 4; n++) {
+					float[] at = onSide(side, s, e * 1.5F, a[n], b[n]);
+					double dx = at[0] - eye.x, dy = at[1] - eye.y, dz = at[2] - eye.z;
+					colour[n] = look.along((float) (dy / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-9)), 1);
+				}
+				float[][] at = new float[4][];
+				for (int n = 0; n < 4; n++) {
+					at[n] = onSide(side, s, e * 1.5F, a[n], b[n]);
+				}
+				// both windings (only the one facing the camera is drawn); lit from above, so its colours are as given
+				for (int n = 0; n < 4; n++) {
+					windowVertex(p, out, at[n], colour[n]);
+				}
+				for (int n = 3; n >= 0; n--) {
+					windowVertex(p, out, at[n], colour[n]);
+				}
+			}
+		}
+	}
+
+	private static void windowVertex(PoseStack.Pose p, VertexConsumer out, float[] at, int colour) {
+		out.addVertex(p, at[0], at[1], at[2]).setColor(colour).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(p, 0, 1, 0);
+	}
+
+	/** A point on a side from its two axes, {@code d} out from the room's edge, in the room's blocks. */
+	private static float[] onSide(int side, int s, float d, float a, float b) {
+		return switch (side) {
+			case 0 -> new float[] {a, s + d, b};
+			case 1 -> new float[] {a, b, -d};
+			case 2 -> new float[] {a, b, s + d};
+			case 3 -> new float[] {-d, b, a};
+			default -> new float[] {s + d, b, a};
+		};
 	}
 
 	/**

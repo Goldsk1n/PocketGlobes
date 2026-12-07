@@ -33,6 +33,14 @@ public final class RoomEnvs {
 		return level.dimension() == PocketGlobes.POCKET ? (level.isClientSide() ? CLIENT : SERVER) : null;
 	}
 
+	/**
+	 * The id the look of the world round a room's globe goes under, on the client: as a room's state, but never a room
+	 * (rooms count up from 0; stand-ins of the outside's creatures are at -3,000,000 and below).
+	 */
+	public static int outsideId(int room) {
+		return -1_000_000 - room;
+	}
+
 	public @Nullable RoomEnv get(int room) {
 		return envs.get(room);
 	}
