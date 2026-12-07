@@ -110,7 +110,8 @@ public final class ClientRooms {
 		}
 		RoomMesh mesh = MESHES.get(room);
 		boolean stale = mesh == null || mesh.version != snapshot.version()
-				|| mesh.models != Minecraft.getInstance().getModelManager().getBlockStateModelSet();   // resources reloaded
+				|| mesh.models != Minecraft.getInstance().getModelManager().getBlockStateModelSet()   // resources reloaded
+				|| !mesh.biomeKey.equals(RoomMesh.roomBiome(room));   // the room's biome changed: its colours
 		if (stale && baking == null) {
 			// only the cubes the change touches are baked again; the rest come from the mesh drawn now
 			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot, mesh), Util.backgroundExecutor())

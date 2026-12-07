@@ -131,6 +131,13 @@ public final class RoomEnvs {
 		return env == null ? 0 : env.weather.rainLevel(partialTick);
 	}
 
+	/** The thunder level the client sees in the pocket (rain sounds, the sky's flash): the room at the camera's, 0 between rooms. */
+	public static float clientThunderLevel(float partialTick) {
+		Vec3 cam = camera.get();
+		RoomEnv env = cam == null ? null : CLIENT.at(cam.x, cam.z);
+		return env == null ? 0 : env.weather.thunderLevel(partialTick);
+	}
+
 	/** H10: what the client draws falling in this column of the pocket. */
 	public static Biome.Precipitation clientPrecipitationAt(BlockPos pos) {
 		RoomEnv env = CLIENT.at(pos.getX(), pos.getZ());

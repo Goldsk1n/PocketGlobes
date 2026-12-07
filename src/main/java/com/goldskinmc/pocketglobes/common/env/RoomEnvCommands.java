@@ -11,7 +11,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.ResourceKeyArgument;
 import net.minecraft.commands.arguments.TimeArgument;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.biome.Biome;
@@ -41,9 +43,14 @@ public final class RoomEnvCommands {
 						.then(Commands.literal("own").executes(c -> sky(c, true)))
 						.then(Commands.literal("follow").executes(c -> sky(c, false))))
 				.then(Commands.literal("weather")
-						.then(Commands.literal("clear").executes(c -> weather(c, Biome.Precipitation.NONE, 0)))
+						.then(Commands.literal("clear").executes(c -> weather(c, Biome.Precipitation.NONE, 0, false)))
 						.then(weatherKind("rain", Biome.Precipitation.RAIN))
-						.then(weatherKind("snow", Biome.Precipitation.SNOW)));
+						.then(weatherKind("snow", Biome.Precipitation.SNOW))
+						.then(Commands.literal("thunder").executes(c -> weather(c, Biome.Precipitation.RAIN, DEFAULT_WEATHER_TICKS, true))
+								.then(Commands.argument("duration", TimeArgument.time(1))
+										.executes(c -> weather(c, Biome.Precipitation.RAIN, IntegerArgumentType.getInteger(c, "duration"), true)))))
+				.then(Commands.literal("biome")
+						.then(Commands.argument("biome", ResourceKeyArgument.key(Registries.BIOME)).executes(RoomEnvCommands::biome)));
 	}
 
 	public static LiteralArgumentBuilder<CommandSourceStack> shake() {
@@ -56,8 +63,8 @@ public final class RoomEnvCommands {
 	}
 
 	private static LiteralArgumentBuilder<CommandSourceStack> weatherKind(String name, Biome.Precipitation kind) {
-		return Commands.literal(name).executes(c -> weather(c, kind, DEFAULT_WEATHER_TICKS))
-				.then(Commands.argument("duration", TimeArgument.time(1)).executes(c -> weather(c, kind, IntegerArgumentType.getInteger(c, "duration"))));
+		return Commands.literal(name).executes(c -> weather(c, kind, DEFAULT_WEATHER_TICKS, false))
+				.then(Commands.argument("duration", TimeArgument.time(1)).executes(c -> weather(c, kind, IntegerArgumentType.getInteger(c, "duration"), false)));
 	}
 
 	private static int time(CommandContext<CommandSourceStack> c, int timeOfDay) throws CommandSyntaxException {
@@ -67,13 +74,27 @@ public final class RoomEnvCommands {
 		return room;
 	}
 
-	private static int weather(CommandContext<CommandSourceStack> c, Biome.Precipitation kind, int ticks) throws CommandSyntaxException {
+	private static int weather(CommandContext<CommandSourceStack> c, Biome.Precipitation kind, int ticks, boolean storm) throws CommandSyntaxException {
 		int room = target(c, false);
-		RoomEnvServer.setWeather(c.getSource().getServer(), room, kind, ticks, RoomWeather.VANILLA_RAMP);
-		c.getSource().sendSuccess(() -> Component.literal("room " + room + " weather " + kind.getSerializedName()
+		RoomEnvServer.setWeather(c.getSource().getServer(), room, kind, ticks, RoomWeather.VANILLA_RAMP, storm);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " weather " + (storm ? "thunderstorm" : kind.getSerializedName())
 				+ (kind == Biome.Precipitation.NONE ? "" : " for " + ticks + " ticks")), true);
 		return room;
 	}
+
+	private static int biome(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+		int room = target(c, false);
+		var key = ResourceKeyArgument.getRegistryKey(c, "biome", Registries.BIOME, UNKNOWN_BIOME);
+		var biome = c.getSource().getServer().registryAccess().lookupOrThrow(Registries.BIOME).get(key).orElseThrow(() -> UNKNOWN_BIOME.create(key.identifier()));
+		if (!RoomEnvServer.setBiome(c.getSource().getServer(), room, biome)) {
+			return 0;
+		}
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " biome " + key.identifier()), true);
+		return room;
+	}
+
+	private static final com.mojang.brigadier.exceptions.DynamicCommandExceptionType UNKNOWN_BIOME =
+			new com.mojang.brigadier.exceptions.DynamicCommandExceptionType(id -> Component.literal("Unknown biome " + id));
 
 	private static int sky(CommandContext<CommandSourceStack> c, boolean own) throws CommandSyntaxException {
 		int room = target(c, false);
@@ -91,9 +112,9 @@ public final class RoomEnvCommands {
 		if (env == null) {
 			return 0;
 		}
-		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d: time of day %d (day %d), darkening %d, %s %.2f, %d ticks left",
+		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d: time of day %d (day %d), darkening %d, %s %.2f, thunder %.2f, %d ticks left",
 				room, env.clock.dayTime(), env.clock.totalTicks() / RoomClock.DAY, env.darken, env.weather.precipitation().getSerializedName(),
-				env.weather.rainLevel(1.0F), env.weather.ticksLeft())), false);
+				env.weather.rainLevel(1.0F), env.weather.thunderLevel(1.0F), env.weather.ticksLeft())), false);
 		c.getSource().sendSuccess(() -> com.goldskinmc.pocketglobes.common.time.RateReport.line(c.getSource().getServer(), room), false);
 		return env.clock.dayTime();
 	}
@@ -109,8 +130,9 @@ public final class RoomEnvCommands {
 		RoomSleep.Base base = RoomSleep.base(server, room);
 		String time = base.level() != null ? "follows " + base.level().dimension().identifier() + " outside its globe"
 				: base.room() == room ? "has its own" : "follows room " + base.room() + " round its globe";
-		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d, %d³: time and weather %s; time of day %d, %s",
-				room, env.size, time, env.clock.dayTime(), env.weather.precipitation().getSerializedName())), false);
+		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d, %d³, %s: time and weather %s; time of day %d, %s%s",
+				room, env.size, env.biome.identifier(), time, env.clock.dayTime(), env.weather.precipitation().getSerializedName(),
+				env.weather.thundering() ? ", thunder" : "")), false);
 		c.getSource().sendSuccess(() -> com.goldskinmc.pocketglobes.common.time.RateReport.line(server, room), false);
 		return room;
 	}

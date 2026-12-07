@@ -11,6 +11,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.animal.equine.SkeletonHorse;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,6 +50,12 @@ import org.jspecify.annotations.Nullable;
 public final class RoomEnvServer {
 	public static final int SHAKE_TICKS = 1200;
 	public static final float SHAKE_RAMP = 0.05F;
+	/**
+	 * One in this many ticks a storming room is struck, wherever its rain falls: about every 20 s. Vanilla's odds are per
+	 * chunk (one in 100000), which in a room one chunk wide is once in 80 minutes, never seen; round a player in the world a
+	 * storm strikes somewhere in the loaded chunks about as often as this.
+	 */
+	public static final int STRIKE_ODDS = 400;
 
 	/** The room's environment, made the first time it is asked for; null when there is no such room. */
 	public static @Nullable RoomEnv env(MinecraftServer server, int room) {
@@ -53,6 +73,7 @@ public final class RoomEnvServer {
 			entry = data.create(room, server.overworld().getOverworldClockTime());
 		}
 		env = new RoomEnv(room, info.get().size(), entry.clock(), entry.weather());
+		env.biome = data.biome(room);
 		env.ownSky = data.ownSky(room) || com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(server, room).factor() != 1;
 		if (!env.ownSky) {
 			env.fixed = follow(server, entry);   // from the first frame its world's time and weather (the End's clock, say), not the overworld's
@@ -117,6 +138,7 @@ public final class RoomEnvServer {
 		}
 		sleep(pocket, advance);
 		settleSnow(pocket);
+		strike(pocket);
 		RoomEnvSync.tick(server, pocket, advance);
 	}
 
@@ -148,7 +170,8 @@ public final class RoomEnvServer {
 				entry.clock().set(parent.clock.totalTicks());
 				entry.clock().setRate(parent.clock.rate());
 				entry.clock().setPaused(parent.clock.isPaused());
-				entry.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation());
+				entry.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation(),
+						parent.weather.thunder(), parent.weather.storm());
 				return parent.ownSky ? null : parent.fixed;
 			}
 			level = server.overworld();
@@ -161,7 +184,10 @@ public final class RoomEnvServer {
 		entry.clock().setRate(clock.rate());
 		entry.clock().setPaused(clock.isPaused());
 		Biome.Precipitation kind = at == null ? Biome.Precipitation.RAIN : level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel());
-		entry.weather().follow(level.getRainLevel(1.0F), level.isRaining(), kind);
+		float rain = level.getRainLevel(1.0F);
+		// vanilla's thunder level is thunder times rain: the room keeps the two apart
+		float thunder = rain > 0 ? Math.min(1, level.getThunderLevel(1.0F) / rain) : 0;
+		entry.weather().follow(rain, level.isRaining(), kind, thunder, level.canHaveWeather() && level.getWeatherData().isThundering());
 		// no night outside, none in here: the same test as the room's beds (RoomSleep.rule)
 		if (RoomSleep.bedRule(level, at).canSleep() != BedRule.Rule.NEVER) {
 			return null;
@@ -199,7 +225,7 @@ public final class RoomEnvServer {
 				env.clock.set(Math.floorDiv(env.clock.totalTicks(), (long) RoomClock.DAY) * RoomClock.DAY + RoomClock.DAY);   // wake_up_from_sleep is 0
 			}
 			if (env.weather.precipitation() != Biome.Precipitation.NONE) {
-				env.weather.start(Biome.Precipitation.NONE, 0, env.weather.ramp());
+				env.weather.start(Biome.Precipitation.NONE, 0, env.weather.ramp(), false);
 			}
 			inside.stream().filter(LivingEntity::isSleeping).forEach(p -> p.stopSleepInBed(false, true));
 			changed(pocket.getServer(), env);
@@ -228,18 +254,86 @@ public final class RoomEnvServer {
 		}
 	}
 
-	/** H7: a room's snow and rain on one column (snow layers, filled cauldrons). Nothing outside rooms: the pocket is clear. */
+	/**
+	 * Lightning in storming rooms, as vanilla's {@code ServerLevel.tickThunder} strikes (its target: a lightning rod in the
+	 * room ({@link #rod}), else a creature under open sky near the spot, else the spot; only where rain falls; a skeleton horse trap by the same
+	 * odds), but per room, {@link #STRIKE_ODDS}, since the pocket has no weather of its own.
+	 */
+	private static void strike(ServerLevel pocket) {
+		for (RoomEnv env : RoomEnvs.SERVER.all()) {
+			if (!env.weather.thundering() || pocket.getRandom().nextInt(STRIKE_ODDS) != 0) {
+				continue;
+			}
+			BlockPos spot = new BlockPos(RoomLayout.originX(env.room) + pocket.getRandom().nextInt(env.size), RoomLayout.FLOOR_Y,
+					RoomLayout.originZ(env.room) + pocket.getRandom().nextInt(env.size));
+			if (!pocket.shouldTickBlocksAt(spot)) {
+				continue;   // nobody keeps the room loaded
+			}
+			BlockPos pos = rod(pocket, env).orElseGet(() -> ((LightningTargets) pocket).pocketglobes$lightningTarget(spot));
+			if (!env.covers(pos.getX(), pos.getZ(), 0) || !pocket.isRainingAt(pos)) {
+				continue;
+			}
+			RoomEnvs.inRoom(pocket, pos.getX(), pos.getZ(), () -> {
+				DifficultyInstance difficulty = pocket.getCurrentDifficultyAt(pos);
+				boolean trap = pocket.getGameRules().get(GameRules.SPAWN_MOBS)
+						&& pocket.getRandom().nextDouble() < difficulty.getEffectiveDifficulty() * 0.01
+						&& !pocket.getBlockState(pos.below()).is(BlockTags.LIGHTNING_RODS);
+				if (trap) {
+					SkeletonHorse horse = EntityTypes.SKELETON_HORSE.create(pocket, EntitySpawnReason.EVENT);
+					if (horse != null) {
+						horse.setTrap(true);
+						horse.setAge(0);
+						horse.setPos(pos.getX(), pos.getY(), pos.getZ());
+						pocket.addFreshEntity(horse);
+					}
+				}
+				LightningBolt bolt = EntityTypes.LIGHTNING_BOLT.create(pocket, EntitySpawnReason.EVENT);
+				if (bolt != null) {
+					bolt.snapTo(Vec3.atBottomCenterOf(pos));
+					bolt.setVisualOnly(trap);
+					pocket.addFreshEntity(bolt);
+				}
+				strikes++;
+				return null;
+			});
+		}
+	}
+
+	/**
+	 * A lightning rod in the room with nothing above it, as vanilla's rod search but judged by what blocks motion: vanilla asks
+	 * that the rod be the top of its column, and the room's walk-through roof is above every column. The one nearest the
+	 * room's middle; the spot above it.
+	 */
+	private static Optional<BlockPos> rod(ServerLevel pocket, RoomEnv env) {
+		BlockPos centre = BlockPos.containing(env.centre());
+		return pocket.getPoiManager().findClosest(p -> p.is(PoiTypes.LIGHTNING_ROD),
+				rod -> env.covers(rod.getX(), rod.getZ(), 0)
+						&& rod.getY() == pocket.getHeight(Heightmap.Types.MOTION_BLOCKING, rod.getX(), rod.getZ()) - 1,
+				centre, env.size, PoiManager.Occupancy.ANY).map(BlockPos::above);
+	}
+
+	/** Strikes since the server started, for tests. */
+	public static int strikes;
+
+	/**
+	 * H7: a room's snow and rain on one column (snow layers, filled cauldrons), and water freezing where the room's biome is
+	 * cold, as vanilla's {@code tickPrecipitation}, in any weather. Nothing outside rooms: the pocket is clear.
+	 */
 	public static void precipitate(ServerLevel level, BlockPos column) {
 		RoomEnv env = RoomEnvs.SERVER.at(column.getX(), column.getZ());
 		if (env == null || !env.covers(column.getX(), column.getZ(), 0)) {
 			return;
 		}
-		Biome.Precipitation falling = env.weather.falling();
-		if (falling == Biome.Precipitation.NONE) {
-			return;
-		}
 		BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
 		if (top.getY() <= RoomLayout.FLOOR_Y || top.getY() >= RoomLayout.FLOOR_Y + env.size) {
+			return;
+		}
+		BlockPos water = top.below();
+		if (level.getBiome(water).value().shouldFreeze(level, water)) {
+			level.setBlockAndUpdate(water, Blocks.ICE.defaultBlockState());
+		}
+		Biome.Precipitation falling = env.weather.falling();
+		if (falling == Biome.Precipitation.NONE) {
 			return;
 		}
 		if (falling == Biome.Precipitation.SNOW) {
@@ -292,11 +386,16 @@ public final class RoomEnvServer {
 
 	/** Rain or snow for {@code ticks} (-1 for no end), or NONE to clear, faded at {@code ramp} a tick. */
 	public static boolean setWeather(MinecraftServer server, int room, Biome.Precipitation precipitation, int ticks, float ramp) {
+		return setWeather(server, room, precipitation, ticks, ramp, false);
+	}
+
+	/** As {@link #setWeather(MinecraftServer, int, Biome.Precipitation, int, float)}, a thunderstorm when {@code storm}. */
+	public static boolean setWeather(MinecraftServer server, int room, Biome.Precipitation precipitation, int ticks, float ramp, boolean storm) {
 		RoomEnv env = env(server, room);
 		if (env == null) {
 			return false;
 		}
-		env.weather.start(precipitation, ticks, ramp);
+		env.weather.start(precipitation, ticks, ramp, storm);
 		ownSky(server, env, true);
 		changed(server, env);
 		return true;
@@ -305,6 +404,51 @@ public final class RoomEnvServer {
 	/** A shaken globe: snow in its room for a minute, coming on fast. */
 	public static boolean shake(MinecraftServer server, int room, int ticks) {
 		return setWeather(server, room, Biome.Precipitation.SNOW, ticks, SHAKE_RAMP);
+	}
+
+	/**
+	 * What rain is in the room's biome, as vanilla's {@code /weather rain} gives: snow where it is cold, rain elsewhere (also
+	 * in biomes where none falls: asked for, it falls).
+	 */
+	public static Biome.Precipitation naturalPrecipitation(MinecraftServer server, RoomEnv env) {
+		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
+		var biome = server.registryAccess().lookupOrThrow(Registries.BIOME).get(env.biome);
+		if (pocket == null || biome.isEmpty()) {
+			return Biome.Precipitation.RAIN;
+		}
+		BlockPos floor = BlockPos.containing(env.centre()).atY(RoomLayout.FLOOR_Y + 1);
+		Biome.Precipitation kind = biome.get().value().getPrecipitationAt(floor, pocket.getSeaLevel());
+		return kind == Biome.Precipitation.NONE ? Biome.Precipitation.RAIN : kind;
+	}
+
+	/**
+	 * Gives the room a biome: written into the chunks under the room and its shell, so colours, mobs, freezing and every
+	 * read of the biome there take it, sent to players who have those chunks, and kept for the room's attribute system.
+	 * Loads the chunks if no one holds them.
+	 */
+	public static boolean setBiome(MinecraftServer server, int room, Holder<Biome> biome) {
+		RoomEnv env = env(server, room);
+		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
+		ResourceKey<Biome> key = biome.unwrapKey().orElse(null);
+		if (env == null || pocket == null || key == null) {
+			return false;
+		}
+		int x0 = RoomLayout.originX(room), z0 = RoomLayout.originZ(room);
+		List<ChunkAccess> chunks = new java.util.ArrayList<>();
+		for (int cz = SectionPos.blockToSectionCoord(z0 - 1); cz <= SectionPos.blockToSectionCoord(z0 + env.size); cz++) {
+			for (int cx = SectionPos.blockToSectionCoord(x0 - 1); cx <= SectionPos.blockToSectionCoord(x0 + env.size); cx++) {
+				ChunkAccess chunk = pocket.getChunk(cx, cz);
+				chunk.fillBiomesFromNoise((qx, qy, qz) -> biome);
+				chunk.markUnsaved();
+				chunks.add(chunk);
+			}
+		}
+		pocket.getChunkSource().chunkMap.resendBiomesForChunks(chunks);
+		RoomEnvData.get(server).setBiome(room, key);
+		env.biome = key;
+		env.build(server.registryAccess());
+		changed(server, env);
+		return true;
 	}
 
 	/** Gives the room a sky of its own, or lets it follow the world round its globe again. */

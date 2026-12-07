@@ -36,15 +36,16 @@ public final class ClientRoomEnvs {
 		RoomEnv env = RoomEnvs.CLIENT.get(s.room());
 		if (env == null) {
 			env = RoomEnvs.CLIENT.add(new RoomEnv(s.room(), s.size(), new RoomClock(s.ticks(), s.rate(), s.paused()),
-					new RoomWeather(s.rain(), s.precipitation(), s.ticksLeft(), s.ramp())));
+					new RoomWeather(s.rain(), s.precipitation(), s.ticksLeft(), s.ramp(), s.thunder(), s.storm())));
 		} else {
 			env.size = s.size();
 			env.clock.set(s.ticks());
 			env.clock.setRate(s.rate());
 			env.clock.setPaused(s.paused());
-			env.weather.set(s.rain(), s.precipitation(), s.ticksLeft(), s.ramp());
+			env.weather.set(s.rain(), s.precipitation(), s.ticksLeft(), s.ramp(), s.thunder(), s.storm());
 		}
 		env.ownSky = s.ownSky();
+		env.biome = s.biome();
 		env.fixed = s.fixed();
 		ClientLevel level = Minecraft.getInstance().level;
 		if (level != null) {

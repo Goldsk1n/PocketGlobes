@@ -14,40 +14,41 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 /**
- * {@code /weather} in a room ({@link RoomTime}): in a room with weather of its own it sets the room's (thunder is rain:
- * rooms have none; no duration means until changed) and says so; in a room that follows the world it sets the world's, as
+ * {@code /weather} in a room ({@link RoomTime}): in a room with weather of its own it sets the room's (rain is what the
+ * room's biome gives, snow where it is cold, as vanilla's; thunder a storm with it; no duration means until changed) and says so; in a room that follows the world it sets the world's, as
  * vanilla does, and adds a line saying so.
  */
 @Mixin(WeatherCommand.class)
 abstract class WeatherCommandMixin {
 	@Unique
-	private static int pocketglobes$weather(CommandSourceStack source, int duration, Biome.Precipitation kind, String key,
+	private static int pocketglobes$weather(CommandSourceStack source, int duration, Biome.Precipitation kind, boolean storm, String key,
 			Operation<Integer> original) {
 		RoomEnv env = RoomTime.ownRoomAt(source);
 		if (env == null) {
 			int r = original.call(source, duration);
 			if (RoomTime.followsAt(source)) {
-				source.sendSuccess(() -> Component.translatable(key.endsWith("thunder") ? "pocketglobes.weather.world_thunder" : "pocketglobes.weather.world"), false);
+				source.sendSuccess(() -> Component.translatable("pocketglobes.weather.world"), false);
 			}
 			return r;
 		}
-		RoomEnvServer.setWeather(source.getServer(), env.room, kind, kind == Biome.Precipitation.NONE ? 0 : duration, RoomWeather.VANILLA_RAMP);
+		Biome.Precipitation falls = kind == Biome.Precipitation.NONE ? kind : RoomEnvServer.naturalPrecipitation(source.getServer(), env);
+		RoomEnvServer.setWeather(source.getServer(), env.room, falls, kind == Biome.Precipitation.NONE ? 0 : duration, RoomWeather.VANILLA_RAMP, storm);
 		source.sendSuccess(() -> Component.translatable(key), true);
 		return duration;
 	}
 
 	@WrapMethod(method = "setClear")
 	private static int pocketglobes$clear(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.NONE, "pocketglobes.weather.room.clear", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.NONE, false, "pocketglobes.weather.room.clear", original);
 	}
 
 	@WrapMethod(method = "setRain")
 	private static int pocketglobes$rain(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "pocketglobes.weather.room.rain", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, false, "pocketglobes.weather.room.rain", original);
 	}
 
 	@WrapMethod(method = "setThunder")
 	private static int pocketglobes$thunder(CommandSourceStack source, int duration, Operation<Integer> original) {
-		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, "pocketglobes.weather.room.thunder", original);
+		return pocketglobes$weather(source, duration, Biome.Precipitation.RAIN, true, "pocketglobes.weather.room.thunder", original);
 	}
 }

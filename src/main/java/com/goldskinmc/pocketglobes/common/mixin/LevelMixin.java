@@ -81,10 +81,10 @@ abstract class LevelMixin implements RoomContext {
 	}
 
 	@Inject(method = "getThunderLevel", at = @At("HEAD"), cancellable = true)
-	private void pocketglobes$noThunder(float partialTick, CallbackInfoReturnable<Float> cir) {
+	private void pocketglobes$roomThunder(float partialTick, CallbackInfoReturnable<Float> cir) {
 		Level self = (Level) (Object) this;
 		if (self.isClientSide() && self.dimension() == PocketGlobes.POCKET) {
-			cir.setReturnValue(0.0F);
+			cir.setReturnValue(RoomEnvs.clientThunderLevel(partialTick));
 		}
 	}
 }

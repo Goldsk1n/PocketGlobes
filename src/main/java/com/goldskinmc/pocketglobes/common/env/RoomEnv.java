@@ -21,8 +21,8 @@ import net.minecraft.world.timeline.Timeline;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One room's environment on one side: its clock, its weather, and a full vanilla attribute system built from the pocket's
- * dimension type, the plains biome (every room's), the dimension's timelines read through a clock manager that answers every
+ * One room's environment on one side: its clock, its weather, its biome, and a full vanilla attribute system built from the
+ * pocket's dimension type, the room's biome (plains unless set), the dimension's timelines read through a clock manager that answers every
  * clock with the room's clock, and vanilla's weather layers read from the room's weather. Reads in the room are sent here
  * (H1), so sky, fog, light, burning, beds, villager schedules and the rest follow the room.
  */
@@ -33,6 +33,8 @@ public final class RoomEnv {
 	public int size;
 	public final RoomClock clock;
 	public final RoomWeather weather;
+	/** The room's biome: its colours, sky and fog, particles, sounds and music, which mobs spawn, whether water freezes. */
+	public volatile ResourceKey<Biome> biome = Biomes.PLAINS;
 	/** Sky darkening for this tick, as vanilla's {@code Level.skyDarken}: 0 at noon, 11 at midnight. */
 	public volatile int darken;
 	/**
@@ -52,6 +54,7 @@ public final class RoomEnv {
 	private volatile @Nullable EnvironmentAttributeSystem system;
 	private @Nullable RegistryAccess builtWith;
 	private @Nullable FixedSky builtFixed;
+	private @Nullable ResourceKey<Biome> builtBiome;
 
 	/** The world whose look a fixed sky takes: its dimension type and the biome where the globe stands. */
 	public record FixedSky(ResourceKey<DimensionType> dimension, ResourceKey<Biome> biome) {
@@ -84,7 +87,8 @@ public final class RoomEnv {
 	/** Builds the system, again when the registries changed (a new connection or server). */
 	public void build(RegistryAccess registries) {
 		FixedSky f = fixed;
-		if (system != null && builtWith == registries && java.util.Objects.equals(builtFixed, f)) {
+		ResourceKey<Biome> b = biome;
+		if (system != null && builtWith == registries && java.util.Objects.equals(builtFixed, f) && builtBiome == b) {
 			return;
 		}
 		EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder();
@@ -94,14 +98,15 @@ public final class RoomEnv {
 		}
 		DimensionType dimension = type.get().value();
 		builder.addConstantLayer(dimension.attributes());
-		registries.lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).ifPresent(plains -> builder.addConstantLayer(plains.value().getAttributes()));
+		var biomes = registries.lookupOrThrow(Registries.BIOME);
+		biomes.get(b).or(() -> biomes.get(Biomes.PLAINS)).ifPresent(own -> builder.addConstantLayer(own.value().getAttributes()));
 		ClockManager clocks = f == null ? definition -> clock : definition -> NOON;
 		for (Holder<Timeline> timeline : dimension.timelines()) {
 			builder.addTimelineLayer(timeline, clocks);
 		}
 		if (f != null) {
 			registries.lookupOrThrow(Registries.DIMENSION_TYPE).get(f.dimension()).ifPresent(t -> addLook(builder, t.value().attributes(), true));
-			registries.lookupOrThrow(Registries.BIOME).get(f.biome()).ifPresent(b -> addLook(builder, b.value().getAttributes(), false));
+			registries.lookupOrThrow(Registries.BIOME).get(f.biome()).ifPresent(look -> addLook(builder, look.value().getAttributes(), false));
 		}
 		WeatherAttributes.addBuiltinLayers(builder, new WeatherAttributes.WeatherAccess() {
 			@Override
@@ -111,11 +116,12 @@ public final class RoomEnv {
 
 			@Override
 			public float thunderLevel() {
-				return 0;
+				return weather.thunderLevel(1.0F);
 			}
 		});
 		builtWith = registries;
 		builtFixed = f;
+		builtBiome = b;
 		system = builder.build();
 		refresh();
 	}

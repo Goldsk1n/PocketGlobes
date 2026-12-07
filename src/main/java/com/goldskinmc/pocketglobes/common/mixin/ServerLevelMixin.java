@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.mixin;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.env.LightningTargets;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvs;
 import com.goldskinmc.pocketglobes.common.env.RoomSleep;
@@ -28,7 +29,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * and entity, passenger and chunk ticks run with their room as context (H5).
  */
 @Mixin(ServerLevel.class)
-abstract class ServerLevelMixin {
+abstract class ServerLevelMixin implements LightningTargets {
+	@Shadow
+	protected abstract BlockPos findLightningTargetAround(BlockPos pos);
+
+	@Override
+	public BlockPos pocketglobes$lightningTarget(BlockPos spot) {
+		return findLightningTargetAround(spot);
+	}
+
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void pocketglobes$tagSystem(CallbackInfo ci) {
 		ServerLevel self = (ServerLevel) (Object) this;

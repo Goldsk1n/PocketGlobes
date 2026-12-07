@@ -7,8 +7,12 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
@@ -25,20 +29,45 @@ public final class RoomEnvData extends SavedData {
 
 	public static final Codec<RoomEnvData> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Entry.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
-			Codec.INT.listOf().optionalFieldOf("own_sky", List.of()).forGetter(d -> List.copyOf(d.ownSky))).apply(i, RoomEnvData::new));
+			Codec.INT.listOf().optionalFieldOf("own_sky", List.of()).forGetter(d -> List.copyOf(d.ownSky)),
+			Codec.unboundedMap(Codec.STRING, ResourceKey.codec(Registries.BIOME)).optionalFieldOf("biomes", Map.of())
+					.forGetter(RoomEnvData::biomesByName)).apply(i, RoomEnvData::new));
 	// As RoomData: saved data of a mod has no fixer of its own
 	public static final SavedDataType<RoomEnvData> TYPE = new SavedDataType<>(PocketGlobes.id("room_env"), RoomEnvData::new, CODEC,
 			DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
 
 	private final Map<Integer, Entry> rooms = new TreeMap<>();
 	private final java.util.Set<Integer> ownSky = new java.util.TreeSet<>();
+	/** Rooms given a biome other than plains. */
+	private final Map<Integer, ResourceKey<Biome>> biomes = new TreeMap<>();
 
 	public RoomEnvData() {
 	}
 
-	private RoomEnvData(List<Entry> entries, List<Integer> ownSky) {
+	private RoomEnvData(List<Entry> entries, List<Integer> ownSky, Map<String, ResourceKey<Biome>> biomes) {
 		entries.forEach(e -> rooms.put(e.room, e));
 		this.ownSky.addAll(ownSky);
+		biomes.forEach((room, biome) -> this.biomes.put(Integer.parseInt(room), biome));
+	}
+
+	private Map<String, ResourceKey<Biome>> biomesByName() {
+		Map<String, ResourceKey<Biome>> out = new TreeMap<>();
+		biomes.forEach((room, biome) -> out.put(Integer.toString(room), biome));
+		return out;
+	}
+
+	/** The room's biome: plains unless one was set. */
+	public ResourceKey<Biome> biome(int room) {
+		return biomes.getOrDefault(room, Biomes.PLAINS);
+	}
+
+	public void setBiome(int room, ResourceKey<Biome> biome) {
+		if (biome.equals(Biomes.PLAINS)) {
+			biomes.remove(room);
+		} else {
+			biomes.put(room, biome);
+		}
+		setDirty();
 	}
 
 	/**

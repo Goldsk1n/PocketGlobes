@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -257,7 +258,14 @@ public final class RoomMesh {
 	 */
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before) {
 		int room = snapshot.room();
-		return prepare(snapshot, before, room > 0 ? new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)) : BlockPos.ZERO);
+		return prepare(snapshot, before, room > 0 ? new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)) : BlockPos.ZERO,
+				roomBiome(room));
+	}
+
+	/** The biome a room's miniature is coloured for: the room's own (plains until its environment came). */
+	public static ResourceKey<Biome> roomBiome(int room) {
+		var env = room > 0 ? com.goldskinmc.pocketglobes.common.env.RoomEnvs.CLIENT.get(room) : null;
+		return env == null ? Biomes.PLAINS : env.biome;
 	}
 
 	/**
@@ -266,9 +274,14 @@ public final class RoomMesh {
 	 * block for block as the real ones do (flying into a globe, the room's blocks stand in for its chunks).
 	 */
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before, BlockPos seedOrigin) {
+		return prepare(snapshot, before, seedOrigin, Biomes.PLAINS);
+	}
+
+	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before, BlockPos seedOrigin,
+			ResourceKey<Biome> biomeKey) {
 		Minecraft mc = Minecraft.getInstance();
-		Biome biome = mc.level == null ? null
-				: mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS).map(h -> h.value()).orElse(null);
+		Biome biome = mc.level == null ? null : mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(biomeKey)
+				.or(() -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS)).map(h -> h.value()).orElse(null);
 		var models = mc.getModelManager().getBlockStateModelSet();
 		var fluids = mc.getModelManager().getFluidStateModelSet();
 		boolean ao = mc.options.ambientOcclusion().get();
@@ -277,13 +290,19 @@ public final class RoomMesh {
 		// cubes of the mesh before are kept only when it was baked with the same models and settings' look (a reload or
 		// another smooth-light setting bakes everything)
 		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves
-				&& before.seedOrigin.equals(seedOrigin) ? before : null;
+				&& before.seedOrigin.equals(seedOrigin) && before.biomeKey.equals(biomeKey) ? before : null;
 		BlockPos origin = seedOrigin.immutable();
-		return () -> bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin);
+		return () -> {
+			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin);
+			mesh.biomeKey = biomeKey;
+			return mesh;
+		};
 	}
 
 	/** The look settings it was baked with. */
 	private boolean ao, cutoutLeaves;
+	/** The biome its grass, leaves and water were coloured for: the room's, and baked again when it changes. */
+	ResourceKey<Biome> biomeKey = Biomes.PLAINS;
 	/** Where the snapshot's corner is in the world, for the blocks' random variants. */
 	private BlockPos seedOrigin = BlockPos.ZERO;
 
