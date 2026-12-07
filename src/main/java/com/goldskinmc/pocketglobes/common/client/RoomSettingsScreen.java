@@ -195,14 +195,15 @@ public final class RoomSettingsScreen extends Screen {
 		return Component.translatable(K + "row", Component.translatable(K + key).withStyle(net.minecraft.ChatFormatting.GRAY), value);
 	}
 
-	/** The room's time of day as a clock and a word: live from the room as the client has it, else as the server sent it. */
+	/** The room's time of day as a clock and a word, and whether its clock is stopped as the server last said. */
 	private Component timeText() {
+		// the client's copy of the room's clock while it agrees with the server's answer (it can lag a change by a moment)
 		var env = ClientRoomEnvs.get(state.room());
-		long t = env != null ? env.clock.dayTime() : state.timeOfDay();
+		boolean stopped = state.stopped();
+		long t = env != null && env.clock.isPaused() == stopped ? env.clock.dayTime() : state.timeOfDay();
 		int d = (int) Math.floorMod(t, 24000L);
 		int hours = (d / 1000 + 6) % 24, minutes = d % 1000 * 60 / 1000;
 		String part = d < 12000 ? "day" : d < 13000 ? "sunset" : d < 23000 ? "night" : "sunrise";
-		boolean stopped = env != null ? env.clock.isPaused() : state.stopped();
 		return Component.translatable(K + (stopped ? "time.now_stopped" : "time.now"), String.format(Locale.ROOT, "%02d:%02d", hours, minutes),
 				Component.translatable(K + "time.part." + part));
 	}
