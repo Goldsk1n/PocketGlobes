@@ -41,6 +41,7 @@ public final class PocketGlobesNeoForgeClient {
 		NeoForge.EVENT_BUS.addListener(SubmitCustomGeometryEvent.class, event -> {
 			SwapAnimations.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 			OutsideView.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
+			com.goldskinmc.pocketglobes.common.client.RoomGlass.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 			GlobeZoom.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
