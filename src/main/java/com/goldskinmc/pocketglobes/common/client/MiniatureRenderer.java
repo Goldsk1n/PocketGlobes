@@ -31,12 +31,20 @@ public final class MiniatureRenderer {
 	/** Time spent submitting miniatures this frame and the last, in ns (uploads and draws on the GPU way are not in it). */
 	public static long frameNanos, lastFrameNanos;
 	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;
+	/** For measuring: the largest on-screen size (pixels) of a nested globe left out for being too small, last frame; 0 if none. */
+	public static float cutPixels, lastCutPixels;
+	/** For measuring, last frame: how far from the camera the cut globe and the nearest outermost globe were (blocks), and how many outermost. */
+	public static float cutDistance, lastCutDistance, nearestTop, lastNearestTop;
+	public static int tops, lastTops;
+	/** For measuring: when a globe was last drawn ({@link System#nanoTime}). */
+	public static long lastSubmitNanos;
 	private static long frameMarker = -1;
 	/** Dev only, for measuring: parts left out ({@code -Dpocketglobes.debug.skip=sky,blocks,nested,all}). */
 	private static final java.util.Set<String> SKIP = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(","));
 
 	public static void submit(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		long t0 = System.nanoTime();
+		lastSubmitNanos = t0;
 		Minecraft mc = Minecraft.getInstance();
 		long frameTime = mc.getFrameTimeNs();
 		if (frameTime != frameMarker) {
@@ -44,12 +52,22 @@ public final class MiniatureRenderer {
 			lastFrameNanos = frameNanos;
 			lastGlobesDrawn = globesDrawn;
 			lastDeepest = deepest;
+			lastCutPixels = cutPixels;
+			cutPixels = 0;
+			lastCutDistance = cutDistance;
+			cutDistance = 0;
+			lastTops = tops;
+			tops = 0;
+			lastNearestTop = nearestTop;
+			nearestTop = Float.MAX_VALUE;
 			frameNanos = 0;
 			globesDrawn = 0;
 			deepest = 0;
 		}
 		try {
 			if (!SKIP.contains("all")) {
+				tops++;
+				nearestTop = Math.min(nearestTop, distance(pose));
 				submitRoom(room, frame, pose, collector, camera, 1);
 			}
 		} finally {
@@ -91,8 +109,16 @@ public final class MiniatureRenderer {
 			}
 			pose.pushPose();
 			pose.translate(x, y, z);
-			if (depth < MAX_DEPTH && !SKIP.contains("nested") && pixels(pose) >= MIN_PIXELS) {
-				submitRoom(rooms[i], inner, pose, collector, camera, depth + 1);
+			if (depth < MAX_DEPTH && !SKIP.contains("nested")) {
+				float px = pixels(pose);
+				if (px >= MIN_PIXELS) {
+					submitRoom(rooms[i], inner, pose, collector, camera, depth + 1);
+				} else {
+					if (px > cutPixels) {
+						cutPixels = px;
+						cutDistance = distance(pose);
+					}
+				}
 			}
 			pose.popPose();
 		}
@@ -123,6 +149,11 @@ public final class MiniatureRenderer {
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
 			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
 		}
+	}
+
+	/** How far the unit block at the pose's origin is from the camera, in the camera's blocks. */
+	private static float distance(PoseStack pose) {
+		return pose.last().pose().transformPosition(0.5f, 0.5f, 0.5f, new Vector3f()).length();
 	}
 
 	/** How many pixels across the unit block at the pose's origin is on screen, roughly. */
