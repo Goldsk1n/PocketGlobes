@@ -31,7 +31,8 @@ public final class RoomEnvData extends SavedData {
 			Entry.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
 			Codec.INT.listOf().optionalFieldOf("own_sky", List.of()).forGetter(d -> List.copyOf(d.ownSky)),
 			Codec.unboundedMap(Codec.STRING, ResourceKey.codec(Registries.BIOME)).optionalFieldOf("biomes", Map.of())
-					.forGetter(RoomEnvData::biomesByName)).apply(i, RoomEnvData::new));
+					.forGetter(RoomEnvData::biomesByName),
+			Codec.INT.listOf().optionalFieldOf("biome_unsettled", List.of()).forGetter(d -> List.copyOf(d.unsettled))).apply(i, RoomEnvData::new));
 	// As RoomData: saved data of a mod has no fixer of its own
 	public static final SavedDataType<RoomEnvData> TYPE = new SavedDataType<>(PocketGlobes.id("room_env"), RoomEnvData::new, CODEC,
 			DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
@@ -40,13 +41,16 @@ public final class RoomEnvData extends SavedData {
 	private final java.util.Set<Integer> ownSky = new java.util.TreeSet<>();
 	/** Rooms given a biome other than plains. */
 	private final Map<Integer, ResourceKey<Biome>> biomes = new TreeMap<>();
+	/** Rooms whose biome is still to come from where their globe is first set down (made by {@code give}). */
+	private final java.util.Set<Integer> unsettled = new java.util.TreeSet<>();
 
 	public RoomEnvData() {
 	}
 
-	private RoomEnvData(List<Entry> entries, List<Integer> ownSky, Map<String, ResourceKey<Biome>> biomes) {
+	private RoomEnvData(List<Entry> entries, List<Integer> ownSky, Map<String, ResourceKey<Biome>> biomes, List<Integer> unsettled) {
 		entries.forEach(e -> rooms.put(e.room, e));
 		this.ownSky.addAll(ownSky);
+		this.unsettled.addAll(unsettled);
 		biomes.forEach((room, biome) -> this.biomes.put(Integer.parseInt(room), biome));
 	}
 
@@ -61,7 +65,19 @@ public final class RoomEnvData extends SavedData {
 		return biomes.getOrDefault(room, Biomes.PLAINS);
 	}
 
+	/** Whether the room's biome waits for its globe to be set down. */
+	public boolean unsettled(int room) {
+		return unsettled.contains(room);
+	}
+
+	public void markUnsettled(int room) {
+		if (unsettled.add(room)) {
+			setDirty();
+		}
+	}
+
 	public void setBiome(int room, ResourceKey<Biome> biome) {
+		unsettled.remove(room);
 		if (biome.equals(Biomes.PLAINS)) {
 			biomes.remove(room);
 		} else {

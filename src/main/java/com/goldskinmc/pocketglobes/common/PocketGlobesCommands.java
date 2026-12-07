@@ -166,6 +166,7 @@ public final class PocketGlobesCommands {
 		}
 		ServerPlayer player = c.getSource().getPlayerOrException();
 		RoomData.Room room = Rooms.create(c.getSource().getServer(), size);
+		com.goldskinmc.pocketglobes.common.env.RoomEnvData.get(c.getSource().getServer()).markUnsettled(room.id());   // biome where first set down
 		ItemStack stack = new ItemStack(PocketGlobes.GLOBE_ITEM.get());
 		stack.set(PocketGlobes.ROOM.get(), room.id());
 		player.getInventory().add(stack);

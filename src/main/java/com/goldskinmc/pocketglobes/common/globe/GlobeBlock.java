@@ -1,5 +1,7 @@
 package com.goldskinmc.pocketglobes.common.globe;
 
+import com.goldskinmc.pocketglobes.common.env.RoomEnvData;
+import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
@@ -64,6 +66,9 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 		if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe) {
 			if (globe.room() <= 0) {
 				globe.setRoom(Rooms.create(server.getServer(), DEFAULT_SIZE).id());
+				RoomEnvServer.biomeFrom(server.getServer(), globe.room(), level, pos);   // first set down: the biome here
+			} else if (RoomEnvData.get(server.getServer()).unsettled(globe.room())) {
+				RoomEnvServer.biomeFrom(server.getServer(), globe.room(), level, pos);
 			}
 			RoomData.get(server.getServer()).setHome(globe.room(), GlobeRef.placed(GlobalPos.of(level.dimension(), pos)));
 		}

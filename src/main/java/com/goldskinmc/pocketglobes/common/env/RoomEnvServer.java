@@ -451,6 +451,11 @@ public final class RoomEnvServer {
 		return true;
 	}
 
+	/** A new room takes the biome where its globe is set down (or the box it swapped in stood), in that world or room. */
+	public static void biomeFrom(MinecraftServer server, int room, net.minecraft.world.level.Level level, BlockPos at) {
+		setBiome(server, room, level.getBiome(at));
+	}
+
 	/** Gives the room a sky of its own, or lets it follow the world round its globe again. */
 	public static boolean setOwnSky(MinecraftServer server, int room, boolean own) {
 		RoomEnv env = env(server, room);
