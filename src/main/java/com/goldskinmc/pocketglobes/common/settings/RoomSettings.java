@@ -45,6 +45,8 @@ public final class RoomSettings {
 
 	/** Changes made, refused, for tests. */
 	public static int changes, refused;
+	/** When each room's rate was last set from the screen, in server ticks: the rate it ran at still counts the old one a while. */
+	private static final java.util.Map<Integer, Integer> rateSetAt = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/** Sends the room's settings to the player, asking their client to open the screen. */
 	public static void open(ServerPlayer player, int room) {
@@ -80,16 +82,39 @@ public final class RoomSettings {
 		}
 		RoomSleep.Base base = RoomSleep.base(server, room);
 		String follows = base.level() != null ? base.level().dimension().identifier().toString() : base.room() == room ? "" : "room " + base.room();
-		String weather = env.weather.storm() ? "thunder" : switch (env.weather.precipitation()) {
-			case NONE -> "clear";
-			case SNOW -> "snow";
-			default -> "rain";
-		};
+		// as set (a room with its own sky: rain set for a while or for good, cleared at once though it fades), else as it falls
+		boolean wet = env.ownSky ? env.weather.ticksLeft() != 0 : env.weather.falling() != net.minecraft.world.level.biome.Biome.Precipitation.NONE;
+		boolean storm = env.ownSky ? env.weather.storm() : env.weather.thundering();
+		String weather = !wet ? "clear" : storm ? "thunder" : env.weather.precipitation() == net.minecraft.world.level.biome.Biome.Precipitation.SNOW ? "snow" : "rain";
 		RoomTimes.Achieved achieved = RoomTimes.achieved(room);
+		Rate asked = RoomTimes.rate(server, room);
 		String ran = achieved == null ? "" : RateReport.factor(achieved.factor()) + " over " + Math.max(1, achieved.ticks() / 20) + " s";
+		GlobeStand at = globeStands(server, room);
+		String biomeFrom = at != null && at.level().getBiome(at.pos()).is(env.biome) ? "here" : "chosen";
 		return new Payloads.Settings(open, room, env.size, found.get().name(), canEdit(player, room), env.ownSky, follows,
 				(int) Math.floorMod(env.clock.dayTime(), 24000L), env.clock.isPaused(), weather, env.biome.identifier().toString(),
-				globeStands(server, room) != null, RoomTimes.rate(server, room).id(), ServerConfig.maxRate().id(), ran);
+				at != null, biomeFrom, asked.id(), ServerConfig.maxRate().id(), ran, why(server, room, asked, achieved));
+	}
+
+	/**
+	 * Why a room ran at another rate than asked, in a word the screen puts into a sentence: {@code changed} (the rate was
+	 * set lately and the figure still counts the old one), {@code late} (the server's own tick was due, so extra room ticks
+	 * were dropped), {@code budget} (the room's extra ticks went over their time budget), {@code idle} (it is not running:
+	 * nobody near it or its globe); empty when it ran as asked.
+	 */
+	private static String why(MinecraftServer server, int room, Rate asked, RoomTimes.@Nullable Achieved achieved) {
+		if (achieved == null) {
+			return asked == Rate.FROZEN ? "" : "idle";
+		}
+		if (Math.abs(achieved.factor() - asked.factor()) <= 0.05 * asked.factor() + 0.02) {
+			return "";
+		}
+		Integer setAt = rateSetAt.get(room);
+		if (setAt != null && server.getTickCount() - setAt < achieved.ticks()) {
+			return "changed";
+		}
+		long[] drops = RoomTimes.dropReasons(room);
+		return drops[0] >= drops[1] ? "late" : "budget";
 	}
 
 	/** A change from the screen: made if the player may, and the screen sent the room as it is now either way. */
@@ -99,14 +124,17 @@ public final class RoomSettings {
 		if (RoomData.get(server).room(room).isEmpty()) {
 			return;
 		}
+		boolean connected = player.connection != null;   // the tests' stand-in players have none
 		if (!canEdit(player, room)) {
 			refused++;
-			player.sendSystemMessage(Component.translatable("pocketglobes.settings.refused"));
+			if (connected) {
+				player.sendSystemMessage(Component.translatable("pocketglobes.settings.refused"));
+			}
 		} else if (apply(server, room, change.key(), change.value())) {
 			changes++;
 		}
 		Payloads.Settings state = state(player, room, false);
-		if (state != null) {
+		if (state != null && connected) {
 			PocketGlobes.platform.send(player, state);
 		}
 	}
@@ -180,6 +208,7 @@ public final class RoomSettings {
 					return false;
 				}
 				RoomTimes.setRate(server, room, rate.get());
+				rateSetAt.put(room, server.getTickCount());
 				return true;
 			}
 			default -> {

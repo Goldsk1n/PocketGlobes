@@ -174,7 +174,7 @@ public final class LeaveHold {
 			leaveByLook(mc);
 		}
 		LocalPlayer player = mc.player;
-		boolean down = player != null && mc.gui.screen() == null && mc.options.keyUse.isDown();
+		boolean down = player != null && mc.gui.screen() == null && mc.options.keyUse.isDown() && !GlobeZoom.active();
 		Aim now = down ? aim() : null;
 		boolean sneaking = player != null && player.isSecondaryUseActive();
 		if (down && !wasDown) {
@@ -196,8 +196,12 @@ public final class LeaveHold {
 				chime(mc, now, held / 2);
 			}
 			if (++held >= HOLD_TICKS) {
-				Payloads.toServer.accept(new Payloads.Leave(now.side()));
-				sent++;
+				// the opening is full: glide out through it, then ask to leave (GlobeZoom keeps it open until the move)
+				Aim by = now;
+				GlobeZoom.flyThrough(by, player.getEyePosition(), worldPoint(by), player.getYRot(), player.getXRot(), () -> {
+					Payloads.toServer.accept(new Payloads.Leave(by.side()));
+					sent++;
+				});
 				holding = false;
 			}
 		} else {
@@ -263,14 +267,14 @@ public final class LeaveHold {
 		sent++;
 	}
 
-	/** The hold under way, for the glass's opening: where, or null. */
+	/** The opening in the glass: the hold under way, or the opening the camera is gliding out through; null for none. */
 	public static @Nullable Aim holdAim() {
-		return holding ? aim : null;
+		return holding ? aim : GlobeZoom.leavingBy();
 	}
 
-	/** How far along the hold is, 0 to 1, eased by the frame. */
+	/** How far open the opening is, 0 to 1, eased by the frame: full while gliding out. */
 	public static float progress(float partial) {
-		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : 0;
+		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : GlobeZoom.leavingBy() != null ? 1 : 0;
 	}
 
 	private LeaveHold() {

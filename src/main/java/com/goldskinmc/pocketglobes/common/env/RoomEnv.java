@@ -119,6 +119,10 @@ public final class RoomEnv {
 				return weather.thunderLevel(1.0F);
 			}
 		});
+		// no clouds of the pocket's own: they hang at its cloud height over the room at life size, hidden by the glass, and through
+		// an opening made to leave they showed huge, then jumped to the world's own on arrival (owner, Dec 7)
+		builder.addConstantLayer(net.minecraft.world.attribute.EnvironmentAttributeMap.builder()
+				.set(EnvironmentAttributes.CLOUD_COLOR, (org.joml.Vector4fc) new org.joml.Vector4f(0, 0, 0, 0)).build());
 		builtWith = registries;
 		builtFixed = f;
 		builtBiome = b;

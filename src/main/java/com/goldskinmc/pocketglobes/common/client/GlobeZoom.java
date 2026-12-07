@@ -35,6 +35,8 @@ public final class GlobeZoom {
 	}
 
 	private enum Phase {
+		/** Leaving by the glass: the camera glides out through the opening ({@link LeaveHold}), then waits there for the move. */
+		THROUGH,
 		/** Flying in (or holding the end) in the globe's level. */
 		FLY,
 		/** In the room's level, until the player stands where they should; the camera is held at their arrival. */
@@ -49,6 +51,9 @@ public final class GlobeZoom {
 		OUT_COVER
 	}
 
+	/** How long the glide through the opening lasts, and how far past the glass it ends. */
+	public static final long THROUGH_NANOS = 350_000_000L;
+	private static final double THROUGH_PAST = 0.45;
 	/** Longest wait for the move after the flight ends, for the player to be placed, and for the chunks. */
 	private static final long HOLD_NANOS = 3_000_000_000L;
 	private static final long ARRIVE_NANOS = 3_000_000_000L;
@@ -81,6 +86,16 @@ public final class GlobeZoom {
 	private static boolean worldDrawn;
 	private static boolean globeBack;
 	private static boolean hidGui;
+	/** Through: the opening left by, where the glide starts and ends (in the room's level), and its look. */
+	private static LeaveHold.@Nullable Aim throughAim;
+	private static Vec3 throughFrom = Vec3.ZERO;
+	private static Vec3 throughTo = Vec3.ZERO;
+	private static float throughYaw;
+	private static float throughPitch;
+	/** Out after a glide: the camera held where the glide ended until the move comes. */
+	private static @Nullable Pose heldOut;
+	/** Through: the move was announced ({@link #onZoomOut}); once it comes the rest of the glide is flown in the miniature. */
+	private static boolean outPending;
 	/** For tests: the phases this flight went through, and how long the stand-in was drawn. */
 	public static volatile String lastFlight = "";
 	public static volatile long coverMillis;
@@ -116,6 +131,42 @@ public final class GlobeZoom {
 		lastFlight = "fly";
 	}
 
+	/**
+	 * Leaving by the glass: the camera glides from the eyes out through the opening the hold made, along the look, and stops
+	 * a little past the glass; {@code done} (the leave asked of the server) runs as it sets off, so the move comes while it
+	 * glides. Once the player is out the rest of the glide is flown in the globe's miniature, at the room's scale, and the
+	 * flight out of the miniature starts where it ends: the view runs on without a cut or a wait.
+	 */
+	public static void flyThrough(LeaveHold.Aim aim, Vec3 eye, Vec3 glass, float yaw, float pitch, Runnable done) {
+		Minecraft mc = Minecraft.getInstance();
+		if (phase != null) {
+			stop();
+		}
+		phase = Phase.THROUGH;
+		room = aim.room();
+		throughAim = aim;
+		throughFrom = eye;
+		Vec3 along = glass.subtract(eye);
+		throughTo = glass.add(along.lengthSqr() < 1e-6 ? Vec3.ZERO : along.normalize().scale(THROUGH_PAST));
+		throughYaw = yaw;
+		throughPitch = pitch;
+		heldOut = null;
+		outPending = false;
+		startNanos = phaseNanos = System.nanoTime();
+		hidGui = mc.gui.hud.isHidden();
+		if (!hidGui) {
+			mc.gui.hud.toggle();
+		}
+		lastFlight = "through";
+		done.run();   // the leave asked of the server now: the round trip and the new level overlap the glide
+	}
+
+	/** The opening being left by while the camera glides through it and waits for the move, or null. */
+	public static LeaveHold.@Nullable Aim leavingBy() {
+		Phase p = phase;
+		return p == Phase.THROUGH || p == Phase.OUT_WAIT && heldOut != null ? throughAim : null;
+	}
+
 	public static void onZoomOut(Payloads.ZoomOut z) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
@@ -126,6 +177,27 @@ public final class GlobeZoom {
 		}
 		float m = f.roomWidth() / snapshot.size();
 		double eye = player.getEyeHeight();
+		if (phase == Phase.THROUGH && room == z.room()) {
+			// gliding through the glass: the glide goes on (in the miniature once the player is out), the flight from its end
+			globe = z.globe();
+			frame = f;
+			miniScale = m;
+			durationNanos = z.ticks() * 50_000_000L;
+			flownNanos = 0;
+			lastFrameNanos = 0;
+			readyNanos = 0;
+			coverMillis = 0;
+			flyFrames = 0;
+			flyFurthest = 0;
+			startYaw = throughYaw;
+			startPitch = throughPitch;
+			smallEye = miniature(inRoom(throughTo));
+			bigEye = z.to().add(0, eye, 0);
+			worldDrawn = globeBack = false;
+			outPending = true;
+			lastFlight += " told";
+			return;
+		}
 		begin(Phase.OUT_WAIT, z.room(), z.globe(), f, m, z.ticks());
 		Camera camera = mc.gameRenderer.mainCamera();
 		startYaw = camera.yRot();   // the turn they had in the room, eased into the one they have outside
@@ -160,6 +232,17 @@ public final class GlobeZoom {
 		flyFurthest = 0;
 	}
 
+	/** A point in the pocket level as the room's own (its blocks from its corner). */
+	private static Vec3 inRoom(Vec3 pocket) {
+		return pocket.subtract(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room));
+	}
+
+	/** Whether the glide through the glass goes on in the globe's level, the player already out. */
+	private static boolean glidingOut() {
+		Minecraft mc = Minecraft.getInstance();
+		return phase == Phase.THROUGH && outPending && mc.level != null && mc.level.dimension() != PocketGlobes.POCKET;
+	}
+
 	/** A point in the room (its blocks from its corner) in the world, inside the globe's miniature. */
 	private static Vec3 miniature(Vec3 local) {
 		MiniatureFrame f = frame;
@@ -170,7 +253,7 @@ public final class GlobeZoom {
 	/** The room being flown into or out of (its miniature is drawn exactly, its sky fading), or -1. */
 	public static int room() {
 		Phase p = phase;
-		return p == Phase.FLY || p == Phase.OUT || p == Phase.OUT_COVER ? room : -1;
+		return p == Phase.FLY || p == Phase.OUT || p == Phase.OUT_COVER || glidingOut() ? room : -1;
 	}
 
 	/** How solid a room's miniature sky is: fading out as the camera shrinks into it, back as it grows out of it. */
@@ -204,13 +287,42 @@ public final class GlobeZoom {
 			next(Phase.ARRIVE);
 			p = Phase.ARRIVE;
 		}
+		if (p == Phase.THROUGH) {
+			double t = Math.min(1, (now - startNanos) / (double) THROUGH_NANOS);
+			if (t >= 1 && outPending) {
+				// the glide is over: fly out of the miniature from where it ended, or wait there for the move
+				if (inRoom) {
+					next(Phase.OUT_WAIT);
+					heldOut = new Pose(throughTo, throughYaw, throughPitch, 1, false);
+					return heldOut;
+				}
+				next(Phase.OUT);
+				startNanos = now;
+				flownNanos = 0;
+				lastFrameNanos = 0;
+				p = Phase.OUT;
+			} else {
+				if (!inRoom && !outPending || now - startNanos > THROUGH_NANOS + HOLD_NANOS) {
+					lastFlight += inRoom ? " no move" : " moved without a flight";
+					stop();
+					return null;
+				}
+				double e = t * t * (3 - 2 * t);
+				Vec3 at = throughFrom.add(throughTo.subtract(throughFrom).scale(e));
+				if (!inRoom) {
+					flyFrames++;
+					return new Pose(miniature(inRoom(at)), throughYaw, throughPitch, miniScale, false);   // out: the same glide, in the miniature
+				}
+				return new Pose(at, throughYaw, throughPitch, 1, false);
+			}
+		}
 		if (p == Phase.OUT_WAIT) {
 			if (inRoom) {
 				if (now - phaseNanos > HOLD_NANOS) {
 					lastFlight += " no move";
 					stop();
 				}
-				return null;
+				return heldOut;
 			}
 			next(Phase.OUT);
 			startNanos = now;
@@ -273,7 +385,7 @@ public final class GlobeZoom {
 
 	/** How small the camera is this frame: the near plane and the fog are scaled by it. */
 	public static float scale() {
-		Pose p = phase == Phase.FLY || phase == Phase.OUT ? pose() : null;
+		Pose p = phase == Phase.FLY || phase == Phase.OUT || glidingOut() ? pose() : null;
 		return p == null ? 1 : p.scale();
 	}
 
@@ -346,6 +458,9 @@ public final class GlobeZoom {
 		}
 		phase = null;
 		room = -1;
+		throughAim = null;
+		heldOut = null;
+		outPending = false;
 	}
 
 	/**
@@ -369,7 +484,7 @@ public final class GlobeZoom {
 					MiniatureRenderer.submitBlocks(mesh, pose, collector, true);
 					pose.popPose();
 				}
-			} else if ((p == Phase.OUT || p == Phase.OUT_COVER) && !inRoom) {
+			} else if ((p == Phase.OUT || p == Phase.OUT_COVER || p == Phase.THROUGH && outPending) && !inRoom) {
 				Payloads.Outside around = OutsideView.drawnFor(room);
 				RoomMesh world = OutsideView.meshFor(room);
 				if (!worldDrawn && around != null && world != null) {

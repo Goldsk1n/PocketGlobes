@@ -78,10 +78,13 @@ public final class Payloads {
 	/**
 	 * A room's settings as its settings screen shows them, sent when the screen is asked for ({@code open}: open it) and
 	 * after every change. {@code weather}: clear, rain, snow or thunder; {@code follows}: the world or room its time and
-	 * weather follow, empty when it has its own; {@code achieved}: the rate it ran at, as the room commands put it.
+	 * weather follow, empty when it has its own; {@code achieved}: the rate it ran at, as the room commands put it;
+	 * {@code rateWhy}: why that differs from the rate asked (changed, late, budget, idle, or empty when it does not);
+	 * {@code biomeHere}: the globe's place is known; {@code biomeFrom}: here (the biome where the globe stands) or chosen.
 	 */
 	public record Settings(boolean open, int room, int size, String name, boolean canEdit, boolean ownSky, String follows, int timeOfDay,
-			boolean stopped, String weather, String biome, boolean biomeHere, String rate, String maxRate, String achieved) implements CustomPacketPayload {
+			boolean stopped, String weather, String biome, boolean biomeHere, String biomeFrom, String rate, String maxRate, String achieved,
+			String rateWhy) implements CustomPacketPayload {
 		public static final Type<Settings> TYPE = new Type<>(PocketGlobes.id("settings"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Settings> CODEC = StreamCodec.of((buf, v) -> {
 			buf.writeBoolean(v.open);
@@ -96,11 +99,14 @@ public final class Payloads {
 			buf.writeUtf(v.weather);
 			buf.writeUtf(v.biome);
 			buf.writeBoolean(v.biomeHere);
+			buf.writeUtf(v.biomeFrom);
 			buf.writeUtf(v.rate);
 			buf.writeUtf(v.maxRate);
 			buf.writeUtf(v.achieved);
+			buf.writeUtf(v.rateWhy);
 		}, buf -> new Settings(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
-				buf.readVarInt(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readUtf()));
+				buf.readVarInt(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readUtf(),
+				buf.readUtf()));
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
