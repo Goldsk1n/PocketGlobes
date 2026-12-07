@@ -128,6 +128,7 @@ public final class ClientRooms {
 		SwapAnimations.tick();
 		GlobeZoom.tick();
 		RoomGlass.tick();
+		LeaveHold.tick();
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			clear();

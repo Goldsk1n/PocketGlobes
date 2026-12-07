@@ -35,5 +35,8 @@
   "pocketglobes.weather.room.rain": "Set this room's own weather to rain (snow if the room's biome is cold); the world outside is unchanged",
   "pocketglobes.weather.room.thunder": "Set this room's own weather to a thunderstorm; the world outside is unchanged",
   "pocketglobes.time.pause_rule": "/time pause stops only this clock. To freeze every room, turn the daylight cycle off (gamerule advance_time false)",
-  "pocketglobes.sleep.no_night": "You can't sleep here: the world outside this globe has no night. Give the room its own time to sleep in it"
+  "pocketglobes.sleep.no_night": "You can't sleep here: the world outside this globe has no night. Give the room its own time to sleep in it",
+  "key.pocketglobes.leave": "Leave Pocket Globe",
+  "pocketglobes.settings.title": "Room settings",
+  "pocketglobes.settings.how": "No settings screen yet: change them with /pocketglobes room time, weather, sky, biome and rate"
 }

@@ -48,6 +48,10 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(RoomRates.TYPE, RoomRates.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.Rules.TYPE, Payloads.Rules.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.Leave.TYPE, Payloads.Leave.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.Leave.TYPE,
+				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(context.player(), payload.side()));
 		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PocketGlobesServer::stopping);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PocketGlobesServer.stopped());

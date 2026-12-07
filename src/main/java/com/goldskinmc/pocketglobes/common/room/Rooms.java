@@ -240,6 +240,28 @@ public final class Rooms {
 		teleport(player, out != null ? out : fallback(server, player));
 	}
 
+	/** The walk-out rule each player was last sent; a player object that is new (joined again) is told again. */
+	private static final Map<ServerPlayer, Boolean> toldWalkOut = new java.util.WeakHashMap<>();
+
+	/**
+	 * A player asked to leave their room by a side: held use on its glass, or the leave key ({@link Payloads.Leave}). Done
+	 * only for a player standing in a room who has settled since they last moved; the floor is no way out.
+	 */
+	public static boolean leaveBy(ServerPlayer player, int side) {
+		MinecraftServer server = player.level().getServer();
+		if (player.level().dimension() != PocketGlobes.POCKET || player.isSpectator() || !settled(player) || side < 1 || side > 5
+				|| flights.containsKey(player.getUUID())) {
+			return false;
+		}
+		int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+		boolean known = id == ParaboxRules.INFINITY_ROOM || id > 0 && RoomData.get(server).room(id).isPresent();
+		if (!known) {
+			return false;
+		}
+		leave(player, Direction.from3DDataValue(side));
+		return true;
+	}
+
 	/** Where the rules' world questions are answered: where a globe is, a room's home, and whether there is room beside a globe. */
 	private static ParaboxRules.World<GlobeRef> world(MinecraftServer server, Direction side, ServerPlayer who) {
 		RoomData data = RoomData.get(server);
@@ -415,8 +437,16 @@ public final class Rooms {
 		if (pocket == null) {
 			return;
 		}
-		// Walking out of a room
-		for (ServerPlayer player : List.copyOf(pocket.players())) {   // leaving takes them out of this list
+		boolean walkOut = com.goldskinmc.pocketglobes.common.swap.SwapSettings.get(server).walkOut();
+		RoomShellBlock.serverWalkOut = walkOut;
+		for (ServerPlayer player : pocket.players()) {   // their collision must agree with ours: told on arrival and on change
+			if (!Boolean.valueOf(walkOut).equals(toldWalkOut.get(player))) {
+				toldWalkOut.put(player, walkOut);
+				PocketGlobes.platform.send(player, new Payloads.Rules(walkOut));
+			}
+		}
+		// Walking out of a room, where the world allows it; otherwise the glass holds players in too (leaveBy)
+		for (ServerPlayer player : walkOut ? List.copyOf(pocket.players()) : List.<ServerPlayer>of()) {   // leaving takes them out of this list
 			if (player.isSpectator() || !settled(player)) {
 				continue;
 			}
@@ -533,6 +563,8 @@ public final class Rooms {
 		lastMove.clear();
 		flights.clear();
 		ticketed.clear();
+		toldWalkOut.clear();
+		RoomShellBlock.serverWalkOut = false;
 	}
 
 	private Rooms() {

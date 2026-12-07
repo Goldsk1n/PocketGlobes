@@ -63,7 +63,13 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(Payloads.ZoomOut.TYPE, Payloads.ZoomOut.CODEC, (payload, context) -> Payloads.onZoomOut.accept(payload))
 				.playToClient(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC, (payload, context) -> Payloads.onOutsideEntities.accept(payload))
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
-				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload)));
+				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload))
+				.playToClient(Payloads.Rules.TYPE, Payloads.Rules.CODEC, (payload, context) -> Payloads.onRules.accept(payload))
+				.playToServer(Payloads.Leave.TYPE, Payloads.Leave.CODEC, (payload, context) -> {
+					if (context.player() instanceof ServerPlayer player) {
+						com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(player, payload.side());
+					}
+				}));
 		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));
 		NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> PocketGlobesServer.stopping(event.getServer()));
 		NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> PocketGlobesServer.stopped());

@@ -8,7 +8,10 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-/** The mod's packets, all server to client. Each loader registers them and hands them to {@code ClientRooms}. */
+/**
+ * The mod's packets. All go server to client but {@link Leave}. Each loader registers them and hands them to
+ * {@code ClientRooms} (or, for {@link Leave}, to {@code Rooms.leaveBy}).
+ */
 public final class Payloads {
 	/** Set by the client's entry point; a dedicated server never receives these packets, so they stay no-ops there. */
 	public static java.util.function.Consumer<Snapshot> onSnapshot = p -> {
@@ -27,6 +30,35 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<ZoomOut> onZoomOut = p -> {
 	};
+	public static java.util.function.Consumer<Rules> onRules = p -> {
+	};
+	/** Sends a packet to the server; set by the client's entry point. */
+	public static java.util.function.Consumer<CustomPacketPayload> toServer = p -> {
+	};
+
+	/** Client to server: the player asks to leave the room they are in by a side (a {@code Direction}'s 3D data value). */
+	public record Leave(int side) implements CustomPacketPayload {
+		public static final Type<Leave> TYPE = new Type<>(PocketGlobes.id("leave"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Leave> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
+				.map(Leave::new, Leave::side);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** The world's room rules a client's collision must know: whether players walk out through the glass. */
+	public record Rules(boolean walkOut) implements CustomPacketPayload {
+		public static final Type<Rules> TYPE = new Type<>(PocketGlobes.id("rules"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Rules> CODEC = ByteBufCodecs.BOOL.<RegistryFriendlyByteBuf>cast()
+				.map(Rules::new, Rules::walkOut);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
 
 	/** A room's blocks and light, whole, when it changed. */
 	public record Snapshot(RoomSnapshot snapshot) implements CustomPacketPayload {

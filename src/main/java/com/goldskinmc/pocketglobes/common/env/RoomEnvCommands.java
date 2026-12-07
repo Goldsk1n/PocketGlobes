@@ -121,20 +121,24 @@ public final class RoomEnvCommands {
 
 	/** {@code room info}: the room's size, whose time and weather it has, and its rate as set and as it ran. */
 	private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		var server = c.getSource().getServer();
 		int room = target(c, false);
+		return describe(c.getSource().getServer(), room, line -> c.getSource().sendSuccess(() -> line, false)) ? room : 0;
+	}
+
+	/** The room's settings in two lines, as {@code room info} gives them; false when the room has none. */
+	public static boolean describe(net.minecraft.server.MinecraftServer server, int room, java.util.function.Consumer<Component> out) {
 		RoomEnv env = RoomEnvServer.env(server, room);
 		if (env == null) {
-			return 0;
+			return false;
 		}
 		RoomSleep.Base base = RoomSleep.base(server, room);
 		String time = base.level() != null ? "follows " + base.level().dimension().identifier() + " outside its globe"
 				: base.room() == room ? "has its own" : "follows room " + base.room() + " round its globe";
-		c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "room %d, %d³, %s: time and weather %s; time of day %d, %s%s",
+		out.accept(Component.literal(String.format(Locale.ROOT, "room %d, %d³, %s: time and weather %s; time of day %d, %s%s",
 				room, env.size, env.biome.identifier(), time, env.clock.dayTime(), env.weather.precipitation().getSerializedName(),
-				env.weather.thundering() ? ", thunder" : "")), false);
-		c.getSource().sendSuccess(() -> com.goldskinmc.pocketglobes.common.time.RateReport.line(server, room), false);
-		return room;
+				env.weather.thundering() ? ", thunder" : "")));
+		out.accept(com.goldskinmc.pocketglobes.common.time.RateReport.line(server, room));
+		return true;
 	}
 
 	/** The room the command is about; fails when there is none. */

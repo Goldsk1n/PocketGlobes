@@ -41,6 +41,10 @@ public final class RoomGlass {
 	private static final float[] RAIL = {25, 14, 37, 15};
 	/** A white texel of the sheet (a glint's), for the flashes. */
 	private static final float[] WHITE = {51.4F, 3.4F, 51.6F, 3.6F};
+	/** Half the width of the patch of glass a hold to leave thins, in blocks. */
+	private static final float HOLD_RADIUS = 0.9F;
+	/** How many faint squares make the hold's glow. */
+	private static final int GLOW_STEPS = 7;
 	/** How long a flash lasts, in ticks. */
 	private static final int FLASH_TICKS = 16;
 
@@ -57,8 +61,8 @@ public final class RoomGlass {
 	private static int ticks;
 
 	/**
-	 * Each client tick: things in the camera's room touching its glass (mobs, items, arrows: everything held in by the walls,
-	 * not players) light a patch of it where they touch it, as the glass shows them the room's edge.
+	 * Each client tick: things in the camera's room touching its glass (players, mobs, items, arrows: everything the walls hold
+	 * in) light a patch of it where they touch it, as the glass shows them the room's edge.
 	 */
 	public static void tick() {
 		ticks++;
@@ -80,7 +84,7 @@ public final class RoomGlass {
 		java.util.Set<Long> now = new java.util.HashSet<>();
 		double near = 0.06;
 		for (net.minecraft.world.entity.Entity e : mc.level.getEntities((net.minecraft.world.entity.Entity) null,
-				new net.minecraft.world.phys.AABB(ox - 1, oy - 1, oz - 1, ox + s + 1, oy + s + 1, oz + s + 1), e -> !(e instanceof net.minecraft.world.entity.player.Player))) {
+				new net.minecraft.world.phys.AABB(ox - 1, oy - 1, oz - 1, ox + s + 1, oy + s + 1, oz + s + 1), e -> !e.isSpectator())) {
 			var box = e.getBoundingBox().move(-ox, -oy, -oz);
 			float cx = (float) ((box.minX + box.maxX) / 2), cy = (float) ((box.minY + box.maxY) / 2), cz = (float) ((box.minZ + box.maxZ) / 2);
 			float rx = (float) box.getXsize() / 2 + 0.35F, ry = (float) box.getYsize() / 2 + 0.35F, rz = (float) box.getZsize() / 2 + 0.35F;
@@ -104,8 +108,12 @@ public final class RoomGlass {
 		now.add(key);
 		if (!touching.contains(key)) {
 			FLASHES.add(new Flash(room, side, a, b, Math.min(r, 3), ticks));
+			flashed++;
 		}
 	}
+
+	/** Flashes since the game started, for tests. */
+	public static int flashed;
 
 	/** Flashes now, for tests. */
 	public static int flashes() {
@@ -136,13 +144,35 @@ public final class RoomGlass {
 		pose.pushPose();
 		pose.translate(RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
 		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
-			// walls, faces turned inward: (corner, right, up) as seen from inside
-			face(p, out, new float[] {0, 0, -e}, new float[] {s, 0, 0}, new float[] {0, s, 0}, 0, 0, 1, WALL, glass, glintLight);        // north
-			face(p, out, new float[] {s, 0, s + e}, new float[] {-s, 0, 0}, new float[] {0, s, 0}, 0, 0, -1, WALL, glass, glintLight);   // south
-			face(p, out, new float[] {-e, 0, s}, new float[] {0, 0, -s}, new float[] {0, s, 0}, 1, 0, 0, WALL, glass, glintLight);       // west
-			face(p, out, new float[] {s + e, 0, 0}, new float[] {0, 0, s}, new float[] {0, s, 0}, -1, 0, 0, WALL, glass, glintLight);     // east
-			face(p, out, new float[] {0, s + e, 0}, new float[] {s, 0, 0}, new float[] {0, 0, s}, 0, -1, 0, ROOF, glass, glintLight);     // roof
 			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+			// walls and roof, faces turned inward; where a hold to leave is under way its glass thins (LeaveHold)
+			LeaveHold.Aim hold = LeaveHold.holdAim();
+			float progress = LeaveHold.progress(partial);
+			for (int side = 0; side < 5; side++) {
+				float[] uv = side == 0 ? ROOF : WALL;
+				if (hold != null && hold.room() == room && hold.side() - 1 == side) {
+					float r = HOLD_RADIUS, a0 = Mth.clamp(hold.a() - r, 0, s), a1 = Mth.clamp(hold.a() + r, 0, s);
+					float b0 = Mth.clamp(hold.b() - r, 0, s), b1 = Mth.clamp(hold.b() + r, 0, s);
+					int thin = ARGB.color((int) (ARGB.alpha(glass) * (1 - 0.8F * progress)), 255, 255, 255);
+					rect(p, out, side, s, 0, s, 0, b0, e, uv, glass, glintLight);    // below the patch
+					rect(p, out, side, s, 0, s, b1, s, e, uv, glass, glintLight);    // above it
+					rect(p, out, side, s, 0, a0, b0, b1, e, uv, glass, glintLight);  // beside it
+					rect(p, out, side, s, a1, s, b0, b1, e, uv, glass, glintLight);
+					rect(p, out, side, s, a0, a1, b0, b1, e, uv, thin, glintLight);  // the patch, thinning
+				} else {
+					rect(p, out, side, s, 0, s, 0, s, e, uv, glass, glintLight);
+				}
+			}
+			if (hold != null && hold.room() == room) {
+				// its glow: nested squares, each faint, so it is brightest in the middle and fades out to the sides, growing
+				// brighter as the hold goes on
+				Flash f = new Flash(room, hold.side() - 1, hold.a(), hold.b(), HOLD_RADIUS, ticks);
+				for (int k = 0; k < GLOW_STEPS; k++) {
+					float r = HOLD_RADIUS * (1.25F - k * (1.05F / GLOW_STEPS));
+					int c = ARGB.color((int) (22 * progress), 235, 248, 255);
+					flash(p, out, f, r, s, e * (2 + k * 0.5F), c, glintLight);
+				}
+			}
 			for (Flash f : FLASHES) {
 				if (f.room() != room) {
 					continue;
@@ -171,6 +201,31 @@ public final class RoomGlass {
 			}
 		});
 		pose.popPose();
+	}
+
+	/**
+	 * A part of a side's glass, {@code a0..a1} by {@code b0..b1} in its two axes (as the flashes take them), a hair outside
+	 * the room, turned inward, its texture the part of the side's that falls there (so the parts of a side join up).
+	 */
+	private static void rect(PoseStack.Pose p, VertexConsumer out, int side, int s, float a0, float a1, float b0, float b1, float e, float[] uv,
+			int colour, int light) {
+		if (a1 - a0 <= 0 || b1 - b0 <= 0) {
+			return;
+		}
+		// the side's texture runs from uv[0] to uv[2] along u and from uv[3] (bottom) to uv[1] along v; south and west
+		// run along their axis backwards, as the whole faces did
+		boolean back = side == 2 || side == 3;
+		float u0 = Mth.lerp((back ? s - a0 : a0) / s, uv[0], uv[2]), u1 = Mth.lerp((back ? s - a1 : a1) / s, uv[0], uv[2]);
+		float vb = Mth.lerp(b0 / s, uv[3], uv[1]), vt = Mth.lerp(b1 / s, uv[3], uv[1]);
+		float[] part = {u0, vt, u1, vb};
+		float da = a1 - a0, db = b1 - b0;
+		switch (side) {
+			case 0 -> face(p, out, new float[] {a0, s + e, b0}, new float[] {da, 0, 0}, new float[] {0, 0, db}, 0, -1, 0, part, colour, light);
+			case 1 -> face(p, out, new float[] {a0, b0, -e}, new float[] {da, 0, 0}, new float[] {0, db, 0}, 0, 0, 1, part, colour, light);
+			case 2 -> face(p, out, new float[] {a0, b0, s + e}, new float[] {da, 0, 0}, new float[] {0, db, 0}, 0, 0, -1, part, colour, light);
+			case 3 -> face(p, out, new float[] {-e, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, 1, 0, 0, part, colour, light);
+			default -> face(p, out, new float[] {s + e, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, -1, 0, 0, part, colour, light);
+		}
 	}
 
 	/** A flash's square on its side, a hair inside the glass, cut to the side's edges, turned inward. */

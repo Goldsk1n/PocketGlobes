@@ -37,6 +37,10 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onZoom = GlobeZoom::onZoom;
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
+		Payloads.onRules = p -> com.goldskinmc.pocketglobes.common.room.RoomShellBlock.clientWalkOut = p.walkOut();
+		Payloads.toServer = p -> net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(p);
+		modBus.addListener(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent.class,
+				event -> event.register(com.goldskinmc.pocketglobes.common.client.LeaveHold.KEY));
 		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
 		NeoForge.EVENT_BUS.addListener(SubmitCustomGeometryEvent.class, event -> {
 			SwapAnimations.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
