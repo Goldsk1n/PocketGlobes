@@ -21,14 +21,17 @@ import net.minecraft.world.phys.Vec3;
 /**
  * The globe's glass seen from inside its room: the walls and roof drawn with the globe's own glass texture, scaled up as
  * the room is (one texel of the globe's glass is a tenth of the room's side), so a figure in the room sees the glass it is
- * in. Three looks to choose from (Dec 7, a trial): {@link Look#CLEAR} the glints only, {@link Look#TINT} the globe's glass
- * as it is, {@link Look#FRAME} the glints and the globe's wooden posts and rails at the room's edges.
+ * in. Three looks were tried (Dec 7, docs/pocket-globes-glass-looks.png): {@link Look#CLEAR} the glints only, {@link Look#TINT}
+ * the globe's glass as it is, {@link Look#FRAME} the glints and the globe's wooden posts and rails at the room's edges; the
+ * owner picked the frame.
  */
 public final class RoomGlass {
 	public enum Look { NONE, CLEAR, TINT, FRAME }
 
-	/** The look drawn; NONE until one is chosen (set by tests while judging). */
-	public static volatile Look look = Look.NONE;
+	/** The look drawn: the owner's pick of the three (Dec 7) is the frame; tests switch between them. */
+	public static volatile Look look = Look.FRAME;
+	/** The glass's highlights keep at least this much block light: lit as a face, they went dark grey at dusk. */
+	public static final int GLINT_LIGHT = 10;
 
 	private static final Identifier SHEET = PocketGlobes.id("textures/block/globe.png");
 	/** Where the globe's sheet keeps its glass and wood, in texels of the 64-texel sheet: u0, v0, u1, v1. */
@@ -36,6 +39,78 @@ public final class RoomGlass {
 	private static final float[] ROOF = {58, 0, 48, 10};   // the top's upper face, seen from below
 	private static final float[] POST = {10, 14, 11, 24};
 	private static final float[] RAIL = {25, 14, 37, 15};
+	/** A white texel of the sheet (a glint's), for the flashes. */
+	private static final float[] WHITE = {51.4F, 3.4F, 51.6F, 3.6F};
+	/** How long a flash lasts, in ticks. */
+	private static final int FLASH_TICKS = 16;
+
+	/**
+	 * A patch of glass lit up where something touched it: side 0 roof, 1 north, 2 south, 3 west, 4 east; (a, b) the middle of
+	 * the patch along the side's two axes in room coordinates, {@code r} its half width.
+	 */
+	private record Flash(int room, int side, float a, float b, float r, int born) {
+	}
+
+	private static final java.util.List<Flash> FLASHES = new java.util.ArrayList<>();
+	/** Entities touching the glass last tick, by id and side, so a flash comes when they touch it, not every tick after. */
+	private static java.util.Set<Long> touching = new java.util.HashSet<>();
+	private static int ticks;
+
+	/**
+	 * Each client tick: things in the camera's room touching its glass (mobs, items, arrows: everything held in by the walls,
+	 * not players) light a patch of it where they touch it, as the glass shows them the room's edge.
+	 */
+	public static void tick() {
+		ticks++;
+		FLASHES.removeIf(f -> ticks - f.born > FLASH_TICKS);
+		Minecraft mc = Minecraft.getInstance();
+		if (look == Look.NONE || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET || mc.gameRenderer == null) {
+			touching = new java.util.HashSet<>();
+			return;
+		}
+		Vec3 cam = mc.gameRenderer.mainCamera().position();
+		int room = RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z));
+		RoomEnv env = room > 0 ? ClientRoomEnvs.get(room) : null;
+		if (env == null) {
+			touching = new java.util.HashSet<>();
+			return;
+		}
+		int s = env.size;
+		double ox = RoomLayout.originX(room), oy = RoomLayout.FLOOR_Y, oz = RoomLayout.originZ(room);
+		java.util.Set<Long> now = new java.util.HashSet<>();
+		double near = 0.06;
+		for (net.minecraft.world.entity.Entity e : mc.level.getEntities((net.minecraft.world.entity.Entity) null,
+				new net.minecraft.world.phys.AABB(ox - 1, oy - 1, oz - 1, ox + s + 1, oy + s + 1, oz + s + 1), e -> !(e instanceof net.minecraft.world.entity.player.Player))) {
+			var box = e.getBoundingBox().move(-ox, -oy, -oz);
+			float cx = (float) ((box.minX + box.maxX) / 2), cy = (float) ((box.minY + box.maxY) / 2), cz = (float) ((box.minZ + box.maxZ) / 2);
+			float rx = (float) box.getXsize() / 2 + 0.35F, ry = (float) box.getYsize() / 2 + 0.35F, rz = (float) box.getZsize() / 2 + 0.35F;
+			touch(now, e.getId(), 0, box.maxY >= s - near, room, cx, cz, Math.max(rx, rz));
+			touch(now, e.getId(), 1, box.minZ <= near, room, cx, cy, Math.max(rx, ry));
+			touch(now, e.getId(), 2, box.maxZ >= s - near, room, cx, cy, Math.max(rx, ry));
+			touch(now, e.getId(), 3, box.minX <= near, room, cz, cy, Math.max(rz, ry));
+			touch(now, e.getId(), 4, box.maxX >= s - near, room, cz, cy, Math.max(rz, ry));
+		}
+		touching = now;
+		while (FLASHES.size() > 64) {
+			FLASHES.remove(0);
+		}
+	}
+
+	private static void touch(java.util.Set<Long> now, int id, int side, boolean touches, int room, float a, float b, float r) {
+		if (!touches) {
+			return;
+		}
+		long key = (long) id * 8 + side;
+		now.add(key);
+		if (!touching.contains(key)) {
+			FLASHES.add(new Flash(room, side, a, b, Math.min(r, 3), ticks));
+		}
+	}
+
+	/** Flashes now, for tests. */
+	public static int flashes() {
+		return FLASHES.size();
+	}
 
 	/** Draws the glass of the room the camera is in. The pose stack is the world's. */
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
@@ -52,7 +127,9 @@ public final class RoomGlass {
 		}
 		int s = env.size;
 		BlockPos centre = BlockPos.containing(cam);
-		int light = LightCoordsUtil.pack(mc.level.getBrightness(LightLayer.BLOCK, centre), mc.level.getBrightness(LightLayer.SKY, centre));
+		int block = mc.level.getBrightness(LightLayer.BLOCK, centre), sky = mc.level.getBrightness(LightLayer.SKY, centre);
+		int light = LightCoordsUtil.pack(block, sky);
+		int glintLight = LightCoordsUtil.pack(Math.max(block, GLINT_LIGHT), sky);
 		int glass = ARGB.color(l == Look.TINT ? 255 : 110, 255, 255, 255);
 		float w = s / 10.0F;   // one texel of the globe's glass, at the room's scale
 		float e = 0.004F;      // just outside the blocks at the room's edge
@@ -60,11 +137,27 @@ public final class RoomGlass {
 		pose.translate(RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
 		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
 			// walls, faces turned inward: (corner, right, up) as seen from inside
-			face(p, out, new float[] {0, 0, -e}, new float[] {s, 0, 0}, new float[] {0, s, 0}, 0, 0, 1, WALL, glass, light);        // north
-			face(p, out, new float[] {s, 0, s + e}, new float[] {-s, 0, 0}, new float[] {0, s, 0}, 0, 0, -1, WALL, glass, light);   // south
-			face(p, out, new float[] {-e, 0, s}, new float[] {0, 0, -s}, new float[] {0, s, 0}, 1, 0, 0, WALL, glass, light);       // west
-			face(p, out, new float[] {s + e, 0, 0}, new float[] {0, 0, s}, new float[] {0, s, 0}, -1, 0, 0, WALL, glass, light);     // east
-			face(p, out, new float[] {0, s + e, 0}, new float[] {s, 0, 0}, new float[] {0, 0, s}, 0, -1, 0, ROOF, glass, light);     // roof
+			face(p, out, new float[] {0, 0, -e}, new float[] {s, 0, 0}, new float[] {0, s, 0}, 0, 0, 1, WALL, glass, glintLight);        // north
+			face(p, out, new float[] {s, 0, s + e}, new float[] {-s, 0, 0}, new float[] {0, s, 0}, 0, 0, -1, WALL, glass, glintLight);   // south
+			face(p, out, new float[] {-e, 0, s}, new float[] {0, 0, -s}, new float[] {0, s, 0}, 1, 0, 0, WALL, glass, glintLight);       // west
+			face(p, out, new float[] {s + e, 0, 0}, new float[] {0, 0, s}, new float[] {0, s, 0}, -1, 0, 0, WALL, glass, glintLight);     // east
+			face(p, out, new float[] {0, s + e, 0}, new float[] {s, 0, 0}, new float[] {0, 0, s}, 0, -1, 0, ROOF, glass, glintLight);     // roof
+			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+			for (Flash f : FLASHES) {
+				if (f.room() != room) {
+					continue;
+				}
+				float age = (ticks - f.born() + partial) / FLASH_TICKS;
+				if (age >= 1) {
+					continue;
+				}
+				// a soft square: a wide faint one and a smaller brighter one in it
+				for (int k = 0; k < 2; k++) {
+					float r = f.r() * (k == 0 ? 1.4F : 0.8F);
+					int c = ARGB.color((int) ((k == 0 ? 50 : 70) * (1 - age)), 235, 248, 255);
+					flash(p, out, f, r, s, e * (2 + k), c, glintLight);
+				}
+			}
 			if (l == Look.FRAME) {
 				int wood = 0xFFFFFFFF;
 				for (int corner = 0; corner < 4; corner++) {
@@ -78,6 +171,19 @@ public final class RoomGlass {
 			}
 		});
 		pose.popPose();
+	}
+
+	/** A flash's square on its side, a hair inside the glass, cut to the side's edges, turned inward. */
+	private static void flash(PoseStack.Pose p, VertexConsumer out, Flash f, float r, int s, float inset, int colour, int light) {
+		float a0 = Math.max(0, f.a() - r), a1 = Math.min(s, f.a() + r), b0 = Math.max(0, f.b() - r), b1 = Math.min(s, f.b() + r);
+		float da = a1 - a0, db = b1 - b0;
+		switch (f.side()) {
+			case 0 -> face(p, out, new float[] {a0, s - inset, b0}, new float[] {da, 0, 0}, new float[] {0, 0, db}, 0, -1, 0, WHITE, colour, light);
+			case 1 -> face(p, out, new float[] {a0, b0, inset}, new float[] {da, 0, 0}, new float[] {0, db, 0}, 0, 0, 1, WHITE, colour, light);
+			case 2 -> face(p, out, new float[] {a0, b0, s - inset}, new float[] {da, 0, 0}, new float[] {0, db, 0}, 0, 0, -1, WHITE, colour, light);
+			case 3 -> face(p, out, new float[] {inset, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, 1, 0, 0, WHITE, colour, light);
+			default -> face(p, out, new float[] {s - inset, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, -1, 0, 0, WHITE, colour, light);
+		}
 	}
 
 	/** A box's six faces, each turned outward, the strip of the sheet stretched along its longest side. */
