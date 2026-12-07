@@ -110,6 +110,11 @@ public final class OutsideView {
 		return -3_000_000 - room;
 	}
 
+	/** The room whose outside a stand-in id stands for, or -1 for any other id. */
+	public static int roomOfStandIn(int id) {
+		return id <= -3_000_000 ? -3_000_000 - id : -1;
+	}
+
 	/** For tests: the room the outside is for, its quads and how many of its cells hold {@code block}; null when none. */
 	public static @Nullable String describe(net.minecraft.world.level.block.Block block) {
 		Payloads.Outside v = view;

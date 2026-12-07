@@ -2,6 +2,12 @@ package com.goldskinmc.pocketglobes.common.client;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
+import com.goldskinmc.pocketglobes.common.env.RoomClock;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.timeline.Timeline;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -264,27 +270,71 @@ public final class MiniatureSky {
 
 	// The room's light
 
-	/** The room's light table (16 block x 16 sky levels, RGB), worked out once a tick; null when the room's sky is unknown. */
+	/**
+	 * The room's light table (16 block x 16 sky levels, RGB), worked out once a tick; null when the room's sky is unknown. For
+	 * the view out of a room with a fixed sky ({@link OutsideView}'s stand-in id), the light of the world round its globe.
+	 */
 	private static float @Nullable [] table(int room) {
+		int outsideOf = OutsideView.roomOfStandIn(room);
+		if (outsideOf > 0) {
+			return worldTable(outsideOf);
+		}
 		RoomEnv env = ClientRoomEnvs.get(room);
-		if (env == null) {
+		EnvironmentAttributeSystem system = env == null ? null : env.system();
+		if (env == null || system == null) {
 			return null;
 		}
 		float gamma = Minecraft.getInstance().options.gamma().get().floatValue();
 		Light light = LIGHTS.get(room);
 		if (light == null || light.ticks != env.ticks || light.gamma != gamma) {
-			light = new Light(env.ticks, gamma, lightmap(env, gamma));
+			light = new Light(env.ticks, gamma, lightmap(system, env.centre(), gamma));
 			LIGHTS.put(room, light);
 		}
 		return light.rgb;
 	}
 
-	/** {@code lightmap.fsh} on the CPU with the room's attributes (no night vision, darkness or boss fog: those are the viewer's). */
-	private static float[] lightmap(RoomEnv env, float gamma) {
-		float skyFactor = env.get(EnvironmentAttributes.SKY_LIGHT_FACTOR);
-		Vector3fc skyColour = env.get(EnvironmentAttributes.SKY_LIGHT_COLOR);
-		Vector3fc tint = env.get(EnvironmentAttributes.BLOCK_LIGHT_TINT);
-		Vector3fc ambient = env.get(EnvironmentAttributes.AMBIENT_LIGHT_COLOR);
+	private static final Map<RoomEnv.FixedSky, Light> WORLD_LIGHTS = new HashMap<>();
+	private static final RoomClock WORLD_NOON = new RoomClock(6000, 0, true);
+
+	/**
+	 * The light of the world round a fixed-sky room's globe (owner, Dec 6: the Nether seen through the walls in its own
+	 * light, so lava and netherrack show): that world's dimension and biome attributes, its timelines at noon. The room's
+	 * daylight would leave a world with no sky light black. Null for a room without a fixed sky: its outside is lit by the
+	 * room's light, which is that world's.
+	 */
+	private static float @Nullable [] worldTable(int room) {
+		RoomEnv env = ClientRoomEnvs.get(room);
+		RoomEnv.FixedSky fixed = env == null || env.ownSky ? null : env.fixed;
+		var level = Minecraft.getInstance().level;
+		if (fixed == null || level == null) {
+			return null;
+		}
+		float gamma = Minecraft.getInstance().options.gamma().get().floatValue();
+		Light light = WORLD_LIGHTS.get(fixed);
+		if (light == null || light.gamma != gamma) {
+			var registries = level.registryAccess();
+			var type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).get(fixed.dimension());
+			if (type.isEmpty()) {
+				return null;
+			}
+			EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder();
+			builder.addConstantLayer(type.get().value().attributes());
+			registries.lookupOrThrow(Registries.BIOME).get(fixed.biome()).ifPresent(b -> builder.addConstantLayer(b.value().getAttributes()));
+			for (Holder<Timeline> timeline : type.get().value().timelines()) {
+				builder.addTimelineLayer(timeline, definition -> WORLD_NOON);
+			}
+			light = new Light(0, gamma, lightmap(builder.build(), Vec3.ZERO, gamma));
+			WORLD_LIGHTS.put(fixed, light);
+		}
+		return light.rgb;
+	}
+
+	/** {@code lightmap.fsh} on the CPU with these attributes (no night vision, darkness or boss fog: those are the viewer's). */
+	private static float[] lightmap(EnvironmentAttributeSystem system, Vec3 at, float gamma) {
+		float skyFactor = system.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at, null);
+		Vector3fc skyColour = system.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, at, null);
+		Vector3fc tint = system.getValue(EnvironmentAttributes.BLOCK_LIGHT_TINT, at, null);
+		Vector3fc ambient = system.getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, at, null);
 		float blockFactor = 1.4F;   // the lightmap's block factor without its flicker
 		float[] rgb = new float[16 * 16 * 3];
 		for (int b = 0; b < 16; b++) {
