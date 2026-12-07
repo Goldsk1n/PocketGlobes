@@ -13,6 +13,9 @@ public interface Platform {
 
 	boolean isModLoaded(String id);
 
+	/** The game's config folder. */
+	java.nio.file.Path configDir();
+
 	/**
 	 * Whether the player may break this block here, as far as other mods say: the loader's block-break check, which claim
 	 * and protection mods veto. Nothing is broken.

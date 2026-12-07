@@ -65,6 +65,17 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload))
 				.playToClient(Payloads.Rules.TYPE, Payloads.Rules.CODEC, (payload, context) -> Payloads.onRules.accept(payload))
+				.playToClient(Payloads.Settings.TYPE, Payloads.Settings.CODEC, (payload, context) -> Payloads.onSettings.accept(payload))
+				.playToServer(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC, (payload, context) -> {
+					if (context.player() instanceof ServerPlayer player) {
+						com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(player, payload.room());
+					}
+				})
+				.playToServer(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC, (payload, context) -> {
+					if (context.player() instanceof ServerPlayer player) {
+						com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(player, payload);
+					}
+				})
 				.playToServer(Payloads.Leave.TYPE, Payloads.Leave.CODEC, (payload, context) -> {
 					if (context.player() instanceof ServerPlayer player) {
 						com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(player, payload.side());
@@ -84,6 +95,11 @@ public final class PocketGlobesNeoForge implements Platform {
 	@Override
 	public void send(ServerPlayer player, CustomPacketPayload payload) {
 		PacketDistributor.sendToPlayer(player, payload);
+	}
+
+	@Override
+	public java.nio.file.Path configDir() {
+		return net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get();
 	}
 
 	@Override

@@ -11,7 +11,8 @@
           "modifier": {
             "type": "minecraft:copy_components",
             "include": [
-              "pocketglobes:room"
+              "pocketglobes:room",
+              "minecraft:item_name"
             ],
             "source": "block_entity"
           },

@@ -11,22 +11,35 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Leaving a room (owner, Dec 7): aim at its glass from close by and hold use about half a second. The glass under the
- * crosshair glows and thins ({@link RoomGlass}), then the camera flies out of the globe on that side. The hold counts only
- * when the press began on the glass, so holding use to place blocks and sweeping onto the glass never leaves. Use on the
- * glass does nothing else (no food eaten, nothing thrown) unless the player sneaks. A key ({@link #KEY}, unbound by default)
- * leaves by the side looked at, from anywhere in the room.
+ * Leaving a room (owner, Dec 7): aim at its glass from close by and hold use about half a second, with an empty hand or an
+ * item that has no use of its own. An opening grows in the glass from the crosshair, with a bright rim ({@link RoomGlass}),
+ * and a rising chime; then the camera flies out of the globe on that side. The hold counts only when the press began on
+ * the glass, so holding use to place blocks and sweeping onto the glass never leaves. An item with a use of its own (food,
+ * shield, bow, potion, pearl, spyglass, armour and the like: {@link #hasOwnUse}) keeps it at the glass and never leaves.
+ * Sneak + use with an empty hand on the glass opens the room's settings. A hint near the glass says how, and names the
+ * leave key ({@link #KEY}, unbound by default), which leaves by the side looked at, from anywhere in the room.
  */
 public final class LeaveHold {
 	/** How far the glass may be from the eyes for the hold: close by, under the game's reach. */
 	public static final double REACH = 3.0;
 	/** How long the hold lasts before the player leaves, in ticks: about half a second. */
 	public static final int HOLD_TICKS = 10;
+	/** Ticks between the hint's repeats while the crosshair stays on the glass. */
+	private static final int HINT_EVERY = 50;
 
 	/** The leave key: unbound until a player binds it (a fallback, so it takes no one's key). */
 	public static final KeyMapping KEY = new KeyMapping("key.pocketglobes.leave", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(),
@@ -43,14 +56,17 @@ public final class LeaveHold {
 	private static boolean holding;
 	private static int held;
 	private static @Nullable Aim aim;
-	/** Leaves asked for, for tests. */
-	public static int sent;
+	private static int hintTicks;
+	/** Leaves asked for, settings asked for, and hints shown, for tests. */
+	public static int sent, settingsAsked, hints;
+	/** The last hint shown, for tests. */
+	public static volatile String lastHint = "";
 
-	/** The glass the crosshair is on from close by, or null. Not when sneaking: then use does what it always does. */
+	/** The glass the crosshair is on from close by, or null. */
 	public static @Nullable Aim aim() {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
-		if (player == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET || player.isSpectator() || player.isSecondaryUseActive()
+		if (player == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET || player.isSpectator()
 				|| mc.getCameraEntity() != player || GlobeZoom.active()) {
 			return null;
 		}
@@ -97,9 +113,58 @@ public final class LeaveHold {
 		return env == null ? 0 : env.size;
 	}
 
-	/** Whether the game should leave out the use it is about to make: the crosshair is on the glass close by. */
+	/** Item classes that override {@code use} but do nothing used in the air (they act on water or blocks they are aimed at). */
+	private static final java.util.Set<String> AIR_NO_USE = java.util.Set.of("BucketItem", "MobBucketItem", "SolidBucketItem", "BoatItem",
+			"SpawnEggItem", "PlaceOnWaterBlockItem", "BottleItem", "FireworkRocketItem");
+	private static final java.util.Map<Class<?>, Boolean> OVERRIDES_USE = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * Whether an item does something of its own when used in the air: eaten or drunk, raised (shield), drawn (bow, crossbow,
+	 * trident, spear), looked through, put on (armour), thrown (pearl, snowball, potion), cast, shaken (a globe), opened (a
+	 * book). Such items keep their use at the glass (owner, Dec 7).
+	 */
+	public static boolean hasOwnUse(ItemStack stack) {
+		if (stack.isEmpty()) {
+			return false;
+		}
+		if (stack.getUseAnimation() != ItemUseAnimation.NONE || stack.has(net.minecraft.core.component.DataComponents.CONSUMABLE)
+				|| stack.has(net.minecraft.core.component.DataComponents.BLOCKS_ATTACKS) || stack.has(net.minecraft.core.component.DataComponents.KINETIC_WEAPON)) {
+			return true;
+		}
+		var equippable = stack.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+		if (equippable != null && equippable.swappable()) {
+			return true;
+		}
+		return OVERRIDES_USE.computeIfAbsent(stack.getItem().getClass(), LeaveHold::overridesUse);
+	}
+
+	private static boolean overridesUse(Class<?> c) {
+		for (Class<?> k = c; k != null && k != Item.class; k = k.getSuperclass()) {
+			if (AIR_NO_USE.contains(k.getSimpleName())) {
+				return false;
+			}
+		}
+		try {
+			return c.getMethod("use", Level.class, Player.class, InteractionHand.class).getDeclaringClass() != Item.class;
+		} catch (NoSuchMethodException e) {
+			return false;
+		}
+	}
+
+	private static boolean handsFree(LocalPlayer player) {
+		return !hasOwnUse(player.getMainHandItem()) && !hasOwnUse(player.getOffhandItem());
+	}
+
+	/**
+	 * Whether the game should leave out the use it is about to make: the crosshair is on the glass close by and the hands
+	 * hold nothing with a use of its own (the hold to leave), or the player sneaks with an empty hand (the settings).
+	 */
 	public static boolean blocksUse() {
-		return aim() != null;
+		LocalPlayer player = Minecraft.getInstance().player;
+		if (player == null || aim() == null) {
+			return false;
+		}
+		return player.isSecondaryUseActive() ? player.getMainHandItem().isEmpty() : handsFree(player);
 	}
 
 	/** Each client tick, after the game read its keys. */
@@ -108,17 +173,28 @@ public final class LeaveHold {
 		while (KEY.consumeClick()) {
 			leaveByLook(mc);
 		}
-		boolean down = mc.player != null && mc.gui.screen() == null && mc.options.keyUse.isDown();
+		LocalPlayer player = mc.player;
+		boolean down = player != null && mc.gui.screen() == null && mc.options.keyUse.isDown();
 		Aim now = down ? aim() : null;
+		boolean sneaking = player != null && player.isSecondaryUseActive();
 		if (down && !wasDown) {
-			holding = now != null;   // only a press that began on the glass counts
+			if (now != null && sneaking && player.getMainHandItem().isEmpty()) {
+				Payloads.toServer.accept(new Payloads.OpenSettings(now.room()));   // sneak + use, empty hand: the room's settings
+				settingsAsked++;
+				holding = false;
+			} else {
+				holding = now != null && !sneaking && handsFree(player) && !player.isUsingItem();   // only a press begun on the glass
+			}
 			held = 0;
 			aim = now;
-		} else if (holding && (now == null || now.side() != aim.side())) {
-			holding = false;         // looked away or let go: a new press is needed
+		} else if (holding && (now == null || sneaking || now.side() != aim.side())) {
+			holding = false;   // looked away, sneaked or let go: a new press is needed
 		}
 		if (holding && now != null) {
 			aim = now;
+			if (held % 2 == 0) {
+				chime(mc, now, held / 2);
+			}
 			if (++held >= HOLD_TICKS) {
 				Payloads.toServer.accept(new Payloads.Leave(now.side()));
 				sent++;
@@ -129,6 +205,51 @@ public final class LeaveHold {
 			held = 0;
 		}
 		wasDown = down;
+		hint(mc, player);
+	}
+
+	/** The hold's rising sound: five chimes, each higher, from where the opening grows. */
+	private static void chime(Minecraft mc, Aim at, int step) {
+		Vec3 p = worldPoint(at);
+		mc.level.playLocalSound(p.x, p.y, p.z, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7F, 0.8F + step * 0.22F, false);
+		if (step == HOLD_TICKS / 2 - 1) {
+			mc.level.playLocalSound(p.x, p.y, p.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 0.6F, 1.6F, false);
+		}
+	}
+
+	/** Where on the glass a hold is, in the world. */
+	private static Vec3 worldPoint(Aim at) {
+		int s = size(at.room());
+		double ox = RoomLayout.originX(at.room()), oy = RoomLayout.FLOOR_Y, oz = RoomLayout.originZ(at.room());
+		return switch (at.side()) {
+			case 1 -> new Vec3(ox + at.a(), oy + s, oz + at.b());
+			case 2 -> new Vec3(ox + at.a(), oy + at.b(), oz);
+			case 3 -> new Vec3(ox + at.a(), oy + at.b(), oz + s);
+			case 4 -> new Vec3(ox, oy + at.b(), oz + at.a());
+			default -> new Vec3(ox + s, oy + at.b(), oz + at.a());
+		};
+	}
+
+	/**
+	 * The hint near the glass: shown over the hotbar when the crosshair comes onto the glass, and again every few seconds
+	 * while it stays there. It says how to leave and names the leave key, bound or not.
+	 */
+	private static void hint(Minecraft mc, @Nullable LocalPlayer player) {
+		Aim on = player == null || holding ? null : aim();
+		if (on == null) {
+			hintTicks = 0;
+			return;
+		}
+		if (hintTicks++ % HINT_EVERY != 0) {
+			return;
+		}
+		Component use = mc.options.keyUse.getTranslatedKeyMessage();
+		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : KEY.getTranslatedKeyMessage();
+		Component how = handsFree(player) ? Component.translatable("pocketglobes.hint.hold", use) : Component.translatable("pocketglobes.hint.empty_hand", use);
+		Component line = Component.translatable("pocketglobes.hint.line", how, Component.translatable(KEY.getName()), key);
+		player.sendOverlayMessage(line);
+		lastHint = line.getString();
+		hints++;
 	}
 
 	/** The leave key: out by the side the player looks toward (the roof when looking well up). */
@@ -142,11 +263,12 @@ public final class LeaveHold {
 		sent++;
 	}
 
-	/** The hold under way, for the glass's glow: where, and how far along (0 to 1, eased by the frame), or null. */
+	/** The hold under way, for the glass's opening: where, or null. */
 	public static @Nullable Aim holdAim() {
 		return holding ? aim : null;
 	}
 
+	/** How far along the hold is, 0 to 1, eased by the frame. */
 	public static float progress(float partial) {
 		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : 0;
 	}

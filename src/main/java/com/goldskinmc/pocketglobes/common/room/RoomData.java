@@ -22,12 +22,22 @@ import net.minecraft.world.level.saveddata.SavedDataType;
  * first: leaving goes back up it (Parabox rules).
  */
 public final class RoomData extends SavedData {
-	/** One room: its size and the last globe it was entered through or placed as (where a player with no chain leaves to). */
-	public record Room(int id, int size, Optional<GlobeRef> home) {
+	/**
+	 * One room: its size, the last globe it was entered through or placed as (where a player with no chain leaves to), the
+	 * player who first set its globe down (its owner, who may change its settings) and the name it was given (shown on its
+	 * globe item; empty for none).
+	 */
+	public record Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name) {
 		static final Codec<Room> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.INT.fieldOf("id").forGetter(Room::id),
 				Codec.INT.fieldOf("size").forGetter(Room::size),
-				GlobeRef.CODEC.optionalFieldOf("home").forGetter(Room::home)).apply(i, Room::new));
+				GlobeRef.CODEC.optionalFieldOf("home").forGetter(Room::home),
+				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Room::owner),
+				Codec.STRING.optionalFieldOf("name", "").forGetter(Room::name)).apply(i, Room::new));
+
+		public Room(int id, int size, Optional<GlobeRef> home) {
+			this(id, size, home, Optional.empty(), "");
+		}
 	}
 
 	/** One step of a player's way in: the globe they used and the room it opened. */
@@ -94,7 +104,24 @@ public final class RoomData extends SavedData {
 	public void setHome(int id, GlobeRef home) {
 		Room room = rooms.get(id);
 		if (room != null && !room.home.equals(Optional.of(home))) {
-			rooms.put(id, new Room(id, room.size, Optional.of(home)));
+			rooms.put(id, new Room(id, room.size, Optional.of(home), room.owner, room.name));
+			setDirty();
+		}
+	}
+
+	/** Gives the room an owner if it has none yet: the first player to set its globe down. */
+	public void claim(int id, UUID player) {
+		Room room = rooms.get(id);
+		if (room != null && room.owner.isEmpty()) {
+			rooms.put(id, new Room(id, room.size, room.home, Optional.of(player), room.name));
+			setDirty();
+		}
+	}
+
+	public void setName(int id, String name) {
+		Room room = rooms.get(id);
+		if (room != null && !room.name.equals(name)) {
+			rooms.put(id, new Room(id, room.size, room.home, room.owner, name));
 			setDirty();
 		}
 	}

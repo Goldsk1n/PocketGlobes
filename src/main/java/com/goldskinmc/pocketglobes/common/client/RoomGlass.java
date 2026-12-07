@@ -41,10 +41,12 @@ public final class RoomGlass {
 	private static final float[] RAIL = {25, 14, 37, 15};
 	/** A white texel of the sheet (a glint's), for the flashes. */
 	private static final float[] WHITE = {51.4F, 3.4F, 51.6F, 3.6F};
-	/** Half the width of the patch of glass a hold to leave thins, in blocks. */
-	private static final float HOLD_RADIUS = 0.9F;
-	/** How many faint squares make the hold's glow. */
-	private static final int GLOW_STEPS = 7;
+	/** The opening a hold to leave makes: its radius when the hold is done, its rim's width and the glow either side of it. */
+	private static final float OPENING = 1.05F, RIM = 0.06F, RIM_GLOW = 0.22F;
+	/** Half the side of the square of glass the opening is drawn in. */
+	private static final float OPENING_BOX = OPENING + RIM + RIM_GLOW + 0.05F;
+	/** Segments round the opening. */
+	private static final int OPENING_SEGMENTS = 40;
 	/** How long a flash lasts, in ticks. */
 	private static final int FLASH_TICKS = 16;
 
@@ -145,32 +147,15 @@ public final class RoomGlass {
 		pose.translate(RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
 		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
 			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-			// walls and roof, faces turned inward; where a hold to leave is under way its glass thins (LeaveHold)
+			// walls and roof, faces turned inward; where a hold to leave is under way an opening grows in it (LeaveHold)
 			LeaveHold.Aim hold = LeaveHold.holdAim();
 			float progress = LeaveHold.progress(partial);
 			for (int side = 0; side < 5; side++) {
 				float[] uv = side == 0 ? ROOF : WALL;
-				if (hold != null && hold.room() == room && hold.side() - 1 == side) {
-					float r = HOLD_RADIUS, a0 = Mth.clamp(hold.a() - r, 0, s), a1 = Mth.clamp(hold.a() + r, 0, s);
-					float b0 = Mth.clamp(hold.b() - r, 0, s), b1 = Mth.clamp(hold.b() + r, 0, s);
-					int thin = ARGB.color((int) (ARGB.alpha(glass) * (1 - 0.8F * progress)), 255, 255, 255);
-					rect(p, out, side, s, 0, s, 0, b0, e, uv, glass, glintLight);    // below the patch
-					rect(p, out, side, s, 0, s, b1, s, e, uv, glass, glintLight);    // above it
-					rect(p, out, side, s, 0, a0, b0, b1, e, uv, glass, glintLight);  // beside it
-					rect(p, out, side, s, a1, s, b0, b1, e, uv, glass, glintLight);
-					rect(p, out, side, s, a0, a1, b0, b1, e, uv, thin, glintLight);  // the patch, thinning
+				if (hold != null && hold.room() == room && hold.side() - 1 == side && s > 2 * OPENING_BOX) {
+					opening(p, out, side, s, e, uv, hold, progress, glass, glintLight);
 				} else {
 					rect(p, out, side, s, 0, s, 0, s, e, uv, glass, glintLight);
-				}
-			}
-			if (hold != null && hold.room() == room) {
-				// its glow: nested squares, each faint, so it is brightest in the middle and fades out to the sides, growing
-				// brighter as the hold goes on
-				Flash f = new Flash(room, hold.side() - 1, hold.a(), hold.b(), HOLD_RADIUS, ticks);
-				for (int k = 0; k < GLOW_STEPS; k++) {
-					float r = HOLD_RADIUS * (1.25F - k * (1.05F / GLOW_STEPS));
-					int c = ARGB.color((int) (22 * progress), 235, 248, 255);
-					flash(p, out, f, r, s, e * (2 + k * 0.5F), c, glintLight);
 				}
 			}
 			for (Flash f : FLASHES) {
@@ -201,6 +186,76 @@ public final class RoomGlass {
 			}
 		});
 		pose.popPose();
+	}
+
+	/**
+	 * A side with an opening growing in it from the crosshair: the glass round a square about the hold drawn whole, the glass
+	 * in the square drawn round a circle that widens with the hold, and a bright rim at the circle's edge, soft on both
+	 * sides. Near the side's edges the square keeps inside the side, so the opening sits a little off the crosshair there.
+	 */
+	private static void opening(PoseStack.Pose p, VertexConsumer out, int side, int s, float e, float[] uv, LeaveHold.Aim hold, float progress,
+			int glass, int light) {
+		float h = OPENING_BOX;
+		float ca = Mth.clamp(hold.a(), h, s - h), cb = Mth.clamp(hold.b(), h, s - h);
+		rect(p, out, side, s, 0, s, 0, cb - h, e, uv, glass, light);
+		rect(p, out, side, s, 0, s, cb + h, s, e, uv, glass, light);
+		rect(p, out, side, s, 0, ca - h, cb - h, cb + h, e, uv, glass, light);
+		rect(p, out, side, s, ca + h, s, cb - h, cb + h, e, uv, glass, light);
+		float r = 0.02F + OPENING * progress;   // evenly over the hold
+		int bright = ARGB.color((int) (235 * Math.min(1, progress * 3)), 245, 252, 255);
+		int soft = ARGB.color((int) (130 * Math.min(1, progress * 3)), 225, 242, 255);
+		int none = ARGB.color(0, 225, 242, 255);
+		for (int k = 0; k < OPENING_SEGMENTS; k++) {
+			double t0 = Math.PI * 2 * k / OPENING_SEGMENTS, t1 = Math.PI * 2 * (k + 1) / OPENING_SEGMENTS;
+			float c0 = (float) Math.cos(t0), s0 = (float) Math.sin(t0), c1 = (float) Math.cos(t1), s1 = (float) Math.sin(t1);
+			float q0 = h / Math.max(Math.abs(c0), Math.abs(s0)), q1 = h / Math.max(Math.abs(c1), Math.abs(s1));
+			// the glass from the opening's edge out to the square
+			ring(p, out, side, s, e, uv, ca, cb, c0, s0, c1, s1, r, r, q0, q1, glass, glass, light);
+			// the rim: a soft glow inside it, a bright line, a soft glow outside it (a hair inside the glass, so it shows over it)
+			float rin = Math.max(0.01F, r - RIM_GLOW * 0.6F);
+			ring(p, out, side, s, -e * 2, WHITE, ca, cb, c0, s0, c1, s1, rin, rin, r, r, none, soft, LightCoordsUtil.FULL_BRIGHT);
+			ring(p, out, side, s, -e * 3, WHITE, ca, cb, c0, s0, c1, s1, r, r, r + RIM, r + RIM, bright, bright, LightCoordsUtil.FULL_BRIGHT);
+			ring(p, out, side, s, -e * 2, WHITE, ca, cb, c0, s0, c1, s1, r + RIM, r + RIM, r + RIM + RIM_GLOW, r + RIM + RIM_GLOW, soft, none,
+					LightCoordsUtil.FULL_BRIGHT);
+		}
+	}
+
+	/**
+	 * One segment of a ring on a side, between angles (c0, s0) and (c1, s1) about (ca, cb): from radii {@code i0, i1} (inner
+	 * corners) to {@code o0, o1} (outer), coloured {@code inner} to {@code outer}, {@code d} out from the room's edge.
+	 */
+	private static void ring(PoseStack.Pose p, VertexConsumer out, int side, int s, float d, float[] uv, float ca, float cb, float c0, float s0, float c1,
+			float s1, float i0, float i1, float o0, float o1, int inner, int outer, int light) {
+		float[] a = {ca + c0 * i0, ca + c1 * i1, ca + c1 * o1, ca + c0 * o0};
+		float[] b = {cb + s0 * i0, cb + s1 * i1, cb + s1 * o1, cb + s0 * o0};
+		int[] colour = {inner, inner, outer, outer};
+		quad(p, out, side, s, d, a, b, uv, colour, light);
+	}
+
+	/** A four-cornered piece of a side (corners in its two axes), its texture the side's own there, turned inward. */
+	private static void quad(PoseStack.Pose p, VertexConsumer out, int side, int s, float d, float[] a, float[] b, float[] uv, int[] colour, int light) {
+		float[][] pos = new float[4][];
+		for (int k = 0; k < 4; k++) {
+			pos[k] = switch (side) {
+				case 0 -> new float[] {a[k], s + d, b[k]};
+				case 1 -> new float[] {a[k], b[k], -d};
+				case 2 -> new float[] {a[k], b[k], s + d};
+				case 3 -> new float[] {-d, b[k], a[k]};
+				default -> new float[] {s + d, b[k], a[k]};
+			};
+		}
+		float nx = side == 3 ? 1 : side == 4 ? -1 : 0, ny = side == 0 ? -1 : 0, nz = side == 1 ? 1 : side == 2 ? -1 : 0;
+		float ux = pos[1][0] - pos[0][0], uy = pos[1][1] - pos[0][1], uz = pos[1][2] - pos[0][2];
+		float vx = pos[3][0] - pos[0][0], vy = pos[3][1] - pos[0][1], vz = pos[3][2] - pos[0][2];
+		float cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+		boolean flip = cx * nx + cy * ny + cz * nz < 0;
+		boolean back = side == 2 || side == 3;
+		for (int n = 0; n < 4; n++) {
+			int k = flip ? 3 - n : n;
+			float u = Mth.lerp((back ? s - a[k] : a[k]) / s, uv[0], uv[2]), v = Mth.lerp(b[k] / s, uv[3], uv[1]);
+			out.addVertex(p, pos[k][0], pos[k][1], pos[k][2]).setColor(colour[k]).setUv(u / 64.0F, v / 64.0F).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(light).setNormal(p, nx, ny, nz);
+		}
 	}
 
 	/**

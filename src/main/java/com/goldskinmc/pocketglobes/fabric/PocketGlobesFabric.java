@@ -50,6 +50,11 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.clientboundPlay().register(RoomRates.TYPE, RoomRates.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Rules.TYPE, Payloads.Rules.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.Leave.TYPE, Payloads.Leave.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.Settings.TYPE, Payloads.Settings.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.OpenSettings.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(context.player(), payload.room()));
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.SettingsChange.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.Leave.TYPE,
 				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(context.player(), payload.side()));
 		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);
@@ -61,6 +66,11 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 	@Override
 	public void send(ServerPlayer player, CustomPacketPayload payload) {
 		ServerPlayNetworking.send(player, payload);
+	}
+
+	@Override
+	public java.nio.file.Path configDir() {
+		return net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
 	}
 
 	@Override

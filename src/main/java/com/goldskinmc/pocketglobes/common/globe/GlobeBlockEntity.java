@@ -81,6 +81,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		if (id != null) {
 			room = id;
 		}
+		components.get(net.minecraft.core.component.DataComponents.ITEM_NAME);   // read, so not kept: the name comes from the room when dropped
 	}
 
 	@Override
@@ -88,6 +89,15 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		super.collectImplicitComponents(components);
 		if (room > 0) {
 			components.set(PocketGlobes.ROOM.get(), room);
+			// the room's name on the item (its settings screen names it); only the server knows it
+			if (level instanceof net.minecraft.server.level.ServerLevel server) {
+				String name = com.goldskinmc.pocketglobes.common.room.RoomData.get(server.getServer()).room(room)
+						.map(com.goldskinmc.pocketglobes.common.room.RoomData.Room::name).orElse("");
+				if (!name.isEmpty()) {
+					components.set(net.minecraft.core.component.DataComponents.ITEM_NAME,
+							net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.named", name));
+				}
+			}
 		}
 	}
 

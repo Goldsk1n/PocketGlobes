@@ -40,6 +40,8 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onOutsideEntities = OutsideView::onEntities;
 		Payloads.onRules = p -> com.goldskinmc.pocketglobes.common.room.RoomShellBlock.clientWalkOut = p.walkOut();
 		Payloads.toServer = ClientPlayNetworking::send;
+		Payloads.onSettings = com.goldskinmc.pocketglobes.common.client.RoomSettingsScreen::onSettings;
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.Settings.TYPE, (payload, context) -> Payloads.onSettings.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Rules.TYPE, (payload, context) -> Payloads.onRules.accept(payload));
 		net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(com.goldskinmc.pocketglobes.common.client.LeaveHold.KEY);
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));

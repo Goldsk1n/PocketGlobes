@@ -61,6 +61,7 @@ public final class SwapGesture {
 				stack.set(PocketGlobes.ROOM.get(), room);
 				// the room takes the box it swaps in, and the biome that box stood in
 				com.goldskinmc.pocketglobes.common.env.RoomEnvServer.biomeFrom(player.level().getServer(), room, player.level(), clicked.above());
+				com.goldskinmc.pocketglobes.common.room.RoomData.get(player.level().getServer()).claim(room, player.getUUID());
 				plan = Swap.Plan.of(room, size, player.level().dimension(), clicked, facing);
 			}
 			if (Swap.run(player.level().getServer(), plan, player)) {

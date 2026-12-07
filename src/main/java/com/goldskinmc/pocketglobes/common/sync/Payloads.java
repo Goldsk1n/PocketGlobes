@@ -9,8 +9,8 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * The mod's packets. All go server to client but {@link Leave}. Each loader registers them and hands them to
- * {@code ClientRooms} (or, for {@link Leave}, to {@code Rooms.leaveBy}).
+ * The mod's packets. All go server to client but {@link Leave}, {@link OpenSettings} and {@link SettingsChange}. Each loader
+ * registers them and hands them on ({@code ClientRooms}, {@code Rooms.leaveBy}, {@code RoomSettings}).
  */
 public final class Payloads {
 	/** Set by the client's entry point; a dedicated server never receives these packets, so they stay no-ops there. */
@@ -32,6 +32,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<Rules> onRules = p -> {
 	};
+	public static java.util.function.Consumer<Settings> onSettings = p -> {
+	};
 	/** Sends a packet to the server; set by the client's entry point. */
 	public static java.util.function.Consumer<CustomPacketPayload> toServer = p -> {
 	};
@@ -41,6 +43,64 @@ public final class Payloads {
 		public static final Type<Leave> TYPE = new Type<>(PocketGlobes.id("leave"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Leave> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
 				.map(Leave::new, Leave::side);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** Client to server: the player asks for the settings of the room they stand in (sneak + use on its glass). */
+	public record OpenSettings(int room) implements CustomPacketPayload {
+		public static final Type<OpenSettings> TYPE = new Type<>(PocketGlobes.id("open_settings"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, OpenSettings> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
+				.map(OpenSettings::new, OpenSettings::room);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** Client to server: one change made on a room's settings screen; {@code key} names the setting, {@code value} its new value. */
+	public record SettingsChange(int room, String key, String value) implements CustomPacketPayload {
+		public static final Type<SettingsChange> TYPE = new Type<>(PocketGlobes.id("settings_change"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, SettingsChange> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, SettingsChange::room, ByteBufCodecs.stringUtf8(32), SettingsChange::key, ByteBufCodecs.stringUtf8(256),
+				SettingsChange::value, SettingsChange::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * A room's settings as its settings screen shows them, sent when the screen is asked for ({@code open}: open it) and
+	 * after every change. {@code weather}: clear, rain, snow or thunder; {@code follows}: the world or room its time and
+	 * weather follow, empty when it has its own; {@code achieved}: the rate it ran at, as the room commands put it.
+	 */
+	public record Settings(boolean open, int room, int size, String name, boolean canEdit, boolean ownSky, String follows, int timeOfDay,
+			boolean stopped, String weather, String biome, boolean biomeHere, String rate, String maxRate, String achieved) implements CustomPacketPayload {
+		public static final Type<Settings> TYPE = new Type<>(PocketGlobes.id("settings"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Settings> CODEC = StreamCodec.of((buf, v) -> {
+			buf.writeBoolean(v.open);
+			buf.writeVarInt(v.room);
+			buf.writeVarInt(v.size);
+			buf.writeUtf(v.name);
+			buf.writeBoolean(v.canEdit);
+			buf.writeBoolean(v.ownSky);
+			buf.writeUtf(v.follows);
+			buf.writeVarInt(v.timeOfDay);
+			buf.writeBoolean(v.stopped);
+			buf.writeUtf(v.weather);
+			buf.writeUtf(v.biome);
+			buf.writeBoolean(v.biomeHere);
+			buf.writeUtf(v.rate);
+			buf.writeUtf(v.maxRate);
+			buf.writeUtf(v.achieved);
+		}, buf -> new Settings(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
+				buf.readVarInt(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readUtf()));
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
