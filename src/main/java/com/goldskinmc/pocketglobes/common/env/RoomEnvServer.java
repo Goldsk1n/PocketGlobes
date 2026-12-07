@@ -292,6 +292,7 @@ public final class RoomEnvServer {
 					bolt.snapTo(Vec3.atBottomCenterOf(pos));
 					bolt.setVisualOnly(trap);
 					pocket.addFreshEntity(bolt);
+					com.goldskinmc.pocketglobes.common.sound.GlobeSounds.thunder(pocket, Vec3.atBottomCenterOf(pos));   // a faint rumble by the globe
 				}
 				strikes++;
 				return null;

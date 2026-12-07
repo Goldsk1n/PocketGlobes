@@ -2,6 +2,10 @@ package com.goldskinmc.pocketglobes.common.mixin;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.LightningTargets;
+import com.goldskinmc.pocketglobes.common.sound.GlobeSounds;
+import net.minecraft.core.Holder;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvs;
 import com.goldskinmc.pocketglobes.common.env.RoomSleep;
@@ -108,6 +112,25 @@ abstract class ServerLevelMixin implements LightningTargets {
 	@Inject(method = "wakeUpAllPlayers", at = @At("TAIL"))
 	private void pocketglobes$wakeFollowers(CallbackInfo ci) {
 		RoomSleep.wake((ServerLevel) (Object) this);
+	}
+
+	/** Sounds through a globe's glass ({@link GlobeSounds}): positional sounds, sounds following an entity, blocks broken. */
+	@Inject(method = "playSeededSound(Lnet/minecraft/world/entity/Entity;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V", at = @At("TAIL"))
+	private void pocketglobes$soundAt(Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume,
+			float pitch, long seed, CallbackInfo ci) {
+		GlobeSounds.played((ServerLevel) (Object) this, except, x, y, z, sound, source, volume, pitch, seed);
+	}
+
+	@Inject(method = "playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+			at = @At("TAIL"))
+	private void pocketglobes$soundOf(Entity except, Entity from, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed,
+			CallbackInfo ci) {
+		GlobeSounds.played((ServerLevel) (Object) this, except, from.getX(), from.getY(), from.getZ(), sound, source, volume, pitch, seed);
+	}
+
+	@Inject(method = "levelEvent", at = @At("TAIL"))
+	private void pocketglobes$levelEvent(Entity source, int type, BlockPos pos, int data, CallbackInfo ci) {
+		GlobeSounds.levelEvent((ServerLevel) (Object) this, source, type, pos, data);
 	}
 
 	@Inject(method = "tickPrecipitation", at = @At("HEAD"), cancellable = true)
