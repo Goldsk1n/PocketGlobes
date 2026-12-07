@@ -4,6 +4,7 @@
 	"package": "com.goldskinmc.pocketglobes.common.time.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+		"BrainScheduleMixin",
 		"LevelBlockEntityMixin",
 		"LevelEntityTickMixin",
 		"LevelTicksAccess",
