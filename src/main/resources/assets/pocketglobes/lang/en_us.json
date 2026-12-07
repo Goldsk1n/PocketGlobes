@@ -46,6 +46,7 @@
   "pocketglobes.settings.room": "Room %s, %s³",
   "pocketglobes.settings.look_only": "You may look but not change it",
   "pocketglobes.settings.refused": "You may not change this room's settings",
+  "pocketglobes.settings.protected": "This globe stands where you may not use it, so you may not change its room",
   "pocketglobes.settings.name": "Name",
   "pocketglobes.settings.name_hint": "Room name: shown on its globe",
   "pocketglobes.settings.sky": "Sky",

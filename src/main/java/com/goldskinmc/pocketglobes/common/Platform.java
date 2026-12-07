@@ -21,4 +21,11 @@ public interface Platform {
 	 * and protection mods veto. Nothing is broken.
 	 */
 	boolean mayBreak(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state);
+
+	/**
+	 * Whether the player may use (right-click) this block here, as far as other mods say: the loader's block-use event,
+	 * which claim and protection mods (Open Parties and Claims, FTB Chunks) veto, fired as a use of the block's top with
+	 * the main hand. Handlers other than vetoes run as for a real use; the block's own use does not.
+	 */
+	boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos);
 }

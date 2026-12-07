@@ -83,4 +83,12 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		return !player.blockActionRestricted(level, pos, player.gameMode.getGameModeForPlayer())
 				&& PlayerBlockBreakEvents.BEFORE.invoker().beforeBlockBreak(level, player, pos, state, level.getBlockEntity(pos));
 	}
+
+	@Override
+	public boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos) {
+		var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
+		var result = net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker()
+				.interact(player, level, net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+		return !(result instanceof net.minecraft.world.InteractionResult.Fail);
+	}
 }

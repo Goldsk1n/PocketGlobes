@@ -234,9 +234,10 @@ public final class RoomSettingsScreen extends Screen {
 
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-		// no blur: a dark panel under the settings, the room seen round it
+		// no blur: a panel of one even tint (at 70% the sky, the ground and the globes behind showed through as bands, owner
+		// Dec 7), the room seen beside it
 		if (root != null) {
-			graphics.fill(0, 0, root.getX() + root.getWidth() + 10, height, 0xB0101014);
+			graphics.fill(0, 0, root.getX() + root.getWidth() + 10, height, 0xF0141418);
 		}
 	}
 

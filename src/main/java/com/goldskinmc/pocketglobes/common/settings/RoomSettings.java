@@ -31,8 +31,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * A room's settings screen, server side (owner, Dec 7): its name (shown on its globe item), whether its sky follows the
  * world outside, time presets and stopping its clock, weather, biome (from where its globe stands, or any biome), and its
- * rate with the rate it ran at. Anyone may look; who may change is the server's ({@link ServerConfig}): by default the
- * room's owner (who first set its globe down) and operators. Opened by sneak + use with an empty hand on its globe, or from
+ * rate with the rate it ran at. Anyone may look; who may change is the server's ({@link ServerConfig}): everyone (the
+ * default), the room's owner (who first set its globe down) and operators, or operators; and never where a claim or
+ * protection mod keeps the player from using the globe's block. Opened by sneak + use with an empty hand on its globe, or from
  * inside on its glass. Every change goes through the same calls as the room commands.
  */
 public final class RoomSettings {
@@ -44,7 +45,7 @@ public final class RoomSettings {
 	private static final int WEATHER_TICKS = -1;
 
 	/** Changes made, refused, for tests. */
-	public static int changes, refused;
+	public static int changes, refused, refusedByClaim;
 	/** When each room's rate was last set from the screen, in server ticks: the rate it ran at still counts the old one a while. */
 	private static final java.util.Map<Integer, Integer> rateSetAt = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -73,6 +74,27 @@ public final class RoomSettings {
 		};
 	}
 
+	/**
+	 * Whether a claim or protection mod keeps the player from using the room's globe where it is placed: the change goes
+	 * through the same check as a right-click on the globe ({@code Platform.mayUse}), and spawn protection. A held globe,
+	 * or one that is nowhere, has no place to protect.
+	 */
+	public static boolean protectedFrom(ServerPlayer player, int room) {
+		MinecraftServer server = player.level().getServer();
+		Optional<GlobeRef> home = RoomData.get(server).room(room).flatMap(RoomData.Room::home);
+		if (home.isEmpty() || home.get().placed().isEmpty()) {
+			return false;
+		}
+		var at = home.get().placed().get();
+		ServerLevel level = server.getLevel(at.dimension());
+		return level != null && (!player.mayInteract(level, at.pos()) || !PocketGlobes.platform.mayUse(player, level, at.pos()));
+	}
+
+	/** Whether the player may change the room's settings now: the server's rule, and no claim in the way. */
+	public static boolean mayChange(ServerPlayer player, int room) {
+		return canEdit(player, room) && !protectedFrom(player, room);
+	}
+
 	public static Payloads.@Nullable Settings state(ServerPlayer player, int room, boolean open) {
 		MinecraftServer server = player.level().getServer();
 		Optional<RoomData.Room> found = RoomData.get(server).room(room);
@@ -91,7 +113,7 @@ public final class RoomSettings {
 		String ran = achieved == null ? "" : RateReport.factor(achieved.factor()) + " over " + Math.max(1, achieved.ticks() / 20) + " s";
 		GlobeStand at = globeStands(server, room);
 		String biomeFrom = at != null && at.level().getBiome(at.pos()).is(env.biome) ? "here" : "chosen";
-		return new Payloads.Settings(open, room, env.size, found.get().name(), canEdit(player, room), env.ownSky, follows,
+		return new Payloads.Settings(open, room, env.size, found.get().name(), mayChange(player, room), env.ownSky, follows,
 				(int) Math.floorMod(env.clock.dayTime(), 24000L), env.clock.isPaused(), weather, env.biome.identifier().toString(),
 				at != null, biomeFrom, asked.id(), ServerConfig.maxRate().id(), ran, why(server, room, asked, achieved));
 	}
@@ -129,6 +151,12 @@ public final class RoomSettings {
 			refused++;
 			if (connected) {
 				player.sendSystemMessage(Component.translatable("pocketglobes.settings.refused"));
+			}
+		} else if (protectedFrom(player, room)) {
+			refused++;
+			refusedByClaim++;
+			if (connected) {
+				player.sendSystemMessage(Component.translatable("pocketglobes.settings.protected"));
 			}
 		} else if (apply(server, room, change.key(), change.value())) {
 			changes++;

@@ -111,4 +111,10 @@ public final class PocketGlobesNeoForge implements Platform {
 	public boolean mayBreak(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState state) {
 		return !CommonHooks.fireBlockBreak(level, player.gameMode.getGameModeForPlayer(), player, pos, state).isCanceled();
 	}
+
+	@Override
+	public boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos) {
+		var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
+		return !CommonHooks.onRightClickBlock(player, net.minecraft.world.InteractionHand.MAIN_HAND, pos, hit).isCanceled();
+	}
 }

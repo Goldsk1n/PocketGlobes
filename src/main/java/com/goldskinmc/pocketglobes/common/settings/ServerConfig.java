@@ -18,14 +18,14 @@ import java.util.Properties;
  * the server runs. Commands are for operators and are not limited by it.
  */
 public final class ServerConfig {
-	/** Who may change a room's settings: anyone, its owner and operators, or operators only. */
+	/** Who may change a room's settings: anyone (the default, owner Dec 7), its owner and operators, or operators only. */
 	public enum Editors {
 		EVERYONE, OWNER, OPERATORS
 	}
 
 	public static final String FILE = "pocketglobes-server.properties";
 
-	private static volatile Editors editors = Editors.OWNER;
+	private static volatile Editors editors = Editors.EVERYONE;
 	private static volatile Rate maxRate = Rate.QUADRUPLE;
 	private static long checkedAt;
 	private static long modified = -1;
@@ -73,7 +73,7 @@ public final class ServerConfig {
 			try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
 				p.load(in);
 			}
-			editors = parse(p.getProperty("settings_editors", "owner"));
+			editors = parse(p.getProperty("settings_editors", "everyone"));
 			maxRate = Rate.byId(p.getProperty("max_rate", "quadruple").trim().toLowerCase(Locale.ROOT)).orElse(Rate.QUADRUPLE);
 			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id());
 		} catch (IOException e) {
@@ -87,7 +87,7 @@ public final class ServerConfig {
 				return e;
 			}
 		}
-		return Editors.OWNER;
+		return Editors.EVERYONE;
 	}
 
 	private static void write(Path file) throws IOException {
@@ -98,8 +98,9 @@ public final class ServerConfig {
 
 					# Who may change a room's settings from its settings screen (sneak + use with an empty hand on its globe or,
 					# inside, on its glass): everyone, owner (the player who first set its globe down, and operators) or operators.
-					# Anyone may look at them.
-					settings_editors=owner
+					# Anyone may look at them. Where a claim or protection mod refuses a player the use of the globe's block, they
+					# may not change it either.
+					settings_editors=everyone
 
 					# The fastest rate the settings screen offers: frozen, quarter, half, normal, double or quadruple.
 					# Operators' commands are not limited by it.
