@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Inside a room with a fixed sky in the world's look ({@link RoomEnv#fixed}): the sky dome of the world round its globe, so a
+ * Inside a room with a fixed sky ({@link RoomEnv#fixed}): the sky dome of the world round its globe, so a
  * room in the Nether has none (its haze only) and one in the End the End's.
  */
 @Mixin(SkyRenderer.class)
@@ -23,7 +23,7 @@ abstract class SkyRendererMixin {
 	@WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/dimension/DimensionType;skybox()Lnet/minecraft/world/level/dimension/DimensionType$Skybox;"))
 	private DimensionType.Skybox pocketglobes$roomSkybox(DimensionType type, Operation<DimensionType.Skybox> original, ClientLevel level,
 			float partialTicks, Camera camera, SkyRenderState state) {
-		if (level.dimension() == PocketGlobes.POCKET && RoomEnv.look != RoomEnv.Look.NOON) {
+		if (level.dimension() == PocketGlobes.POCKET) {
 			RoomEnv env = RoomEnvs.CLIENT.at(camera.position().x, camera.position().z);
 			RoomEnv.FixedSky fixed = env == null || env.ownSky ? null : env.fixed;
 			if (fixed != null) {

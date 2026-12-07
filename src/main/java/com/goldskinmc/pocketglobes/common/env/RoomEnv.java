@@ -42,8 +42,9 @@ public final class RoomEnv {
 	public volatile boolean ownSky;
 	/**
 	 * For a room that follows a world with no night (the Nether, the End: its beds never sleep): that world's dimension type
-	 * and the biome round its globe. Its sky then stands still ({@link Look}), as its beds refuse: no night outside, none in
-	 * here. Null otherwise.
+	 * and the biome round its globe. Its sky then stands still, as its beds refuse: no night outside, none in here. It takes
+	 * that world's sky dome, sky and fog colours and clouds with full daylight, so plants grow (owner's pick of three looks, Dec 6:
+	 * docs/snow-globes-fixed-sky-looks.png), and the day's rules (villagers, burning, bees) read noon. Null otherwise.
 	 */
 	public volatile @Nullable FixedSky fixed;
 	/** Counts refreshes, so client caches know when values moved. */
@@ -51,33 +52,22 @@ public final class RoomEnv {
 	private volatile @Nullable EnvironmentAttributeSystem system;
 	private @Nullable RegistryAccess builtWith;
 	private @Nullable FixedSky builtFixed;
-	private @Nullable Look builtLook;
 
 	/** The world whose look a fixed sky takes: its dimension type and the biome where the globe stands. */
 	public record FixedSky(ResourceKey<DimensionType> dimension, ResourceKey<Biome> biome) {
 	}
 
-	/**
-	 * What a fixed sky looks like (being chosen, Dec 6; {@link #look}): the room's own sky held at noon; the world's own sky
-	 * and light (the Nether's haze in its biome's colour, dim; the End's sky); or the world's sky with daylight, so plants
-	 * still grow. Every look holds the room's day-dependent rules (villagers, burning, bees) at noon.
-	 */
-	public enum Look {
-		NOON, WORLD, WORLD_LIT
-	}
-
-	public static volatile Look look = Look.WORLD_LIT;
-
 	/** A clock standing at noon, which fixed skies read their timelines through. */
 	private static final RoomClock NOON = new RoomClock(6000, 0, true);
 
-	/** What the world's look sets in a fixed sky: its colours, and (in {@link Look#WORLD}) its light. */
-	private static final Set<EnvironmentAttribute<?>> COLOURS = Set.of(EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.FOG_START_DISTANCE,
-			EnvironmentAttributes.FOG_END_DISTANCE, EnvironmentAttributes.SKY_FOG_END_DISTANCE, EnvironmentAttributes.SKY_COLOR,
+	/**
+	 * What a fixed sky takes from its world: the sky, fog and cloud colours and the clouds; not the light (a room keeps
+	 * daylight) and not the fog's distances: the world round the globe is drawn giant through the walls, and the Nether's
+	 * 96-block fog hid all but its nearest four blocks.
+	 */
+	private static final Set<EnvironmentAttribute<?>> COLOURS = Set.of(EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.SKY_COLOR,
 			EnvironmentAttributes.SUNRISE_SUNSET_COLOR, EnvironmentAttributes.CLOUD_COLOR, EnvironmentAttributes.CLOUD_HEIGHT,
 			EnvironmentAttributes.STAR_BRIGHTNESS);
-	private static final Set<EnvironmentAttribute<?>> LIGHT = Set.of(EnvironmentAttributes.SKY_LIGHT_COLOR, EnvironmentAttributes.SKY_LIGHT_FACTOR,
-			EnvironmentAttributes.SKY_LIGHT_LEVEL, EnvironmentAttributes.AMBIENT_LIGHT_COLOR);
 
 	public RoomEnv(int room, int size, RoomClock clock, RoomWeather weather) {
 		this.room = room;
@@ -94,8 +84,7 @@ public final class RoomEnv {
 	/** Builds the system, again when the registries changed (a new connection or server). */
 	public void build(RegistryAccess registries) {
 		FixedSky f = fixed;
-		Look l = look;
-		if (system != null && builtWith == registries && java.util.Objects.equals(builtFixed, f) && (f == null || builtLook == l)) {
+		if (system != null && builtWith == registries && java.util.Objects.equals(builtFixed, f)) {
 			return;
 		}
 		EnvironmentAttributeSystem.Builder builder = EnvironmentAttributeSystem.builder();
@@ -110,9 +99,9 @@ public final class RoomEnv {
 		for (Holder<Timeline> timeline : dimension.timelines()) {
 			builder.addTimelineLayer(timeline, clocks);
 		}
-		if (f != null && l != Look.NOON) {
-			registries.lookupOrThrow(Registries.DIMENSION_TYPE).get(f.dimension()).ifPresent(t -> addLook(builder, t.value().attributes(), l, true));
-			registries.lookupOrThrow(Registries.BIOME).get(f.biome()).ifPresent(b -> addLook(builder, b.value().getAttributes(), l, false));
+		if (f != null) {
+			registries.lookupOrThrow(Registries.DIMENSION_TYPE).get(f.dimension()).ifPresent(t -> addLook(builder, t.value().attributes(), true));
+			registries.lookupOrThrow(Registries.BIOME).get(f.biome()).ifPresent(b -> addLook(builder, b.value().getAttributes(), false));
 		}
 		WeatherAttributes.addBuiltinLayers(builder, new WeatherAttributes.WeatherAccess() {
 			@Override
@@ -127,24 +116,17 @@ public final class RoomEnv {
 		});
 		builtWith = registries;
 		builtFixed = f;
-		builtLook = l;
 		system = builder.build();
 		refresh();
 	}
 
 	/**
-	 * The world's colours (and in {@link Look#WORLD} its light) over the room's noon. For the world's dimension
-	 * ({@code whole}) what it leaves unset goes back to the game's default, as in that world (the End has no clouds); a
-	 * biome only adds what it sets.
+	 * The world's colours over the room's noon. For the world's dimension ({@code whole}) what it leaves unset goes back to
+	 * the game's default, as in that world (the End has no clouds); a biome only adds what it sets.
 	 */
-	private static void addLook(EnvironmentAttributeSystem.Builder builder, EnvironmentAttributeMap map, Look look, boolean whole) {
+	private static void addLook(EnvironmentAttributeSystem.Builder builder, EnvironmentAttributeMap map, boolean whole) {
 		for (EnvironmentAttribute<?> attribute : COLOURS) {
 			addOne(builder, attribute, map, whole);
-		}
-		if (look == Look.WORLD) {
-			for (EnvironmentAttribute<?> attribute : LIGHT) {
-				addOne(builder, attribute, map, whole);
-			}
 		}
 	}
 
