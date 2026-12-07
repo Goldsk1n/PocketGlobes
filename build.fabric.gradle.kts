@@ -17,7 +17,9 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(prop("java").toInt())
 val devMods: Map<String, List<String>> = mapOf(
 	"dev_sodium" to listOf("maven.modrinth:sodium:B2hHu7Uv"),
 	"dev_iris" to listOf("maven.modrinth:sodium:bAZQdGpg", "maven.modrinth:iris:vTN4NRGW"),
-	"dev_spark" to listOf("maven.modrinth:spark:e3hsPc1o")
+	"dev_spark" to listOf("maven.modrinth:spark:e3hsPc1o"),
+	// Create Fly 26.3-6.0.9-3, the Fabric port of Create (the only Create on 26.3): Create machines in rooms
+	"dev_create" to listOf("maven.modrinth:create-fly:uVANN3XY")
 )
 
 repositories {
