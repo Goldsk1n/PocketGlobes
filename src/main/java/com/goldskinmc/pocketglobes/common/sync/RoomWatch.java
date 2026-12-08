@@ -40,6 +40,10 @@ public final class RoomWatch {
 	private static final Map<Integer, Integer> capturedAt = new HashMap<>();
 	private static final Map<UUID, Map<Integer, Integer>> sentVersions = new HashMap<>();
 	private static final Map<UUID, Set<Integer>> watching = new HashMap<>();
+	/** The rooms' creatures' synced data each player has. */
+	static final SnapData DATA = new SnapData();
+	/** The most creatures sent from one room. */
+	public static final int MAX_ENTITIES = 64;
 	/** Bytes sent per kind, for the tests' G4 (data only to players who can see it). */
 	public static long snapshotBytes, entityBytes, snapshotsSent;
 
@@ -56,6 +60,8 @@ public final class RoomWatch {
 			}
 			watching.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentVersions.keySet().removeIf(id -> !watching.containsKey(id));
+			DATA.retainPlayers(watching.keySet());
+			watching.forEach(DATA::retainViews);
 			Set<Integer> all = new HashSet<>();
 			watching.values().forEach(all::addAll);
 			for (int room : all) {
@@ -73,11 +79,18 @@ public final class RoomWatch {
 			}
 		}
 		// Entities every tick, for loaded rooms someone watches
-		Map<Integer, List<EntitySnap>> entities = new HashMap<>();
+		Map<Integer, List<Entity>> entities = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			for (int room : watching.getOrDefault(player.getUUID(), Set.of())) {
-				List<EntitySnap> list = entities.computeIfAbsent(room, r -> entitiesIn(pocket, r));
-				if (list != null) {
+				List<Entity> found = entities.computeIfAbsent(room, r -> entitiesIn(pocket, r));
+				if (found != null) {
+					BlockPos o = Rooms.origin(room);
+					SnapData.Pass pass = DATA.pass(player.getUUID(), room);
+					List<EntitySnap> list = new ArrayList<>(found.size());
+					for (Entity e : found) {
+						list.add(pass.attach(e, EntitySnap.of(e, o), now));
+					}
+					pass.end();
 					send(player, new Payloads.Entities(room, now, list), false);
 				}
 			}
@@ -213,8 +226,8 @@ public final class RoomWatch {
 		return pocket.isLoaded(o) && pocket.isLoaded(o.offset(size - 1, 0, size - 1));
 	}
 
-	/** The room's entities in room-local blocks, or null while the room is not loaded. */
-	private static List<EntitySnap> entitiesIn(ServerLevel pocket, int room) {
+	/** The room's entities, at most {@link #MAX_ENTITIES}, or null while the room is not loaded. */
+	private static List<Entity> entitiesIn(ServerLevel pocket, int room) {
 		RoomSnapshot snapshot = latest.get(room);
 		if (snapshot == null || !loaded(pocket, room, snapshot.size())) {
 			return null;
@@ -222,10 +235,10 @@ public final class RoomWatch {
 		BlockPos o = Rooms.origin(room);
 		int s = snapshot.size();
 		AABB box = new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + s, o.getY() + s, o.getZ() + s);
-		List<EntitySnap> out = new ArrayList<>();
+		List<Entity> out = new ArrayList<>();
 		for (Entity e : pocket.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible())) {
-			out.add(EntitySnap.of(e, o));
-			if (out.size() >= 128) {
+			out.add(e);
+			if (out.size() >= MAX_ENTITIES) {
 				break;
 			}
 		}
@@ -246,6 +259,7 @@ public final class RoomWatch {
 		capturedAt.clear();
 		sentVersions.clear();
 		watching.clear();
+		DATA.clear();
 		snapshotBytes = entityBytes = snapshotsSent = 0;
 		bytesTo.clear();
 	}

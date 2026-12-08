@@ -27,6 +27,7 @@ public final class ServerConfig {
 
 	private static volatile Editors editors = Editors.EVERYONE;
 	private static volatile Rate maxRate = Rate.QUADRUPLE;
+	private static volatile boolean outsideSimulation = true;
 	private static long checkedAt;
 	private static long modified = -1;
 
@@ -38,6 +39,19 @@ public final class ServerConfig {
 	public static Rate maxRate() {
 		refresh();
 		return maxRate;
+	}
+
+	/** Whether the world round a globe runs while someone is inside its room (on by default, owner Dec 8). */
+	public static boolean outsideSimulation() {
+		refresh();
+		return outsideSimulation;
+	}
+
+	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
+	public static void setOutsideSimulation(boolean on) {
+		refresh();
+		outsideSimulation = on;
+		checkedAt = System.currentTimeMillis() + 1_000_000_000L;
 	}
 
 	/** For tests: set the values as if read from the file (the file is not touched). */
@@ -75,7 +89,9 @@ public final class ServerConfig {
 			}
 			editors = parse(p.getProperty("settings_editors", "everyone"));
 			maxRate = Rate.byId(p.getProperty("max_rate", "quadruple").trim().toLowerCase(Locale.ROOT)).orElse(Rate.QUADRUPLE);
-			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id());
+			outsideSimulation = !p.getProperty("outside_simulation", "true").trim().equalsIgnoreCase("false");
+			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}", editors.name().toLowerCase(Locale.ROOT),
+					maxRate.id(), outsideSimulation ? "on" : "off");
 		} catch (IOException e) {
 			PocketGlobes.LOG.warn("could not read {}: {}", file, e.toString());
 		}
@@ -105,6 +121,11 @@ public final class ServerConfig {
 					# The fastest rate the settings screen offers: frozen, quarter, half, normal, double or quadruple.
 					# Operators' commands are not limited by it.
 					max_rate=quadruple
+
+					# Whether the world round a globe keeps running while someone is inside its room, as it would with a player
+					# standing at the globe: creatures move, crops grow, furnaces smelt, water flows. Only the few chunks seen from
+					# inside run, and nothing spawns there. With false they stand still until someone comes out.
+					outside_simulation=true
 					""");
 		}
 	}

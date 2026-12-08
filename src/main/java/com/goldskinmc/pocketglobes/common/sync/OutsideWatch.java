@@ -82,8 +82,10 @@ public final class OutsideWatch {
 	private static final Map<UUID, Integer> sentEntities = new HashMap<>();
 	/** For each player, what each creature's equipment was when last sent to them (a hash), so it goes only when it changed. */
 	private static final Map<UUID, Map<Integer, Integer>> sentEquipment = new HashMap<>();
-	/** The most creatures sent round one globe. */
-	private static final int MAX_ENTITIES = 128;
+	/** The most creatures sent round one globe, nearest first. */
+	public static final int MAX_ENTITIES = 64;
+	/** The creatures' synced data each player has (view 0: the outside). */
+	static final SnapData DATA = new SnapData();
 	public static long captureNanos;
 
 	public static void tick(MinecraftServer server) {
@@ -98,6 +100,7 @@ public final class OutsideWatch {
 		Map<Integer, Keep> kept = new HashMap<>();
 		// first the area each room needs: as far as the farthest-seeing player inside it sees
 		Map<Integer, Integer> radii = new HashMap<>();
+		boolean sim = com.goldskinmc.pocketglobes.common.settings.ServerConfig.outsideSimulation();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			int room = roomOf(player);
 			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
@@ -115,6 +118,7 @@ public final class OutsideWatch {
 				entityOrigin.remove(id);
 				sentEntities.remove(id);
 				sentEquipment.remove(id);
+				DATA.forget(id, 0);
 				continue;
 			}
 			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
@@ -123,13 +127,21 @@ public final class OutsideWatch {
 			}
 			Spot spot = spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
 			if (spot == null) {
+				// the globe just left its place (taken, put in a chest, dropped): its chunks stay a while, to be searched
+				Held held = tickets.get(room);
+				int since = missingSince.computeIfAbsent(room, r -> now);
+				if (held != null && now - since < MISSING_KEEP_TICKS) {
+					kept.put(room, held.keep);
+				}
 				continue;
 			}
+			missingSince.remove(room);
 			Captured c = latest.get(room);
 			int radius = radii.getOrDefault(room, MIN_RADIUS);
 			// a held globe's ticket moves only with its cube: its holder may be a creature nobody else keeps loaded
 			BlockPos keep = spot.holder != null && c != null && c.dimension == spot.level.dimension() ? c.centre : spot.centre;
-			kept.put(room, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius));
+			kept.put(room, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius, sim));
+			lastSeen.put(room, GlobalPos.of(spot.level.dimension(), spot.centre));
 			if (!spot.level.isLoaded(spot.centre)) {
 				continue;   // loading: the ticket below was put on it last time, or is put on it now
 			}
@@ -151,6 +163,7 @@ public final class OutsideWatch {
 				if (last == null || last.room() != room) {
 					entityOrigin.put(id, c.min);
 					sentEquipment.remove(id);   // the client drops its stand-ins with a new room
+					DATA.forget(id, 0);
 				}
 			}
 			int reach = c.radius;
@@ -160,6 +173,7 @@ public final class OutsideWatch {
 				List<EntitySnap> snaps = new ArrayList<>(around.size());
 				Map<Integer, Integer> equipped = sentEquipment.computeIfAbsent(id, k -> new HashMap<>());
 				Set<Integer> present = new HashSet<>();
+				SnapData.Pass pass = DATA.pass(id, 0);
 				for (Entity e : around) {
 					EntitySnap snap = EntitySnap.of(e, origin);
 					if (e instanceof LivingEntity living) {
@@ -171,8 +185,9 @@ public final class OutsideWatch {
 						}
 						present.add(e.getId());
 					}
-					snaps.add(snap);
+					snaps.add(pass.attach(e, snap, now));
 				}
+				pass.end();
 				equipped.keySet().retainAll(present);
 				sentEntities.put(id, snaps.size());
 				PocketGlobes.platform.send(player, new Payloads.OutsideEntities(room, origin, now, snaps));
@@ -193,8 +208,63 @@ public final class OutsideWatch {
 			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEquipment.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			DATA.retainPlayers(new HashSet<>(server.getPlayerList().getPlayers().stream().map(p -> p.getUUID()).toList()));
+		}
+		if (sim) {
+			chain(server, data, kept, spots);
 		}
 		updateTickets(server, kept);
+	}
+
+	/** How many rooms up a nested globe's chain runs (a cycle stops at a room already kept). */
+	private static final int CHAIN_DEPTH = 8;
+
+	/**
+	 * Nested globes: a room someone is in whose globe stands in another room runs that room's outside too, and so on up to
+	 * a real dimension, as if someone stood at each globe of the chain (the outer room itself then runs as any room whose
+	 * globe stands in a running chunk). Each step costs what one occupied room's outside does.
+	 */
+	private static void chain(MinecraftServer server, RoomData data, Map<Integer, Keep> kept, Map<Integer, Optional<Spot>> spots) {
+		chained.clear();
+		for (Map.Entry<Integer, Keep> e : List.copyOf(kept.entrySet())) {
+			Keep k = e.getValue();
+			for (int depth = 0; depth < CHAIN_DEPTH && k.at().dimension() == PocketGlobes.POCKET; depth++) {
+				int outer = RoomLayout.roomAt(k.at().pos().getX(), k.at().pos().getZ());
+				RoomData.Room info = outer > 0 ? data.room(outer).orElse(null) : null;
+				if (info == null || kept.containsKey(outer)) {
+					break;
+				}
+				Spot spot = spots.computeIfAbsent(outer, r -> Optional.ofNullable(where(server, info))).orElse(null);
+				if (spot == null) {
+					break;
+				}
+				k = new Keep(GlobalPos.of(spot.level.dimension(), spot.centre), MIN_RADIUS, true);
+				kept.put(outer, k);
+				chained.add(outer);
+				lastSeen.put(outer, k.at());
+			}
+		}
+	}
+
+	/** The rooms whose outside runs only because someone is in a room nested inside them (for tests). */
+	private static final Set<Integer> chained = new HashSet<>();
+
+	public static Set<Integer> chained() {
+		return Set.copyOf(chained);
+	}
+
+	/**
+	 * The squared distance from {@code pos} to the nearest globe whose outside runs in this level, or infinity: hostile
+	 * creatures near it despawn as near a player ({@code MobMixin}), since a player inside stands there in effect.
+	 */
+	public static double nearestRunningGlobe(ServerLevel level, Vec3 pos) {
+		double best = Double.POSITIVE_INFINITY;
+		for (Held held : tickets.values()) {
+			if (held.keep.sim() && held.keep.at().dimension() == level.dimension()) {
+				best = Math.min(best, Vec3.atCenterOf(held.keep.at().pos()).distanceToSqr(pos));
+			}
+		}
+		return best;
 	}
 
 	/** How many blocks round the globe this player can see from inside its room, at most {@link #MAX_RADIUS}. */
@@ -216,10 +286,10 @@ public final class OutsideWatch {
 	/** The creatures within the area round a globe (its holder among them), nearest first, at most {@link #MAX_ENTITIES}. */
 	private static List<Entity> creaturesAround(Spot spot, int radius) {
 		AABB box = new AABB(spot.centre).inflate(radius);
-		List<Entity> found = spot.level.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible() && !e.isSpectator());
+		List<Entity> found = new ArrayList<>(spot.level.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible() && !e.isSpectator()));
+		Vec3 c = Vec3.atCenterOf(spot.centre);
+		found.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(c)));   // nearest first: their data go first too
 		if (found.size() > MAX_ENTITIES) {
-			Vec3 c = Vec3.atCenterOf(spot.centre);
-			found.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(c)));
 			found = found.subList(0, MAX_ENTITIES);
 		}
 		return found;
@@ -274,8 +344,8 @@ public final class OutsideWatch {
 		return centre.subtract(f.roomX() + half, f.roomY() + half, f.roomZ() + half);
 	}
 
-	/** Where a room's ticket goes and how far round it. */
-	private record Keep(GlobalPos at, int radius) {
+	/** Where a room's ticket goes, how far round it, and whether the chunks run or are only kept loaded. */
+	private record Keep(GlobalPos at, int radius, boolean sim) {
 	}
 
 	/** The chunks a ticket keeps loaded round each globe someone is inside of, and where. */
@@ -283,10 +353,32 @@ public final class OutsideWatch {
 	}
 
 	private static final Map<Integer, Held> tickets = new HashMap<>();
+	private static final int SIM_RADIUS = 2;
+
+	/** For tests: where the room's outside is kept now (null for nowhere), and whether it runs. */
+	public static @Nullable GlobalPos keptAt(int room) {
+		Held held = tickets.get(room);
+		return held == null ? null : held.keep.at();
+	}
+
+	public static boolean running(int room) {
+		Held held = tickets.get(room);
+		return held != null && held.keep.sim();
+	}
+
+	/** For tests: the chunks each room's outside keeps, and whether they run. */
+	public static String describeTickets() {
+		StringBuilder b = new StringBuilder();
+		tickets.forEach((room, held) -> b.append(b.isEmpty() ? "" : "; ").append(room).append(' ').append(held.keep.at().dimension().identifier().getPath())
+				.append(' ').append(held.keep.at().pos().toShortString()).append(held.keep.sim() ? " running " : " loaded ").append(held.chunks.size()).append(" chunks"));
+		return b.isEmpty() ? "none" : b.toString();
+	}
 
 	/**
-	 * Keeps the chunks round each seen globe loaded but not ticking (the world there stands still, as it does with nobody
-	 * near: only its blocks are read), and lets go of the rest.
+	 * Keeps the chunks round each seen globe running, as round a player standing there (with {@code outside_simulation}
+	 * off: loaded but not ticking, the world there standing still), and lets go of the rest. A running chunk takes a ticket
+	 * of radius 2, the least that ticks creatures in it: the ring of chunks round it ticks blocks only, the next ring is only
+	 * loaded.
 	 */
 	private static void updateTickets(MinecraftServer server, Map<Integer, Keep> seen) {
 		tickets.entrySet().removeIf(e -> {
@@ -296,7 +388,11 @@ public final class OutsideWatch {
 			ServerLevel level = server.getLevel(e.getValue().keep.at().dimension());
 			if (level != null) {
 				for (ChunkPos chunk : e.getValue().chunks) {
-					level.getChunkSource().removeTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+					if (e.getValue().keep.sim()) {
+						level.getChunkSource().removeTicketWithRadius(PocketGlobes.OUTSIDE_SIM_TICKET.get(), chunk, SIM_RADIUS);
+					} else {
+						level.getChunkSource().removeTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+					}
 				}
 			}
 			return true;
@@ -312,7 +408,11 @@ public final class OutsideWatch {
 			for (int cx = (p.getX() - radius) >> 4; cx <= (p.getX() + radius) >> 4; cx++) {
 				for (int cz = (p.getZ() - radius) >> 4; cz <= (p.getZ() + radius) >> 4; cz++) {
 					ChunkPos chunk = new ChunkPos(cx, cz);
-					level.getChunkSource().addTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+					if (e.getValue().sim()) {
+						level.getChunkSource().addTicketWithRadius(PocketGlobes.OUTSIDE_SIM_TICKET.get(), chunk, SIM_RADIUS);
+					} else {
+						level.getChunkSource().addTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+					}
 					chunks.add(chunk);
 				}
 			}
@@ -354,7 +454,126 @@ public final class OutsideWatch {
 				}
 			}
 		}
+		return elsewhere(server, room);
+	}
+
+	/** Where each room's globe was last found, for finding it again when it is no longer placed nor in a hand. */
+	private static final Map<Integer, GlobalPos> lastSeen = new HashMap<>();
+	/** A globe found elsewhere: in a container (at its block), lying on the ground, in a frame, or in a creature's hand. */
+	private record Found(GlobalPos at, @Nullable UUID entity) {
+	}
+
+	private static final Map<Integer, Found> found = new HashMap<>();
+	/** How far round where a globe was last seen it is looked for. */
+	private static final int SEARCH = 16;
+	/** How long the chunks round where a globe was stay kept once it is not found there, while it is looked for. */
+	private static final int MISSING_KEEP_TICKS = 200;
+	private static final Map<Integer, Integer> missingSince = new HashMap<>();
+
+	/**
+	 * A globe neither placed nor in a hand: in a chest or other container, dropped, hung in a frame, or held by a creature
+	 * that is not its recorded holder (an armour stand it was given to). Looked for once a second round where it was last
+	 * seen, and followed every tick once found. The outside shown and run is round that place.
+	 */
+	private static @Nullable Spot elsewhere(MinecraftServer server, RoomData.Room room) {
+		Found f = found.get(room.id());
+		if (f != null) {
+			Spot spot = verify(server, f, room.id());
+			if (spot != null) {
+				return spot;
+			}
+			found.remove(room.id());
+		}
+		if (Math.floorMod(server.getTickCount() - room.id(), 5) != 0) {
+			return null;
+		}
+		GlobalPos near = lastSeen.get(room.id());
+		if (near == null && room.home().isPresent()) {
+			GlobeRef home = room.home().get();
+			if (home.placed().isPresent()) {
+				near = home.placed().get();
+			} else {
+				for (ServerLevel level : server.getAllLevels()) {
+					Entity holder = level.getEntity(home.holder().orElseThrow());
+					if (holder != null) {
+						near = GlobalPos.of(level.dimension(), holder.blockPosition());
+					}
+				}
+			}
+		}
+		ServerLevel level = near == null ? null : server.getLevel(near.dimension());
+		if (level == null) {
+			return null;
+		}
+		AABB box = new AABB(near.pos()).inflate(SEARCH);
+		for (Entity e : level.getEntities((Entity) null, box, e -> !e.isRemoved())) {
+			if (holds(e, room.id())) {
+				found.put(room.id(), new Found(GlobalPos.of(level.dimension(), e.blockPosition()), e.getUUID()));
+				return verify(server, found.get(room.id()), room.id());
+			}
+		}
+		BlockPos p = near.pos();
+		for (int cx = (p.getX() - SEARCH) >> 4; cx <= (p.getX() + SEARCH) >> 4; cx++) {
+			for (int cz = (p.getZ() - SEARCH) >> 4; cz <= (p.getZ() + SEARCH) >> 4; cz++) {
+				if (!(level.getChunkSource().getChunkNow(cx, cz) instanceof LevelChunk chunk)) {
+					continue;
+				}
+				for (var be : chunk.getBlockEntities().values()) {
+					if (be instanceof net.minecraft.world.Container container && be.getBlockPos().closerThan(p, SEARCH + 1) && contains(container, room.id())) {
+						found.put(room.id(), new Found(GlobalPos.of(level.dimension(), be.getBlockPos()), null));
+						return new Spot(level, be.getBlockPos(), null);
+					}
+				}
+			}
+		}
 		return null;
+	}
+
+	/** The found globe still there: its place now, or null. */
+	private static @Nullable Spot verify(MinecraftServer server, Found f, int room) {
+		ServerLevel level = server.getLevel(f.at().dimension());
+		if (level == null) {
+			return null;
+		}
+		if (f.entity() != null) {
+			Entity e = level.getEntity(f.entity());
+			if (e == null || e.isRemoved() || !holds(e, room)) {
+				return null;
+			}
+			return e instanceof LivingEntity living && Rooms.heldRooms(living).contains(room) ? held(living) : new Spot(level, e.blockPosition(), null);
+		}
+		if (!level.isLoaded(f.at().pos())) {
+			return new Spot(level, f.at().pos(), null);   // its chunk loads again under the ticket put on it
+		}
+		return level.getBlockEntity(f.at().pos()) instanceof net.minecraft.world.Container container && contains(container, room)
+				? new Spot(level, f.at().pos(), null) : null;
+	}
+
+	private static boolean holds(Entity e, int room) {
+		if (e instanceof net.minecraft.world.entity.item.ItemEntity item) {
+			return isGlobe(item.getItem(), room);
+		}
+		if (e instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
+			return isGlobe(frame.getItem(), room);
+		}
+		if (e instanceof ServerPlayer player) {   // carried, not in a hand: in their inventory
+			return contains(player.getInventory(), room);
+		}
+		return e instanceof LivingEntity living && Rooms.heldRooms(living).contains(room);
+	}
+
+	private static boolean contains(net.minecraft.world.Container container, int room) {
+		for (int i = 0; i < container.getContainerSize(); i++) {
+			if (isGlobe(container.getItem(i), room)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isGlobe(ItemStack stack, int room) {
+		Integer id = stack.get(PocketGlobes.ROOM.get());
+		return id != null && id == room;
 	}
 
 	private static Spot held(LivingEntity holder) {
@@ -450,6 +669,11 @@ public final class OutsideWatch {
 		entityOrigin.clear();
 		sentEntities.clear();
 		sentEquipment.clear();
+		DATA.clear();
+		lastSeen.clear();
+		found.clear();
+		missingSince.clear();
+		chained.clear();
 	}
 
 	private OutsideWatch() {

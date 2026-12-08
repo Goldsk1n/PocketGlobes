@@ -9,8 +9,10 @@
 		"ItemEntityMixin",
 		"ItemStackMixin",
 		"LevelMixin",
+		"MobMixin",
 		"ServerLevelMixin",
 		"ServerPlayerMixin",
+		"SynchedEntityDataAccessor",
 		"TimeCommandMixin",
 		"WeatherCommandMixin"
 	],

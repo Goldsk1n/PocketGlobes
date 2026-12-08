@@ -48,6 +48,12 @@ public final class PocketGlobes {
 	public static final Ref<TicketType> ROOM_TICKET = new Ref<>();
 	/** Keeps the chunks round a globe loaded (not ticking) while someone inside its room sees them ({@code OutsideWatch}). */
 	public static final Ref<TicketType> OUTSIDE_TICKET = new Ref<>();
+	/**
+	 * Runs the chunks round a globe while someone is inside its room, as a player standing there would (server option
+	 * {@code outside_simulation}): blocks, block entities and creatures tick, and the dimension keeps running. It spawns
+	 * nothing: natural spawning needs a player nearby.
+	 */
+	public static final Ref<TicketType> OUTSIDE_SIM_TICKET = new Ref<>();
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(ID, path);
@@ -88,6 +94,8 @@ public final class PocketGlobes {
 		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,
 				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
 		registrar.register(Registries.TICKET_TYPE, id("outside"), () -> OUTSIDE_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING)));
+		registrar.register(Registries.TICKET_TYPE, id("outside_simulation"), () -> OUTSIDE_SIM_TICKET.set(new TicketType(0L,
+				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
 
 		// Breaks as easily as glass, but stands blasts as obsidian does (its room must not be lost to a creeper)
 		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F, 1200.0F)

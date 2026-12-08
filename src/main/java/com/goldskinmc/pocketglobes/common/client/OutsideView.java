@@ -261,7 +261,7 @@ public final class OutsideView {
 		int n = 0;
 		for (Entity entity : ClientRooms.entities(standIn(v.room()))) {
 			n++;
-			out.append(' ').append(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath());
+			out.append(' ').append(ClientRooms.describe(entity).replace(' ', ':'));
 			if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
 				StringBuilder worn = new StringBuilder();
 				for (var slot : com.goldskinmc.pocketglobes.common.sync.EntitySnap.SLOTS) {

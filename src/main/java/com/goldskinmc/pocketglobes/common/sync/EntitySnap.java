@@ -17,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  * and wears in {@link #SLOTS} order, comes only when it changed since that player was last sent it; null keeps the last.
  */
 public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw,
-		byte flags, @Nullable UUID player, @Nullable String name, @Nullable List<ItemStack> equipment) {
+		byte flags, @Nullable UUID player, @Nullable String name, @Nullable List<ItemStack> equipment,
+		@Nullable List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data) {
 	/** The slots equipment is sent for, in order. */
 	public static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS,
 			EquipmentSlot.CHEST, EquipmentSlot.HEAD};
@@ -48,11 +49,19 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 		net.minecraft.world.entity.player.Player player = e instanceof net.minecraft.world.entity.player.Player p ? p : null;
 		return new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - origin.getX()), (float) (e.getY() - origin.getY()),
 				(float) (e.getZ() - origin.getZ()), e.getYRot(), e.getXRot(), e.getYHeadRot(), body, flags, player == null ? null : player.getUUID(),
-				player == null ? null : player.getGameProfile().name(), null);
+				player == null ? null : player.getGameProfile().name(), null, null);
 	}
 
 	public EntitySnap withEquipment(List<ItemStack> stacks) {
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, stacks);
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, stacks, data);
+	}
+
+	/**
+	 * With the creature's synced data: what the game sends a client about it beyond its place (a villager's biome and job, a
+	 * sheep's colour, being a baby, a cat's or wolf's variant, a pose, a mod's own values), the values not at their defaults.
+	 */
+	public EntitySnap withData(List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, values);
 	}
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, EntitySnap> CODEC = StreamCodec.of((buf, s) -> {
@@ -77,6 +86,13 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 				ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, i < s.equipment.size() ? s.equipment.get(i) : ItemStack.EMPTY);
 			}
 		}
+		buf.writeBoolean(s.data != null);
+		if (s.data != null) {   // as the game's own entity data packet: each value, then 255
+			for (var value : s.data) {
+				value.write(buf);
+			}
+			buf.writeByte(255);
+		}
 	}, buf -> {
 		int id = ByteBufCodecs.VAR_INT.decode(buf);
 		EntityType<?> type = TYPE.decode(buf);
@@ -96,7 +112,15 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 				equipment.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buf));
 			}
 		}
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment);
+		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data = null;
+		if (buf.readBoolean()) {
+			data = new java.util.ArrayList<>();
+			int key;
+			while ((key = buf.readUnsignedByte()) != 255) {
+				data.add(net.minecraft.network.syncher.SynchedEntityData.DataValue.read(buf, key));
+			}
+		}
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, data);
 	});
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, List<EntitySnap>> LIST = CODEC.apply(ByteBufCodecs.list(256));
