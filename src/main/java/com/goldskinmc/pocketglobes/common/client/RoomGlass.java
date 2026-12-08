@@ -269,7 +269,7 @@ public final class RoomGlass {
 
 	/**
 	 * The outside in the opening: a disc filling it, each corner coloured as the outside looks along the line from the eye
-	 * through it ({@link OutsideLook}: its sky above the eye's level, the haze at its horizon, its ground below), full bright,
+	 * through it ({@link OutsideLook}: what the globe has round it that way, at the outside's light), full bright,
 	 * a hair outside the glass so the rim shows over it.
 	 */
 	private static void window(PoseStack.Pose p, VertexConsumer out, int side, int s, float e, float ca, float cb, float r,
@@ -285,8 +285,7 @@ public final class RoomGlass {
 				int[] colour = new int[4];
 				for (int n = 0; n < 4; n++) {
 					float[] at = onSide(side, s, e * 1.5F, a[n], b[n]);
-					double dx = at[0] - eye.x, dy = at[1] - eye.y, dz = at[2] - eye.z;
-					colour[n] = look.along((float) (dy / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-9)), 1);
+					colour[n] = look.toward(at[0] - eye.x, at[1] - eye.y, at[2] - eye.z);
 				}
 				float[][] at = new float[4][];
 				for (int n = 0; n < 4; n++) {

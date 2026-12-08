@@ -43,6 +43,11 @@ public final class OutsideView {
 	/** A move takes a tick to glide to, so the outside follows the holder smoothly a tick behind. */
 	private static final long GLIDE_NANOS = 50_000_000L;
 
+	/** The blocks round the globe of the room the player is in, as last sent, or null. */
+	public static Payloads.@Nullable Outside current() {
+		return view;
+	}
+
 	public static void onOutside(Payloads.Outside payload) {
 		Payloads.Outside before = view;
 		view = payload;

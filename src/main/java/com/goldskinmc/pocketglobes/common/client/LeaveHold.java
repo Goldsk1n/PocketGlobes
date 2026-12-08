@@ -269,13 +269,17 @@ public final class LeaveHold {
 
 	/** The opening in the glass: the hold under way, or the opening the camera is gliding out through; null for none. */
 	public static @Nullable Aim holdAim() {
-		return holding ? aim : GlobeZoom.leavingBy();
+		Aim shown = stillOpening;
+		return holding ? aim : shown != null ? shown : GlobeZoom.leavingBy();
 	}
 
 	/** How far open the opening is, 0 to 1, eased by the frame: full while gliding out. */
 	public static float progress(float partial) {
-		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : GlobeZoom.leavingBy() != null ? 1 : 0;
+		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : stillOpening != null || GlobeZoom.leavingBy() != null ? 1 : 0;
 	}
+
+	/** For stills of the opening: one held open at full size where set, never left by. */
+	public static volatile @Nullable Aim stillOpening;
 
 	private LeaveHold() {
 	}
