@@ -5,6 +5,7 @@ import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
+import com.goldskinmc.pocketglobes.common.room.GlobeCopies;
 import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
@@ -67,17 +68,26 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 	public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity by, ItemStack stack) {
 		super.setPlacedBy(level, pos, state, by, stack);
 		if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe) {
-			if (globe.room() <= 0) {
-				globe.setRoom(Rooms.create(server.getServer(), DEFAULT_SIZE).id());
-				RoomEnvServer.biomeFrom(server.getServer(), globe.room(), level, pos);   // first set down: the biome here
-			} else if (RoomEnvData.get(server.getServer()).unsettled(globe.room())) {
-				RoomEnvServer.biomeFrom(server.getServer(), globe.room(), level, pos);
+			int room = globe.check();
+			if (room < 0) {
+				return;   // its room moved to another globe: it opens nothing
+			}
+			if (room == 0) {
+				makeRoom(server, pos, globe);
+			} else if (RoomEnvData.get(server.getServer()).unsettled(room)) {
+				RoomEnvServer.biomeFrom(server.getServer(), room, level, pos);
 			}
 			RoomData.get(server.getServer()).setHome(globe.room(), GlobeRef.placed(GlobalPos.of(level.dimension(), pos)));
 			if (by instanceof Player player) {
 				RoomData.get(server.getServer()).claim(globe.room(), player.getUUID());   // the first to set it down owns it
 			}
 		}
+	}
+
+	/** A 16³ room for a placed globe holding none, in the biome where it stands. */
+	private static void makeRoom(ServerLevel level, BlockPos pos, GlobeBlockEntity globe) {
+		globe.setRoom(Rooms.create(level.getServer(), DEFAULT_SIZE).id(), 0);
+		RoomEnvServer.biomeFrom(level.getServer(), globe.room(), level, pos);   // first set down: the biome here
 	}
 
 	@Override
@@ -92,18 +102,33 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 		if (!player.isSecondaryUseActive()) {
 			return enter(level, pos, player);
 		}
-		if (level instanceof ServerLevel server && player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe
-				&& globe.room() > 0) {
-			com.goldskinmc.pocketglobes.common.settings.RoomSettings.open(serverPlayer, globe.room());
+		if (level instanceof ServerLevel server && player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof GlobeBlockEntity globe) {
+			int room = globe.check();
+			if (room > 0) {
+				com.goldskinmc.pocketglobes.common.settings.RoomSettings.open(serverPlayer, room);
+			} else if (room < 0) {
+				serverPlayer.sendOverlayMessage(GlobeCopies.refusal(room));
+			}
 		}
 		return InteractionResult.SUCCESS;
 	}
 
 	private static InteractionResult enter(Level level, BlockPos pos, Player player) {
-		if (!(level.getBlockEntity(pos) instanceof GlobeBlockEntity globe) || globe.room() <= 0) {
+		if (!(level.getBlockEntity(pos) instanceof GlobeBlockEntity globe)) {
 			return InteractionResult.PASS;
 		}
-		if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer) {
+		if (level instanceof ServerLevel server && player instanceof ServerPlayer serverPlayer) {
+			int room = globe.check();
+			if (room < 0) {
+				serverPlayer.sendOverlayMessage(GlobeCopies.refusal(room));
+				return InteractionResult.SUCCESS;
+			}
+			if (room == 0) {
+				// a globe whose room was deleted is a fresh globe: used, it makes its room as one set down does
+				makeRoom(server, pos, globe);
+				RoomData.get(server.getServer()).setHome(globe.room(), GlobeRef.placed(GlobalPos.of(level.dimension(), pos)));
+				RoomData.get(server.getServer()).claim(globe.room(), player.getUUID());
+			}
 			Rooms.zoomInto(serverPlayer, GlobalPos.of(level.dimension(), pos), globe.bounds().getCenter(), globe.room());
 		}
 		return InteractionResult.SUCCESS;

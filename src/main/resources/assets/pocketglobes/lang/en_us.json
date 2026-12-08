@@ -4,6 +4,8 @@
   "block.pocketglobes.room_floor": "Room Floor",
   "pocketglobes.swap.confirm": "Sneak + use the same block again to swap the globe's room with this box",
   "pocketglobes.swap.done": "Swapped",
+  "pocketglobes.globe.moved": "This room moved to another globe",
+  "pocketglobes.globe.rescued": "%s fell out of the world and was put back at %s %s %s (%s)",
   "pocketglobes.swap.failed": "The swap could not be done; nothing changed",
   "pocketglobes.swap.off": "Swapping is turned off in this world",
   "pocketglobes.swap.operators": "Only operators may swap in this world",

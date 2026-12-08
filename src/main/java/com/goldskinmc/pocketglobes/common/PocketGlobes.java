@@ -42,6 +42,8 @@ public final class PocketGlobes {
 	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
 	/** The room a globe item opens: only an id, never the room's contents. */
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
+	/** Which copy of its room's globe a globe item is (0 when never recovered): only the latest opens the room. */
+	public static final Ref<DataComponentType<Integer>> COPY = new Ref<>();
 	/** Keeps a reached room loaded and ticking; never saved, worked out again each second ({@code Rooms.tick}). */
 	public static final Ref<TicketType> ROOM_TICKET = new Ref<>();
 	/** Keeps the chunks round a globe loaded (not ticking) while someone inside its room sees them ({@code OutsideWatch}). */
@@ -79,13 +81,16 @@ public final class PocketGlobes {
 	public static void register(Registrar registrar) {
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("room"), () -> ROOM.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("copy"), () -> COPY.set(DataComponentType.<Integer>builder()
+				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
 		// Keeps the pocket level active too: with no player there, a level without such a ticket stops ticking entities and
 		// block entities after 300 ticks (ServerLevel.emptyTime), and rooms reached only by globes would stand still
 		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,
 				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
 		registrar.register(Registries.TICKET_TYPE, id("outside"), () -> OUTSIDE_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING)));
 
-		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F)
+		// Breaks as easily as glass, but stands blasts as obsidian does (its room must not be lost to a creeper)
+		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F, 1200.0F)
 				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
 		// The shell: walls and roof the player walks through to leave, an unbreakable floor under the room
 		block(registrar, "room_wall", ROOM_WALL, p -> new RoomShellBlock(p, false), BlockBehaviour.Properties.of().mapColor(MapColor.NONE)

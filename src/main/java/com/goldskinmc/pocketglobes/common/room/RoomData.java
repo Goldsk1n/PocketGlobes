@@ -24,19 +24,21 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 public final class RoomData extends SavedData {
 	/**
 	 * One room: its size, the last globe it was entered through or placed as (where a player with no chain leaves to), the
-	 * player who first set its globe down (its owner, who may change its settings) and the name it was given (shown on its
-	 * globe item; empty for none).
+	 * player who first set its globe down (its owner, who may change its settings), the name it was given (shown on its
+	 * globe item; empty for none) and which globe opens it: {@code copy} counts the times an operator recovered it, and only a
+	 * globe made as the latest copy opens it ({@link GlobeCopies}).
 	 */
-	public record Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name) {
+	public record Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name, int copy) {
 		static final Codec<Room> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.INT.fieldOf("id").forGetter(Room::id),
 				Codec.INT.fieldOf("size").forGetter(Room::size),
 				GlobeRef.CODEC.optionalFieldOf("home").forGetter(Room::home),
 				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Room::owner),
-				Codec.STRING.optionalFieldOf("name", "").forGetter(Room::name)).apply(i, Room::new));
+				Codec.STRING.optionalFieldOf("name", "").forGetter(Room::name),
+				Codec.INT.optionalFieldOf("copy", 0).forGetter(Room::copy)).apply(i, Room::new));
 
 		public Room(int id, int size, Optional<GlobeRef> home) {
-			this(id, size, home, Optional.empty(), "");
+			this(id, size, home, Optional.empty(), "", 0);
 		}
 	}
 
@@ -104,7 +106,7 @@ public final class RoomData extends SavedData {
 	public void setHome(int id, GlobeRef home) {
 		Room room = rooms.get(id);
 		if (room != null && !room.home.equals(Optional.of(home))) {
-			rooms.put(id, new Room(id, room.size, Optional.of(home), room.owner, room.name));
+			rooms.put(id, new Room(id, room.size, Optional.of(home), room.owner, room.name, room.copy));
 			setDirty();
 		}
 	}
@@ -113,7 +115,7 @@ public final class RoomData extends SavedData {
 	public void claim(int id, UUID player) {
 		Room room = rooms.get(id);
 		if (room != null && room.owner.isEmpty()) {
-			rooms.put(id, new Room(id, room.size, room.home, Optional.of(player), room.name));
+			rooms.put(id, new Room(id, room.size, room.home, Optional.of(player), room.name, room.copy));
 			setDirty();
 		}
 	}
@@ -121,7 +123,7 @@ public final class RoomData extends SavedData {
 	public void setName(int id, String name) {
 		Room room = rooms.get(id);
 		if (room != null && !room.name.equals(name)) {
-			rooms.put(id, new Room(id, room.size, room.home, room.owner, name));
+			rooms.put(id, new Room(id, room.size, room.home, room.owner, name, room.copy));
 			setDirty();
 		}
 	}
@@ -185,6 +187,54 @@ public final class RoomData extends SavedData {
 			}
 		}
 		if (changed) {
+			setDirty();
+		}
+	}
+
+	/** A new copy of the room's globe: the globes made before it no longer open it. Gives the new copy's number. */
+	public int nextCopy(int id) {
+		Room room = rooms.get(id);
+		if (room == null) {
+			return 0;
+		}
+		rooms.put(id, new Room(id, room.size, room.home, room.owner, room.name, room.copy + 1));
+		setDirty();
+		return room.copy + 1;
+	}
+
+	/** Every player's way back through the room's globe goes through {@code to} instead (the room moved to another globe). */
+	public void rehome(int room, GlobeRef to) {
+		boolean changed = false;
+		for (List<Step> steps : chains.values()) {
+			for (int i = 0; i < steps.size(); i++) {
+				if (steps.get(i).room == room && !steps.get(i).globe.equals(to)) {
+					steps.set(i, new Step(to, room));
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			setDirty();
+		}
+	}
+
+	/** The players whose way in passes through the room (in it, or in a room whose globe is inside it), by id. */
+	public List<UUID> through(int room) {
+		return chains.entrySet().stream().filter(e -> e.getValue().stream().anyMatch(s -> s.room == room)).map(Map.Entry::getKey).toList();
+	}
+
+	/** The players whose way in ends in the room: inside it now, or when they come back online. */
+	public List<UUID> inside(int room) {
+		return chains.entrySet().stream().filter(e -> !e.getValue().isEmpty() && e.getValue().getLast().room == room).map(Map.Entry::getKey).toList();
+	}
+
+	public List<Room> rooms() {
+		return rooms.values().stream().sorted(java.util.Comparator.comparingInt(Room::id)).toList();
+	}
+
+	/** Forgets the room. Its id is never given out again. */
+	public void delete(int id) {
+		if (rooms.remove(id) != null) {
 			setDirty();
 		}
 	}

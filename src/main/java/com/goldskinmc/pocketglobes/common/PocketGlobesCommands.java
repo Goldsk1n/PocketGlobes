@@ -28,8 +28,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * {@code /pocketglobes}: operator commands for making globes, moving between rooms and setting rooms' time rates, by hand and
- * in tests.
+ * {@code /pocketglobes}: operator commands for making globes, moving between rooms, setting rooms' time rates and getting lost
+ * rooms back ({@code rooms lost}, {@code recover}, {@code rooms delete}), by hand and in tests.
  */
 public final class PocketGlobesCommands {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -49,6 +49,7 @@ public final class PocketGlobesCommands {
 					return 1;
 				}))
 				.then(room())
+				.then(com.goldskinmc.pocketglobes.common.room.LostRooms.rooms()).then(com.goldskinmc.pocketglobes.common.room.LostRooms.recover())
 				.then(Commands.literal("swap").then(Commands.argument("room", IntegerArgumentType.integer(1)).then(Commands.argument("pos", BlockPosArgument.blockPos())
 						.then(Commands.argument("facing", StringArgumentType.word()).executes(PocketGlobesCommands::swap)))))
 				.then(swaps())

@@ -2,6 +2,7 @@ package com.goldskinmc.pocketglobes.common.globe;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
+import com.goldskinmc.pocketglobes.common.room.GlobeCopies;
 import com.goldskinmc.pocketglobes.common.swap.SwapGesture;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +31,15 @@ public final class GlobeItem extends BlockItem {
 		super(block, properties);
 	}
 
+	/** Globes carried are brought up to date once their room moved or went ({@link GlobeCopies}). */
+	@Override
+	public void inventoryTick(ItemStack stack, ServerLevel level, net.minecraft.world.entity.Entity owner, net.minecraft.world.entity.@org.jspecify.annotations.Nullable EquipmentSlot slot) {
+		super.inventoryTick(stack, level, owner, slot);
+		if (owner.tickCount % 20 == 0) {
+			GlobeCopies.check(level.getServer(), stack);
+		}
+	}
+
 	@Override
 	public InteractionResult useOn(UseOnContext context) {
 		if (context.getPlayer() == null || !context.getPlayer().isSecondaryUseActive()) {
@@ -45,7 +55,16 @@ public final class GlobeItem extends BlockItem {
 	public InteractionResult use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
 		Integer room = stack.get(PocketGlobes.ROOM.get());
-		if (room == null || room <= 0) {
+		if (level instanceof ServerLevel server && room != null && room > 0) {
+			room = GlobeCopies.check(server.getServer(), stack);
+		}
+		if (room != null && room < 0) {
+			if (player instanceof ServerPlayer serverPlayer) {
+				serverPlayer.sendOverlayMessage(GlobeCopies.refusal(room));
+			}
+			return InteractionResult.SUCCESS;
+		}
+		if (room == null || room == 0) {
 			return InteractionResult.PASS;   // a globe with no room yet: nothing inside to shake
 		}
 		if (level instanceof ServerLevel server) {

@@ -2,9 +2,6 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "condition": {
-        "type": "minecraft:survives_explosion"
-      },
       "entries": [
         {
           "type": "minecraft:item",
@@ -12,6 +9,7 @@
             "type": "minecraft:copy_components",
             "include": [
               "pocketglobes:room",
+              "pocketglobes:copy",
               "minecraft:item_name"
             ],
             "source": "block_entity"

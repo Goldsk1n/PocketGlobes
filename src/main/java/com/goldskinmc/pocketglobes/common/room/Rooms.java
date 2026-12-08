@@ -294,8 +294,8 @@ public final class Rooms {
 			if (level == null) {
 				return Optional.empty();
 			}
-			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof RoomHolder)) {
-				return Optional.empty();
+			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() > 0)) {
+				return Optional.empty();   // gone, or a globe whose room moved to another globe
 			}
 			return Optional.of(placeOf(level, at.pos()));
 		}
@@ -492,6 +492,7 @@ public final class Rooms {
 				reached.addAll(heldRooms(player));
 				for (Entity e : player.level().getEntities((Entity) null, player.getBoundingBox().inflate(48),
 						e -> e instanceof net.minecraft.world.entity.decoration.ItemFrame || e instanceof LivingEntity && e != player)) {
+					GlobeCopies.update(server, e);   // a globe whose room moved or went opens nothing
 					if (e instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
 						Integer room = frame.getItem().get(PocketGlobes.ROOM.get());
 						if (room != null && room > 0) {

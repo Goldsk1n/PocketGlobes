@@ -42,8 +42,11 @@ public final class SwapGesture {
 	/** The server's half of a sneak-use on a block with a globe. */
 	public static void use(ServerPlayer player, InteractionHand hand, BlockPos clicked) {
 		ItemStack stack = player.getItemInHand(hand);
-		Integer held = stack.get(PocketGlobes.ROOM.get());
-		int room = held == null ? 0 : held;
+		int room = com.goldskinmc.pocketglobes.common.room.GlobeCopies.check(player.level().getServer(), stack);
+		if (room < 0) {
+			player.sendOverlayMessage(com.goldskinmc.pocketglobes.common.room.GlobeCopies.refusal(room));
+			return;
+		}
 		int size = room > 0 ? RoomData.get(player.level().getServer()).room(room).map(RoomData.Room::size).orElse(0) : GlobeBlock.DEFAULT_SIZE;
 		if (size == 0) {
 			return;

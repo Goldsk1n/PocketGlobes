@@ -3,6 +3,9 @@ package com.goldskinmc.pocketglobes.common.globe;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.holder.HolderIndex;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
+import com.goldskinmc.pocketglobes.common.room.GlobeCopies;
+import com.goldskinmc.pocketglobes.common.room.RoomData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentGetter;
@@ -19,11 +22,13 @@ import net.minecraft.world.level.storage.ValueOutput;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A placed globe: only the id of its room (0 until the room is made). The item carries the same id as a data component, so
- * breaking and placing a globe keeps its room, and no globe ever carries the room's contents.
+ * A placed globe: only the id of its room (0 until the room is made; below 0 once the room moved to another globe) and which
+ * copy of the room's globe it is ({@link GlobeCopies}). The item carries the same as data components, so breaking and placing
+ * a globe keeps its room, and no globe ever carries the room's contents.
  */
 public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	private int room;
+	private int copy;
 
 	public GlobeBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.GLOBE_ENTITY.get(), pos, state);
@@ -34,8 +39,17 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		return room;
 	}
 
+	public int copy() {
+		return copy;
+	}
+
 	public void setRoom(int room) {
+		setRoom(room, copy);
+	}
+
+	public void setRoom(int room, int copy) {
 		this.room = room;
+		this.copy = copy;
 		setChanged();
 		if (level != null && !level.isClientSide()) {
 			level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
@@ -46,6 +60,26 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	public void setLevel(Level level) {
 		super.setLevel(level);
 		HolderIndex.add(this, level);
+		// loaded after its room moved or went: brought up to date (worked out again on every load, so nothing is written here,
+		// where touching the chunk could wait on the chunk being loaded)
+		if (level instanceof ServerLevel server && room > 0 && server.getServer().isSameThread()) {
+			int now = GlobeCopies.current(server.getServer(), room, copy);
+			if (now != room) {
+				room = now;
+				copy = now == 0 ? 0 : copy;
+			}
+		}
+	}
+
+	/** Brings the globe up to date once its room moved or went ({@link GlobeCopies}), and gives what it opens now. */
+	public int check() {
+		if (level instanceof ServerLevel server && room > 0) {
+			int now = GlobeCopies.current(server.getServer(), room, copy);
+			if (now != room) {
+				setRoom(now, now == 0 ? 0 : copy);
+			}
+		}
+		return room;
 	}
 
 	@Override
@@ -64,13 +98,17 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
 		room = input.getIntOr("room", 0);
+		copy = input.getIntOr("copy", 0);
 	}
 
 	@Override
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
-		if (room > 0) {
+		if (room != 0) {
 			output.putInt("room", room);
+		}
+		if (copy > 0) {
+			output.putInt("copy", copy);
 		}
 	}
 
@@ -81,14 +119,28 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		if (id != null) {
 			room = id;
 		}
+		copy = components.getOrDefault(PocketGlobes.COPY.get(), 0);
 		components.get(net.minecraft.core.component.DataComponents.ITEM_NAME);   // read, so not kept: the name comes from the room when dropped
 	}
 
 	@Override
 	protected void collectImplicitComponents(DataComponentMap.Builder components) {
 		super.collectImplicitComponents(components);
+		if (room < 0) {
+			components.set(PocketGlobes.ROOM.get(), room);   // a globe whose room moved stays one, named as it was
+			if (copy > 0) {
+				components.set(PocketGlobes.COPY.get(), copy);
+			}
+			if (level instanceof ServerLevel server) {
+				RoomData.get(server.getServer()).room(-room).map(RoomData.Room::name).filter(n -> !n.isEmpty()).ifPresent(name ->
+						components.set(net.minecraft.core.component.DataComponents.ITEM_NAME, net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.named", name)));
+			}
+		}
 		if (room > 0) {
 			components.set(PocketGlobes.ROOM.get(), room);
+			if (copy > 0) {
+				components.set(PocketGlobes.COPY.get(), copy);
+			}
 			// the room's name on the item (its settings screen names it); only the server knows it
 			if (level instanceof net.minecraft.server.level.ServerLevel server) {
 				String name = com.goldskinmc.pocketglobes.common.room.RoomData.get(server.getServer()).room(room)
@@ -104,6 +156,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	@Override
 	public void removeComponentsFromTag(ValueOutput output) {
 		output.discard("room");
+		output.discard("copy");
 	}
 
 	@Override
