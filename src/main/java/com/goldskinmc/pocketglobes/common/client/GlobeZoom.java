@@ -57,8 +57,6 @@ public final class GlobeZoom {
 	 */
 	public static final long THROUGH_NANOS = 350_000_000L;
 	private static final double THROUGH_SHORT = 0.07;
-	/** After a glide that showed the outside's light, how long that light takes to give way to the world itself. */
-	private static final long VEIL_NANOS = 400_000_000L;
 	/** Longest wait for the move after the flight ends, for the player to be placed, and for the chunks. */
 	private static final long HOLD_NANOS = 3_000_000_000L;
 	private static final long ARRIVE_NANOS = 3_000_000_000L;
@@ -82,8 +80,33 @@ public final class GlobeZoom {
 	private static long startNanos;
 	/** The flight's own clock: real time between its frames, a stall counting as one frame (so it never skips ahead). */
 	private static long flownNanos;
-	private static long lastFrameNanos;
+	private static long flyClockStart = -1;
 	private static final long LONGEST_STEP = 50_000_000L;
+	/**
+	 * The flight's clock: moves once a frame, never more than {@link #LONGEST_STEP}, so a frame stalled while the new world
+	 * loads (up to 0.3 s seen) slows the flight and its fades rather than skipping them (owner, Dec 8: the end of the flight
+	 * out jumped).
+	 */
+	private static long clock, clockFrame = -1, clockLastNanos;
+	/** Through: where the glide's clock started. */
+	private static long throughClock;
+
+	private static long clock() {
+		long f = ScreenFade.frame();
+		if (f != clockFrame) {
+			long now = System.nanoTime();
+			if (clockFrame >= 0) {
+				long gap = now - clockLastNanos;
+				clock += Math.min(gap, LONGEST_STEP);
+				if (phase != null) {
+					longestGapMillis = Math.max(longestGapMillis, gap / 1_000_000);
+				}
+			}
+			clockFrame = f;
+			clockLastNanos = now;
+		}
+		return clock;
+	}
 	private static long durationNanos;
 	private static long phaseNanos;
 	private static long readyNanos;
@@ -107,17 +130,18 @@ public final class GlobeZoom {
 	/** Through: whether the leave was asked (as the glide ends), and what asks it. */
 	private static boolean throughAsked;
 	private static @Nullable Runnable throughDone;
-	/** Out after a glide: whether the opening showed the outside's light, and when the flight out began (its veil fades from then). */
-	private static boolean veil;
-	private static long veilNanos;
-	/** For tests: whether the HUD was shown while the camera glided, and the veil was drawn. */
-	public static volatile boolean hudInGlide, veilDrawn;
+	/** Going in: the HUD goes once the flight's first frame is kept, so it fades out ({@link ScreenFade}). */
+	private static boolean hideHudNext;
+	/** For tests: whether the HUD was shown while the camera glided. */
+	public static volatile boolean hudInGlide;
 	/** For tests: the phases this flight went through, and how long the stand-in was drawn. */
 	public static volatile String lastFlight = "";
 	public static volatile long coverMillis;
 	/** For tests: frames drawn in flight, and the furthest along one got (0..1). */
 	public static volatile int flyFrames;
 	public static volatile double flyFurthest;
+	/** For tests: the longest wait between two frames of the flight, in milliseconds. */
+	public static volatile long longestGapMillis;
 
 	public static void onZoom(Payloads.Zoom z) {
 		Minecraft mc = Minecraft.getInstance();
@@ -145,6 +169,7 @@ public final class GlobeZoom {
 		startPitch = camera.xRot();
 		endYaw = z.yaw();
 		lastFlight = "fly";
+		flightNanos = System.nanoTime();
 	}
 
 	/**
@@ -152,7 +177,7 @@ public final class GlobeZoom {
 	 * short of the glass and the opening fills the screen (owner, Dec 7: the glide was not seen, the ring stayed a quarter
 	 * of the screen). The opening and the HUD stay while it glides. {@code done} (the leave asked of the server) runs as the
 	 * glide ends; the flight out of the miniature then starts from that same place, the HUD hidden, and when the opening
-	 * showed the outside's light, that light fades off the world as it flies ({@link #submit}).
+	 * showed the outside's light, that light fades off the world as it flies ({@link ScreenFade}).
 	 */
 	public static void flyThrough(LeaveHold.Aim aim, Vec3 eye, Vec3 glass, float yaw, float pitch, Runnable done) {
 		Minecraft mc = Minecraft.getInstance();
@@ -184,21 +209,24 @@ public final class GlobeZoom {
 		outPending = false;
 		throughAsked = false;
 		throughDone = done;
-		veil = false;
 		startNanos = phaseNanos = System.nanoTime();
+		throughClock = clock();
 		hidGui = mc.gui.hud.isHidden();   // the HUD stays until the flight out (owner, Dec 7)
 		hudInGlide = !hidGui;
 		lastFlight = "through";
+		flightNanos = System.nanoTime();
 	}
 
-	/** The flight out begins after a glide: the HUD goes, and the outside's light the opening showed fades from now. */
+	/**
+	 * The flight out begins after a glide: the HUD goes, and the glide's last frame (the HUD, the room's dark corners round the
+	 * opening, the outside's light in it) fades off the flight from now, so nothing changes in one frame (owner, Dec 8).
+	 */
 	private static void outAfterGlide() {
 		Minecraft mc = Minecraft.getInstance();
 		if (!hidGui && !mc.gui.hud.isHidden()) {
 			mc.gui.hud.toggle();
 		}
-		veil = RoomGlass.windowShown;
-		veilNanos = System.nanoTime();
+		ScreenFade.begin();
 	}
 
 	/** The opening being left by while the camera glides through it and waits for the move, or null. */
@@ -224,18 +252,19 @@ public final class GlobeZoom {
 			miniScale = m;
 			durationNanos = z.ticks() * 50_000_000L;
 			flownNanos = 0;
-			lastFrameNanos = 0;
+			flyClockStart = -1;
 			readyNanos = 0;
 			coverMillis = 0;
 			flyFrames = 0;
 			flyFurthest = 0;
+			longestGapMillis = 0;
 			startYaw = throughEndYaw;
 			startPitch = throughEndPitch;
 			smallEye = miniature(inRoom(throughTo));
 			bigEye = z.to().add(0, eye, 0);
 			worldDrawn = globeBack = false;
 			outPending = true;
-			lastFlight += " told";
+			lastFlight += " told@" + (System.nanoTime() - flightNanos) / 1_000_000;
 			return;
 		}
 		begin(Phase.OUT_WAIT, z.room(), z.globe(), f, m, z.ticks());
@@ -246,6 +275,7 @@ public final class GlobeZoom {
 		bigEye = z.to().add(0, eye, 0);
 		worldDrawn = globeBack = false;
 		lastFlight = "out-wait";
+		flightNanos = System.nanoTime();
 	}
 
 	private static void begin(Phase p, int r, BlockPos g, MiniatureFrame f, float m, int ticks) {
@@ -260,16 +290,15 @@ public final class GlobeZoom {
 		miniScale = m;
 		startNanos = phaseNanos = System.nanoTime();
 		flownNanos = 0;
-		lastFrameNanos = 0;
+		flyClockStart = -1;
 		durationNanos = ticks * 50_000_000L;
 		readyNanos = 0;
 		hidGui = mc.gui.hud.isHidden();
-		if (!hidGui) {
-			mc.gui.hud.toggle();   // no hand, crosshair or hotbar in the flight
-		}
+		hideHudNext = !hidGui;   // no hand, crosshair or hotbar in the flight: gone once its first frame is kept, fading
 		coverMillis = 0;
 		flyFrames = 0;
 		flyFurthest = 0;
+		longestGapMillis = 0;
 	}
 
 	/** A point in the pocket level as the room's own (its blocks from its corner). */
@@ -323,12 +352,19 @@ public final class GlobeZoom {
 		}
 		boolean inRoom = mc.level.dimension() == PocketGlobes.POCKET;
 		long now = System.nanoTime();
+		if (hideHudNext && ScreenFade.held()) {
+			hideHudNext = false;
+			if (!mc.gui.hud.isHidden()) {
+				mc.gui.hud.toggle();
+				ScreenFade.begin();
+			}
+		}
 		if (p == Phase.FLY && inRoom) {
 			next(Phase.ARRIVE);
 			p = Phase.ARRIVE;
 		}
 		if (p == Phase.THROUGH) {
-			double t = Math.min(1, (now - startNanos) / (double) THROUGH_NANOS);
+			double t = Math.min(1, (clock() - throughClock) / (double) THROUGH_NANOS);
 			if (t >= 1 && !throughAsked) {
 				throughAsked = true;
 				if (throughDone != null) {
@@ -346,7 +382,7 @@ public final class GlobeZoom {
 				outAfterGlide();
 				startNanos = now;
 				flownNanos = 0;
-				lastFrameNanos = 0;
+				flyClockStart = -1;
 				p = Phase.OUT;
 			} else {
 				if (!inRoom && !outPending || now - startNanos > THROUGH_NANOS + HOLD_NANOS) {
@@ -378,14 +414,15 @@ public final class GlobeZoom {
 			}
 			startNanos = now;
 			flownNanos = 0;
-			lastFrameNanos = 0;
+			flyClockStart = -1;
 			p = Phase.OUT;
 		}
 		if (p == Phase.FLY || p == Phase.OUT) {
-			if (lastFrameNanos != 0) {
-				flownNanos += Math.min(now - lastFrameNanos, LONGEST_STEP);
+			long c = clock();
+			if (flyClockStart < 0) {
+				flyClockStart = c;
 			}
-			lastFrameNanos = now;
+			flownNanos = c - flyClockStart;
 			double t = Math.min(1, flownNanos / (double) durationNanos);
 			if (p == Phase.FLY && t >= 1 && now - startNanos > durationNanos + HOLD_NANOS) {
 				lastFlight += " no move";
@@ -473,7 +510,7 @@ public final class GlobeZoom {
 		if (p == Phase.COVER || p == Phase.OUT_COVER) {
 			if (readyNanos != 0 && now - readyNanos > fade * 1_000_000L + 100_000_000L || now - phaseNanos > COVER_NANOS) {
 				coverMillis = (now - phaseNanos) / 1_000_000;
-				lastFlight += readyNanos == 0 ? " cover timed out" : " covered";
+				lastFlight += (readyNanos == 0 ? " cover timed out@" : " covered@") + (now - flightNanos) / 1_000_000;
 				stop();
 			}
 		}
@@ -499,21 +536,25 @@ public final class GlobeZoom {
 		phase = p;
 		phaseNanos = System.nanoTime();
 		readyNanos = 0;
-		lastFlight += " " + p.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+		lastFlight += " " + p.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-') + "@" + (phaseNanos - flightNanos) / 1_000_000;
 	}
+
+	/** When the flight began (its first phase), for the phases' times in {@link #lastFlight}. */
+	private static long flightNanos;
 
 	private static void stop() {
 		Minecraft mc = Minecraft.getInstance();
 		if (phase != null && !hidGui && mc.gui.hud.isHidden()) {
 			mc.gui.hud.toggle();
+			ScreenFade.begin();   // the HUD fades back in
 		}
+		hideHudNext = false;
 		phase = null;
 		room = -1;
 		throughAim = null;
 		heldOut = null;
 		outPending = false;
 		throughDone = null;
-		veil = false;
 	}
 
 	/**
@@ -550,67 +591,11 @@ public final class GlobeZoom {
 					MiniatureRenderer.submit(room, frame, pose, collector, camera);
 					pose.popPose();
 				}
-				if (p == Phase.OUT && veil) {
-					veil(pose, collector);
-				}
 			}
 		} catch (Throwable e) {
 			PocketGlobes.LOG.error("drawing the stand-ins of room {} failed; dropped", room, e);
 			stop();
 		}
-	}
-
-	private static final net.minecraft.resources.Identifier GLASS_SHEET = PocketGlobes.id("textures/misc/white.png");
-	private static final float WHITE_U = 0.5F, WHITE_V = 0.5F;
-
-	/**
-	 * The outside's light the opening showed, over the first moments of the flight out: a sphere round the camera in the
-	 * same colours by height as the opening ({@link OutsideLook}), drawn over everything (no depth test, as name tags seen
-	 * through walls are) and fading as the world itself shows through it. The camera is tiny here, the sphere with it, but
-	 * wider than the near plane's corners (about 1.75 times its distance), or only its middle showed.
-	 */
-	private static void veil(PoseStack pose, SubmitNodeCollector collector) {
-		float t = Math.min(1, (System.nanoTime() - veilNanos) / (float) VEIL_NANOS);
-		OutsideLook.Colours look = OutsideLook.colours(room);
-		if (t >= 1 || look == null) {
-			veil = false;
-			return;
-		}
-		float alpha = 1 - t * t * (3 - 2 * t);
-		float r = 0.2F * scale();
-		veilDrawn = true;
-		collector.submitCustomGeometry(pose, net.minecraft.client.renderer.rendertype.RenderTypes.textSeeThrough(GLASS_SHEET), (p, out) -> {
-			int rings = 32, segments = 24;
-			for (int i = 0; i < rings; i++) {
-				// bands by height, finest at the horizon where the colours change (the sky's haze over 20 degrees)
-				double y0 = band(i, rings), y1 = band(i + 1, rings);
-				double w0 = Math.sqrt(Math.max(0, 1 - y0 * y0)), w1 = Math.sqrt(Math.max(0, 1 - y1 * y1));
-				int c0 = look.along((float) y0, alpha), c1 = look.along((float) y1, alpha);
-				for (int k = 0; k < segments; k++) {
-					double a0 = Math.PI * 2 * k / segments, a1 = Math.PI * 2 * (k + 1) / segments;
-					double[][] q = {{w0 * Math.cos(a0), y0, w0 * Math.sin(a0)}, {w1 * Math.cos(a0), y1, w1 * Math.sin(a0)},
-							{w1 * Math.cos(a1), y1, w1 * Math.sin(a1)}, {w0 * Math.cos(a1), y0, w0 * Math.sin(a1)}};
-					int[] c = {c0, c1, c1, c0};
-					// both windings: the pipeline culls back faces, and only the one facing the camera inside is drawn
-					for (int n = 0; n < 4; n++) {
-						veilVertex(p, out, r, q[n], c[n]);
-					}
-					for (int n = 3; n >= 0; n--) {
-						veilVertex(p, out, r, q[n], c[n]);
-					}
-				}
-			}
-		});
-	}
-
-	/** The height of a band's edge on the unit sphere, -1 to 1, bands crowded about 0. */
-	private static double band(int i, int rings) {
-		double x = 2.0 * i / rings - 1;
-		return Math.signum(x) * x * x;
-	}
-
-	private static void veilVertex(PoseStack.Pose p, com.mojang.blaze3d.vertex.VertexConsumer out, float r, double[] v, int colour) {
-		out.addVertex(p, (float) (v[0] * r), (float) (v[1] * r), (float) (v[2] * r)).setUv(WHITE_U, WHITE_V).setColor(colour);
 	}
 
 	private static void at(PoseStack pose, double x, double y, double z) {
