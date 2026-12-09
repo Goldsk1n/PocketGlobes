@@ -36,8 +36,13 @@ import org.jspecify.annotations.Nullable;
 public final class LeaveHold {
 	/** How far the glass may be from the eyes for the hold: close by, under the game's reach. */
 	public static final double REACH = 3.0;
-	/** How long the hold lasts before the player leaves, in ticks: about half a second. */
-	public static final int HOLD_TICKS = 10;
+	/** How long the hold lasts before the player leaves, in ticks: half a second for full transitions, 0.3 s otherwise. */
+	public static int holdTicks() {
+		return ClientOptions.transitions().holdTicks;
+	}
+
+	/** When use was pressed for the hold under way or last finished (for the tests' timings). */
+	public static volatile long pressedNanos;
 	/** Ticks between the hint's repeats while the crosshair stays on the glass. */
 	private static final int HINT_EVERY = 50;
 
@@ -184,6 +189,9 @@ public final class LeaveHold {
 				holding = false;
 			} else {
 				holding = now != null && !sneaking && handsFree(player) && !player.isUsingItem();   // only a press begun on the glass
+				if (holding) {
+					pressedNanos = System.nanoTime();
+				}
 			}
 			held = 0;
 			aim = now;
@@ -195,9 +203,17 @@ public final class LeaveHold {
 			if (held % 2 == 0) {
 				chime(mc, now, held / 2);
 			}
-			if (++held >= HOLD_TICKS) {
+			if (++held >= holdTicks()) {
 				// the opening is full: glide out through it, then ask to leave (GlobeZoom keeps it open until the move)
 				Aim by = now;
+				if (ClientOptions.transitions() == com.goldskinmc.pocketglobes.common.room.Transitions.NONE) {
+					Payloads.toServer.accept(new Payloads.Leave(by.side()));   // no glide: out at once, a cut
+					sent++;
+					holding = false;
+					wasDown = down;
+					hint(mc, player);
+					return;
+				}
 				GlobeZoom.flyThrough(by, player.getEyePosition(), worldPoint(by), player.getYRot(), player.getXRot(), () -> {
 					Payloads.toServer.accept(new Payloads.Leave(by.side()));
 					sent++;
@@ -216,7 +232,7 @@ public final class LeaveHold {
 	private static void chime(Minecraft mc, Aim at, int step) {
 		Vec3 p = worldPoint(at);
 		mc.level.playLocalSound(p.x, p.y, p.z, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.7F, 0.8F + step * 0.22F, false);
-		if (step == HOLD_TICKS / 2 - 1) {
+		if (step == (holdTicks() + 1) / 2 - 1) {
 			mc.level.playLocalSound(p.x, p.y, p.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 0.6F, 1.6F, false);
 		}
 	}
@@ -275,7 +291,7 @@ public final class LeaveHold {
 
 	/** How far open the opening is, 0 to 1, eased by the frame: full while gliding out. */
 	public static float progress(float partial) {
-		return holding ? Math.min(1, (held + partial) / HOLD_TICKS) : stillOpening != null || GlobeZoom.leavingBy() != null ? 1 : 0;
+		return holding ? Math.min(1, (held + partial) / holdTicks()) : stillOpening != null || GlobeZoom.leavingBy() != null ? 1 : 0;
 	}
 
 	/** For stills of the opening: one held open at full size where set, never left by. */

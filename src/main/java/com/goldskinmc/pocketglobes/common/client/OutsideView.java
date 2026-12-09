@@ -214,9 +214,12 @@ public final class OutsideView {
 	}
 
 	/** Draws the outside while the camera is in the room it belongs to. The pose stack is the world's. */
+	/** For tests: the outside left undrawn. */
+	public static boolean off;
+
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		Minecraft mc = Minecraft.getInstance();
-		if (view == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
+		if (off || view == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
 			return;
 		}
 		if (baking != null && baking.isDone()) {

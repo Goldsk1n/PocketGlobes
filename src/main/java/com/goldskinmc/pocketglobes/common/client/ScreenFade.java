@@ -40,6 +40,7 @@ public final class ScreenFade {
 	/** After each frame, with its HUD: copied while a flight is on and no fade runs (a fade keeps the copy it began with). */
 	public static void afterFrame() {
 		frames++;
+		GlobeZoom.afterFrame();
 		if (!GlobeZoom.active() || fading) {
 			if (!GlobeZoom.active() && !fading) {
 				held = false;

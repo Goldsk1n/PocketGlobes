@@ -52,11 +52,14 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.clientboundPlay().register(RoomRates.TYPE, RoomRates.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Rules.TYPE, Payloads.Rules.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.Leave.TYPE, Payloads.Leave.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.TransitionChoice.TYPE, Payloads.TransitionChoice.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Settings.TYPE, Payloads.Settings.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.OpenSettings.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(context.player(), payload.room()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.SettingsChange.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(context.player(), payload));
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.TransitionChoice.TYPE,
+				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Transitions.choose(context.player(), payload.mode()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.Leave.TYPE,
 				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(context.player(), payload.side()));
 		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);

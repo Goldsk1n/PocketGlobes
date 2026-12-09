@@ -54,6 +54,18 @@ public final class Payloads {
 		}
 	}
 
+	/** Client to server: the player's transitions option ({@code Transitions}' ordinal), on joining and when it changes. */
+	public record TransitionChoice(int mode) implements CustomPacketPayload {
+		public static final Type<TransitionChoice> TYPE = new Type<>(PocketGlobes.id("transitions"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, TransitionChoice> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
+				.map(TransitionChoice::new, TransitionChoice::mode);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	/** Client to server: the player asks for the settings of the room they stand in (sneak + use on its glass). */
 	public record OpenSettings(int room) implements CustomPacketPayload {
 		public static final Type<OpenSettings> TYPE = new Type<>(PocketGlobes.id("open_settings"));

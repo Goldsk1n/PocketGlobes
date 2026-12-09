@@ -157,6 +157,7 @@ public final class ClientRooms {
 			clear();
 			return;
 		}
+		ClientOptions.tell();
 		for (Map.Entry<Integer, Pending> e : PENDING.entrySet()) {
 			Map<Integer, Stand> room = ENTITIES.computeIfAbsent(e.getKey(), r -> new HashMap<>());
 			Pending p = e.getValue();

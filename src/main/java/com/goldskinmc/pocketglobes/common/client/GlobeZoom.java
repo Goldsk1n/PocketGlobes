@@ -5,6 +5,7 @@ import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.Transitions;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -39,6 +40,8 @@ public final class GlobeZoom {
 		THROUGH,
 		/** Flying in (or holding the end) in the globe's level. */
 		FLY,
+		/** Going in with no flight (transitions off): the player's own camera until the move, then a crossfade. */
+		CUT_IN,
 		/** In the room's level, until the player stands where they should; the camera is held at their arrival. */
 		ARRIVE,
 		/** The player is in: the room's blocks are drawn at full size until its chunks are. */
@@ -56,6 +59,12 @@ public final class GlobeZoom {
 	 * across its middle) is far past the screen's edges, and the camera is still in front of the near plane's reach.
 	 */
 	public static final long THROUGH_NANOS = 350_000_000L;
+	/** This glide's length: {@link #THROUGH_NANOS} for full transitions, shorter for short ones. */
+	private static long throughNanos = THROUGH_NANOS;
+	/** When use was first pressed for the hold that began this leave (for the tests' timings), or 0. */
+	private static long pressNanos;
+	/** Whether this glide runs on real time (short transitions) rather than the flight's clock. */
+	private static boolean glideRealTime;
 	private static final double THROUGH_SHORT = 0.07;
 	/** Longest wait for the move after the flight ends, for the player to be placed, and for the chunks. */
 	private static final long HOLD_NANOS = 3_000_000_000L;
@@ -91,6 +100,22 @@ public final class GlobeZoom {
 	/** Through: where the glide's clock started. */
 	private static long throughClock;
 
+	private static long lastFrameNanos;
+
+	/** After every frame: the gap since the last one, measured for tests while a flight is on. */
+	static void afterFrame() {
+		long now = System.nanoTime();
+		long gap = now - lastFrameNanos;
+		lastFrameNanos = now;
+		Phase p = phase;
+		if (p != null && flightNanos != 0 && now - flightNanos > gap) {
+			longestGapMillis = Math.max(longestGapMillis, gap / 1_000_000);
+			if (gap > 60_000_000L && longFrames.size() < 64) {
+				longFrames.add(p.name().toLowerCase(java.util.Locale.ROOT) + ":" + System.currentTimeMillis() + ":" + gap / 1_000_000);
+			}
+		}
+	}
+
 	private static long clock() {
 		long f = ScreenFade.frame();
 		if (f != clockFrame) {
@@ -98,9 +123,7 @@ public final class GlobeZoom {
 			if (clockFrame >= 0) {
 				long gap = now - clockLastNanos;
 				clock += Math.min(gap, LONGEST_STEP);
-				if (phase != null) {
-					longestGapMillis = Math.max(longestGapMillis, gap / 1_000_000);
-				}
+
 			}
 			clockFrame = f;
 			clockLastNanos = now;
@@ -142,6 +165,8 @@ public final class GlobeZoom {
 	public static volatile double flyFurthest;
 	/** For tests: the longest wait between two frames of the flight, in milliseconds. */
 	public static volatile long longestGapMillis;
+	/** For tests: frames of a flight over 60 ms, as "phase:end in wall-clock ms:length in ms". */
+	public static final java.util.List<String> longFrames = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	public static void onZoom(Payloads.Zoom z) {
 		Minecraft mc = Minecraft.getInstance();
@@ -159,6 +184,13 @@ public final class GlobeZoom {
 			return;   // nothing to fly into: the move comes as a plain cut
 		}
 		float m = f.roomWidth() / snapshot.size();
+		if (ClientOptions.transitions() == Transitions.NONE) {
+			// no flight: the player's own view until the move, crossfaded into the room, its blocks covered till built
+			begin(Phase.CUT_IN, z.room(), z.globe(), f, m, 0);
+			lastFlight = "cut";
+			flightNanos = System.nanoTime();
+			return;
+		}
 		double eye = player.getEyeHeight();
 		Camera camera = mc.gameRenderer.mainCamera();
 		begin(Phase.FLY, z.room(), z.globe(), f, m, z.ticks());
@@ -209,12 +241,22 @@ public final class GlobeZoom {
 		outPending = false;
 		throughAsked = false;
 		throughDone = done;
+		Transitions t = ClientOptions.transitions();
+		throughNanos = Math.max(1, t.glideNanos);
+		glideRealTime = t.askAtHold;
+		pressNanos = LeaveHold.pressedNanos;
 		startNanos = phaseNanos = System.nanoTime();
 		throughClock = clock();
 		hidGui = mc.gui.hud.isHidden();   // the HUD stays until the flight out (owner, Dec 7)
 		hudInGlide = !hidGui;
 		lastFlight = "through";
 		flightNanos = System.nanoTime();
+		if (t.askAtHold) {
+			// short: the leave is asked as the hold ends, and the move comes while the camera glides (owner, Dec 9)
+			throughAsked = true;
+			done.run();
+			lastFlight += " asked@" + (System.nanoTime() - flightNanos) / 1_000_000;
+		}
 	}
 
 	/**
@@ -276,6 +318,9 @@ public final class GlobeZoom {
 		worldDrawn = globeBack = false;
 		lastFlight = "out-wait";
 		flightNanos = System.nanoTime();
+		if (System.nanoTime() - LeaveHold.pressedNanos < 2_000_000_000L) {
+			pressNanos = LeaveHold.pressedNanos;   // a hold with no glide (transitions off) asked for it
+		}
 	}
 
 	private static void begin(Phase p, int r, BlockPos g, MiniatureFrame f, float m, int ticks) {
@@ -294,7 +339,8 @@ public final class GlobeZoom {
 		durationNanos = ticks * 50_000_000L;
 		readyNanos = 0;
 		hidGui = mc.gui.hud.isHidden();
-		hideHudNext = !hidGui;   // no hand, crosshair or hotbar in the flight: gone once its first frame is kept, fading
+		pressNanos = 0;
+		hideHudNext = !hidGui && ticks > 0;   // no hand, crosshair or hotbar in the flight: gone once its first frame is kept, fading
 		coverMillis = 0;
 		flyFrames = 0;
 		flyFurthest = 0;
@@ -359,12 +405,25 @@ public final class GlobeZoom {
 				ScreenFade.begin();
 			}
 		}
+		if (p == Phase.CUT_IN) {
+			if (inRoom) {
+				ScreenFade.begin();   // the last frame outside fades off the room
+				next(Phase.COVER);
+			} else if (now - startNanos > HOLD_NANOS) {
+				lastFlight += " no move";
+				stop();
+			}
+			return null;
+		}
 		if (p == Phase.FLY && inRoom) {
 			next(Phase.ARRIVE);
 			p = Phase.ARRIVE;
 		}
 		if (p == Phase.THROUGH) {
-			double t = Math.min(1, (clock() - throughClock) / (double) THROUGH_NANOS);
+			// short transitions: the glide goes by real time, so a frame frozen by the move (it happens during the glide) is
+			// taken out of the glide instead of added on (up to 0.4 s seen); full ones keep the clock that slows for it
+			long glided = glideRealTime ? now - startNanos : clock() - throughClock;
+			double t = Math.min(1, glided / (double) throughNanos);
 			if (t >= 1 && !throughAsked) {
 				throughAsked = true;
 				if (throughDone != null) {
@@ -385,7 +444,7 @@ public final class GlobeZoom {
 				flyClockStart = -1;
 				p = Phase.OUT;
 			} else {
-				if (!inRoom && !outPending || now - startNanos > THROUGH_NANOS + HOLD_NANOS) {
+				if (!inRoom && !outPending || now - startNanos > throughNanos + HOLD_NANOS) {
 					lastFlight += inRoom ? " no move" : " moved without a flight";
 					stop();
 					return null;
@@ -407,6 +466,12 @@ public final class GlobeZoom {
 					stop();
 				}
 				return heldOut;
+			}
+			if (durationNanos <= 0) {
+				// no flight out (transitions off): the last frame in the room fades off the world, covered till it is built
+				ScreenFade.begin();
+				next(Phase.OUT_COVER);
+				return null;
 			}
 			next(Phase.OUT);
 			if (heldOut != null) {
@@ -544,6 +609,9 @@ public final class GlobeZoom {
 		readyNanos = 0;
 		chunkSeen = false;
 		lastFlight += " " + p.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-') + "@" + (phaseNanos - flightNanos) / 1_000_000;
+		if (p == Phase.OUT_COVER && pressNanos != 0) {
+			lastFlight += " from-press@" + (phaseNanos - pressNanos) / 1_000_000;
+		}
 		if (p == Phase.COVER || p == Phase.OUT_COVER) {
 			// arrived: the HUD and hand come back now, while the stand-ins cover what is still being built (owner, Dec 9: the
 			// hotbar came back only once the new chunks were built and faded in, 1-1.2 s after arriving)
@@ -584,10 +652,13 @@ public final class GlobeZoom {
 	 * In the globe's level while flying out: the world round the globe as the room's outside last showed it, at full size,
 	 * until its chunks are drawn, and the miniature until the globe's own block entity is back.
 	 */
+	/** For tests: the stand-ins left undrawn. */
+	public static boolean standInsOff;
+
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		Phase p = phase;
 		Minecraft mc = Minecraft.getInstance();
-		if (p == null || mc.level == null) {
+		if (p == null || mc.level == null || standInsOff) {
 			return;
 		}
 		boolean inRoom = mc.level.dimension() == PocketGlobes.POCKET;

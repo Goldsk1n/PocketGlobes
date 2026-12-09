@@ -125,7 +125,7 @@ public final class Rooms {
 		return true;
 	}
 
-	/** How long the camera flies into a globe's miniature before its player is moved in: 1.2 s. */
+	/** The longest flight into a globe's miniature before its player is moved in: 1.2 s ({@link Transitions#FULL}). */
 	public static final int ZOOM_TICKS = 24;
 	/** How far a player may wander while flying in before the flight is called off. */
 	private static final double ZOOM_LEAVE = 3;
@@ -153,9 +153,10 @@ public final class Rooms {
 		Direction side = sideOf(player, globeCentre);
 		Vec3 arrival = arrival(pocket(server), found.get(), side);
 		BlockPos o = origin(roomId);
-		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ZOOM_TICKS));
+		int ticks = Transitions.of(player).inTicks;   // the player's own choice of transition
+		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ticks));
 		PocketGlobes.platform.send(player, new Payloads.Zoom(roomId, globe.pos(), arrival.x - o.getX(), arrival.y - o.getY(), arrival.z - o.getZ(),
-				side.getOpposite().toYRot(), ZOOM_TICKS));
+				side.getOpposite().toYRot(), ticks));
 		return true;
 	}
 
@@ -235,7 +236,7 @@ public final class Rooms {
 			GlobalPos at = a.globe().placed().get();
 			BlockPos o = origin(current);
 			PocketGlobes.platform.send(player, new Payloads.ZoomOut(current, at.pos(), out.newLevel().getBlockState(at.pos()),
-					player.position().subtract(o.getX(), o.getY(), o.getZ()), out.position(), ZOOM_TICKS));
+					player.position().subtract(o.getX(), o.getY(), o.getZ()), out.position(), Transitions.of(player).outTicks));
 		}
 		teleport(player, out != null ? out : fallback(server, player));
 	}

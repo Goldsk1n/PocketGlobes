@@ -95,5 +95,10 @@
   "pocketglobes.settings.rate.why.budget": "%s: slower, as the room used up its time budget.",
   "pocketglobes.settings.rate.why.idle": "%s: nobody is near the room or its globe, so it waits.",
   "pocketglobes.settings.header": "%s · %s",
-  "pocketglobes.settings.row": "%s: %s"
+  "pocketglobes.settings.row": "%s: %s",
+  "options.pocketglobes.transitions": "Globe Transitions",
+  "options.pocketglobes.transitions.full": "Full",
+  "options.pocketglobes.transitions.short": "Short",
+  "options.pocketglobes.transitions.none": "None",
+  "options.pocketglobes.transitions.tooltip": "How going into and out of a globe looks. Full: the camera flies in and out slowly. Short: quicker flights. None: a cut, with no flight."
 }

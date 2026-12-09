@@ -18,6 +18,7 @@
 		"WeatherCommandMixin"
 	],
 	"client": [
+		"client.AccessibilityOptionsScreenMixin",
 		"client.CameraMixin",
 		"client.ClientLevelMixin",
 		"client.FogRendererMixin",
