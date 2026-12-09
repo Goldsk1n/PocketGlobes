@@ -13,26 +13,34 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One entity in a room, as its miniature draws it: where it is in room-local blocks, which way it faces, and for a player who
- * it is (so the miniature wears their skin). Sent every tick for the rooms a player can see. {@code equipment}, what it holds
- * and wears in {@link #SLOTS} order, comes only when it changed since that player was last sent it; null keeps the last.
+ * it is (so the miniature wears their skin; only in a {@link #FULL} snap, which also makes a missing stand-in). Sent only when
+ * it changed ({@link ViewTracker}); its angles go as the game sends them, a byte each. {@code equipment}, what it holds and
+ * wears in {@link #SLOTS} order, comes only when it changed since that player was last sent it; null keeps the last.
  */
-public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw,
+public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw,
 		byte flags, @Nullable UUID player, @Nullable String name, @Nullable List<ItemStack> equipment,
 		@Nullable List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data) {
 	/** The slots equipment is sent for, in order. */
 	public static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS,
-			EquipmentSlot.CHEST, EquipmentSlot.HEAD};
+			EquipmentSlot.CHEST, EquipmentSlot.HEAD, EquipmentSlot.BODY, EquipmentSlot.SADDLE};
 
 	public static final byte ON_GROUND = 1;
 	public static final byte CROUCHING = 2;
 	public static final byte SWINGING = 4;
 	/** An armour stand showing its arms (without them its stand-in holds nothing). */
 	public static final byte ARMS = 8;
+	/** Everything about it: a client without its stand-in makes one only from such a snap. */
+	public static final byte FULL = 16;
 	private static final StreamCodec<RegistryFriendlyByteBuf, EntityType<?>> TYPE = ByteBufCodecs.registry(Registries.ENTITY_TYPE);
 
 	/** An entity as seen from {@code origin}: its place in blocks from there, its facing, and who it is when a player. */
 	public static EntitySnap of(net.minecraft.world.entity.Entity e, net.minecraft.core.BlockPos origin) {
-		byte flags = 0;
+		return of(e, origin, true);
+	}
+
+	/** As {@link #of(net.minecraft.world.entity.Entity, net.minecraft.core.BlockPos)}; who a player is only when {@code full}. */
+	public static EntitySnap of(net.minecraft.world.entity.Entity e, net.minecraft.core.BlockPos origin, boolean full) {
+		byte flags = full ? FULL : 0;
 		if (e.onGround()) {
 			flags |= ON_GROUND;
 		}
@@ -46,10 +54,20 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 		if (e instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.showArms()) {
 			flags |= ARMS;
 		}
-		net.minecraft.world.entity.player.Player player = e instanceof net.minecraft.world.entity.player.Player p ? p : null;
+		net.minecraft.world.entity.player.Player player = full && e instanceof net.minecraft.world.entity.player.Player p ? p : null;
 		return new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - origin.getX()), (float) (e.getY() - origin.getY()),
 				(float) (e.getZ() - origin.getZ()), e.getYRot(), e.getXRot(), e.getYHeadRot(), body, flags, player == null ? null : player.getUUID(),
 				player == null ? null : player.getGameProfile().name(), null, null);
+	}
+
+	/** The same creature at another pose (its flags without {@link #FULL} kept as this snap's). */
+	public EntitySnap at(float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw, byte poseFlags) {
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (poseFlags & ~FULL | flags & FULL), player, name, equipment, data);
+	}
+
+	/** Marked whole again, with who a player is (two lists in one client tick: the first was whole). */
+	public EntitySnap asFull(@Nullable EntityType<?> type, @Nullable UUID player, @Nullable String name) {
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (flags | FULL), player, name, equipment, data);
 	}
 
 	public EntitySnap withEquipment(List<ItemStack> stacks) {
@@ -64,29 +82,47 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, values);
 	}
 
+	// what follows the id on the wire, one bit each (the codec's own: not the snap's flags)
+	private static final int W_TYPE = 1, W_PLAYER = 2, W_EQUIPMENT = 4, W_DATA = 8, W_WIDE = 16;
+	/** Places are sent in 256ths of a block as shorts (as the game sends moves, if coarser), floats past 127 blocks. */
+	private static final float STEP = 256.0F, NARROW = 127.0F;
+
+	/**
+	 * About 14 bytes for a creature that moved (id, place in shorts, four angles in bytes, flags); its type only in a whole
+	 * snap, a player's name and id, equipment and data only when they come.
+	 */
 	public static final StreamCodec<RegistryFriendlyByteBuf, EntitySnap> CODEC = StreamCodec.of((buf, s) -> {
+		boolean wide = Math.abs(s.x) >= NARROW || Math.abs(s.y) >= NARROW || Math.abs(s.z) >= NARROW;
+		int wire = (s.has(FULL) && s.type != null ? W_TYPE : 0) | (s.player != null ? W_PLAYER : 0) | (s.equipment != null ? W_EQUIPMENT : 0)
+				| (s.data != null ? W_DATA : 0) | (wide ? W_WIDE : 0);
 		ByteBufCodecs.VAR_INT.encode(buf, s.id);
-		TYPE.encode(buf, s.type);
-		buf.writeFloat(s.x);
-		buf.writeFloat(s.y);
-		buf.writeFloat(s.z);
-		buf.writeFloat(s.yRot);
-		buf.writeFloat(s.xRot);
-		buf.writeFloat(s.headYaw);
-		buf.writeFloat(s.bodyYaw);
+		buf.writeByte(wire);
+		if ((wire & W_TYPE) != 0) {
+			TYPE.encode(buf, s.type);
+		}
+		if (wide) {
+			buf.writeFloat(s.x);
+			buf.writeFloat(s.y);
+			buf.writeFloat(s.z);
+		} else {
+			buf.writeShort(Math.round(s.x * STEP));
+			buf.writeShort(Math.round(s.y * STEP));
+			buf.writeShort(Math.round(s.z * STEP));
+		}
+		buf.writeByte(net.minecraft.util.Mth.packDegrees(s.yRot));
+		buf.writeByte(net.minecraft.util.Mth.packDegrees(s.xRot));
+		buf.writeByte(net.minecraft.util.Mth.packDegrees(s.headYaw));
+		buf.writeByte(net.minecraft.util.Mth.packDegrees(s.bodyYaw));
 		buf.writeByte(s.flags);
-		buf.writeBoolean(s.player != null);
 		if (s.player != null) {
 			buf.writeUUID(s.player);
 			buf.writeUtf(s.name == null ? "" : s.name, 16);
 		}
-		buf.writeBoolean(s.equipment != null);
 		if (s.equipment != null) {
 			for (int i = 0; i < SLOTS.length; i++) {
 				ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, i < s.equipment.size() ? s.equipment.get(i) : ItemStack.EMPTY);
 			}
 		}
-		buf.writeBoolean(s.data != null);
 		if (s.data != null) {   // as the game's own entity data packet: each value, then 255
 			for (var value : s.data) {
 				value.write(buf);
@@ -95,25 +131,36 @@ public record EntitySnap(int id, EntityType<?> type, float x, float y, float z, 
 		}
 	}, buf -> {
 		int id = ByteBufCodecs.VAR_INT.decode(buf);
-		EntityType<?> type = TYPE.decode(buf);
-		float x = buf.readFloat(), y = buf.readFloat(), z = buf.readFloat();
-		float yRot = buf.readFloat(), xRot = buf.readFloat(), headYaw = buf.readFloat(), bodyYaw = buf.readFloat();
+		int wire = buf.readUnsignedByte();
+		EntityType<?> type = (wire & W_TYPE) != 0 ? TYPE.decode(buf) : null;
+		float x, y, z;
+		if ((wire & W_WIDE) != 0) {
+			x = buf.readFloat();
+			y = buf.readFloat();
+			z = buf.readFloat();
+		} else {
+			x = buf.readShort() / STEP;
+			y = buf.readShort() / STEP;
+			z = buf.readShort() / STEP;
+		}
+		float yRot = net.minecraft.util.Mth.unpackDegrees(buf.readByte()), xRot = net.minecraft.util.Mth.unpackDegrees(buf.readByte()),
+				headYaw = net.minecraft.util.Mth.unpackDegrees(buf.readByte()), bodyYaw = net.minecraft.util.Mth.unpackDegrees(buf.readByte());
 		byte flags = buf.readByte();
 		UUID player = null;
 		String name = null;
-		if (buf.readBoolean()) {
+		if ((wire & W_PLAYER) != 0) {
 			player = buf.readUUID();
 			name = buf.readUtf(16);
 		}
 		List<ItemStack> equipment = null;
-		if (buf.readBoolean()) {
+		if ((wire & W_EQUIPMENT) != 0) {
 			equipment = new java.util.ArrayList<>(SLOTS.length);
 			for (int i = 0; i < SLOTS.length; i++) {
 				equipment.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buf));
 			}
 		}
 		List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data = null;
-		if (buf.readBoolean()) {
+		if ((wire & W_DATA) != 0) {
 			data = new java.util.ArrayList<>();
 			int key;
 			while ((key = buf.readUnsignedByte()) != 255) {

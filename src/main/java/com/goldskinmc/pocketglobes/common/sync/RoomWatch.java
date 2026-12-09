@@ -40,12 +40,12 @@ public final class RoomWatch {
 	private static final Map<Integer, Integer> capturedAt = new HashMap<>();
 	private static final Map<UUID, Map<Integer, Integer>> sentVersions = new HashMap<>();
 	private static final Map<UUID, Set<Integer>> watching = new HashMap<>();
-	/** The rooms' creatures' synced data each player has. */
-	static final SnapData DATA = new SnapData();
+	/** What each player was last sent of the rooms' creatures (only changes go out). */
+	static final ViewTracker DATA = new ViewTracker();
 	/** The most creatures sent from one room. */
 	public static final int MAX_ENTITIES = 64;
 	/** Bytes sent per kind, for the tests' G4 (data only to players who can see it). */
-	public static long snapshotBytes, entityBytes, snapshotsSent;
+	public static long snapshotBytes, entityBytes, entityPackets, snapshotsSent;
 
 	public static void tick(MinecraftServer server) {
 		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
@@ -78,20 +78,20 @@ public final class RoomWatch {
 				}
 			}
 		}
-		// Entities every tick, for loaded rooms someone watches
+		// Entities each tick, for loaded rooms someone watches: only what changed (ViewTracker)
 		Map<Integer, List<Entity>> entities = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			for (int room : watching.getOrDefault(player.getUUID(), Set.of())) {
 				List<Entity> found = entities.computeIfAbsent(room, r -> entitiesIn(pocket, r));
 				if (found != null) {
-					BlockPos o = Rooms.origin(room);
-					SnapData.Pass pass = DATA.pass(player.getUUID(), room);
-					List<EntitySnap> list = new ArrayList<>(found.size());
+					ViewTracker.Pass pass = DATA.pass(player.getUUID(), room, room, Rooms.origin(room), now);
 					for (Entity e : found) {
-						list.add(pass.attach(e, EntitySnap.of(e, o), now));
+						pass.add(e);
 					}
-					pass.end();
-					send(player, new Payloads.Entities(room, now, list), false);
+					ViewTracker.Update u = pass.end();
+					if (!u.empty()) {
+						send(player, new Payloads.Entities(room, now, u.snaps(), u.gone(), u.full()), false);
+					}
 				}
 			}
 		}
@@ -111,6 +111,7 @@ public final class RoomWatch {
 		PocketGlobes.platform.send(player, payload);
 		long n = size(player, Payloads.Entities.CODEC, payload);
 		entityBytes += n;
+		entityPackets++;
 		bytesTo.merge(player.getUUID(), n, Long::sum);
 	}
 
@@ -260,7 +261,7 @@ public final class RoomWatch {
 		sentVersions.clear();
 		watching.clear();
 		DATA.clear();
-		snapshotBytes = entityBytes = snapshotsSent = 0;
+		snapshotBytes = entityBytes = entityPackets = snapshotsSent = 0;
 		bytesTo.clear();
 	}
 

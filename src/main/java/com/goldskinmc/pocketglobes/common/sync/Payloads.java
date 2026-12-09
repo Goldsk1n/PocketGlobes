@@ -138,10 +138,15 @@ public final class Payloads {
 	}
 
 	/** The entities in a room this tick. */
-	public record Entities(int room, int tick, List<EntitySnap> entities) implements CustomPacketPayload {
+	/**
+	 * A room's creatures that changed this tick ({@code entities}) and the ids that left it ({@code gone}); when {@code full},
+	 * the whole list, and the client drops every stand-in not in it.
+	 */
+	public record Entities(int room, int tick, List<EntitySnap> entities, List<Integer> gone, boolean full) implements CustomPacketPayload {
 		public static final Type<Entities> TYPE = new Type<>(PocketGlobes.id("room_entities"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Entities> CODEC = StreamCodec.composite(
-				ByteBufCodecs.VAR_INT, Entities::room, ByteBufCodecs.VAR_INT, Entities::tick, EntitySnap.LIST, Entities::entities, Entities::new);
+				ByteBufCodecs.VAR_INT, Entities::room, ByteBufCodecs.VAR_INT, Entities::tick, EntitySnap.LIST, Entities::entities,
+				ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(256)), Entities::gone, ByteBufCodecs.BOOL, Entities::full, Entities::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
@@ -241,11 +246,14 @@ public final class Payloads {
 	 * The creatures round the globe of {@code room}, for a player inside it, every tick: places in blocks from {@code origin},
 	 * which stays the same for as long as the player is in the room (a held globe's area moves, its creatures must not jump).
 	 */
-	public record OutsideEntities(int room, BlockPos origin, int tick, List<EntitySnap> entities) implements CustomPacketPayload {
+	/** The creatures round the globe that changed, as {@link Entities}, placed from {@code origin}. */
+	public record OutsideEntities(int room, BlockPos origin, int tick, List<EntitySnap> entities, List<Integer> gone, boolean full)
+			implements CustomPacketPayload {
 		public static final Type<OutsideEntities> TYPE = new Type<>(PocketGlobes.id("outside_entities"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideEntities> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, OutsideEntities::room, BlockPos.STREAM_CODEC, OutsideEntities::origin, ByteBufCodecs.VAR_INT,
-				OutsideEntities::tick, EntitySnap.LIST, OutsideEntities::entities, OutsideEntities::new);
+				OutsideEntities::tick, EntitySnap.LIST, OutsideEntities::entities, ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(256)),
+				OutsideEntities::gone, ByteBufCodecs.BOOL, OutsideEntities::full, OutsideEntities::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

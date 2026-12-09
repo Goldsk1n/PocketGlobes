@@ -77,7 +77,7 @@ public final class OutsideView {
 			ClientRooms.dropEntities(standIn(payload.room()));
 			entityOrigin = payload.origin();
 		}
-		ClientRooms.onEntities(new Payloads.Entities(standIn(payload.room()), payload.tick(), payload.entities()));
+		ClientRooms.onEntities(new Payloads.Entities(standIn(payload.room()), payload.tick(), payload.entities(), payload.gone(), payload.full()));
 	}
 
 	public static void onMove(Payloads.OutsideMove move) {
@@ -261,7 +261,7 @@ public final class OutsideView {
 		int n = 0;
 		for (Entity entity : ClientRooms.entities(standIn(v.room()))) {
 			n++;
-			out.append(' ').append(ClientRooms.describe(entity).replace(' ', ':'));
+			out.append(' ').append(ClientRooms.describe(entity, false).replace(' ', ':'));   // its gear in its own form below
 			if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
 				StringBuilder worn = new StringBuilder();
 				for (var slot : com.goldskinmc.pocketglobes.common.sync.EntitySnap.SLOTS) {

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
@@ -31,7 +32,7 @@ public final class ClientRooms {
 	private static final Map<Integer, RoomSnapshot> SNAPSHOTS = new HashMap<>();
 	private static final Map<Integer, RoomMesh> MESHES = new HashMap<>();
 	private static final Map<Integer, Map<Integer, Stand>> ENTITIES = new HashMap<>();
-	private static final Map<Integer, List<EntitySnap>> PENDING = new HashMap<>();
+	private static final Map<Integer, Pending> PENDING = new HashMap<>();
 	private static final Map<Integer, CompletableFuture<RoomMesh>> BAKING = new HashMap<>();
 	/** The last bake's time, for tests (G5: under 5 ms a change). */
 	public static volatile long lastBakeNanos;
@@ -39,10 +40,21 @@ public final class ClientRooms {
 	/** Every bake's time and cubes baked again since last taken, for tests (render thread). */
 	public static final List<long[]> BAKE_LOG = new java.util.ArrayList<>();
 
+	/** The lists come in one client tick for a room, merged: later snaps over earlier ones, ids gone, whether whole. */
+	private static final class Pending {
+		final Map<Integer, EntitySnap> snaps = new java.util.LinkedHashMap<>();
+		final Set<Integer> gone = new HashSet<>();
+		boolean full;
+		int tick;
+	}
+
 	private static final class Stand {
 		final Entity entity;
 		EntitySnap snap;
 		boolean fresh = true;
+		/** The server tick of the last move, and how many client ticks are left to glide to it (the game's 3 for a creature). */
+		int movedAt;
+		int glide;
 		/** Whether the creature's synced data has come (its pose then comes with it), and which values it set. */
 		boolean hasData;
 		Set<Integer> dataIds = Set.of();
@@ -59,32 +71,35 @@ public final class ClientRooms {
 	}
 
 	public static void onEntities(Payloads.Entities payload) {
-		List<EntitySnap> before = PENDING.get(payload.room());
-		List<EntitySnap> list = payload.entities();
-		if (before != null) {
-			// two lists in one client tick: equipment and data the first brought must not be lost under the second's "unchanged"
-			Map<Integer, EntitySnap> carried = new HashMap<>();
-			for (EntitySnap snap : before) {
-				if (snap.equipment() != null || snap.data() != null) {
-					carried.put(snap.id(), snap);
-				}
-			}
-			if (!carried.isEmpty()) {
-				list = new java.util.ArrayList<>(list);
-				for (int i = 0; i < list.size(); i++) {
-					EntitySnap snap = list.get(i);
-					EntitySnap old = carried.get(snap.id());
-					if (old != null && snap.equipment() == null && old.equipment() != null) {
-						snap = snap.withEquipment(old.equipment());
-					}
-					if (old != null && snap.data() == null && old.data() != null) {
-						snap = snap.withData(old.data());
-					}
-					list.set(i, snap);
-				}
-			}
+		Pending p = PENDING.get(payload.room());
+		if (p == null || payload.full()) {
+			// a whole list replaces whatever came before it this tick
+			p = new Pending();
+			p.full = payload.full();
+			PENDING.put(payload.room(), p);
 		}
-		PENDING.put(payload.room(), list);
+		p.tick = payload.tick();
+		for (int id : payload.gone()) {
+			p.snaps.remove(id);
+			p.gone.add(id);
+		}
+		for (EntitySnap snap : payload.entities()) {
+			p.gone.remove(snap.id());
+			EntitySnap old = p.snaps.get(snap.id());
+			// two lists in one client tick: what the first brought (equipment, data, being whole) is kept under the second
+			if (old != null) {
+				if (snap.equipment() == null && old.equipment() != null) {
+					snap = snap.withEquipment(old.equipment());
+				}
+				if (snap.data() == null && old.data() != null) {
+					snap = snap.withData(old.data());
+				}
+				if (old.has(EntitySnap.FULL) && !snap.has(EntitySnap.FULL)) {
+					snap = snap.asFull(old.type(), old.player(), old.name());
+				}
+			}
+			p.snaps.put(snap.id(), snap);
+		}
 	}
 
 	public static @Nullable RoomSnapshot snapshot(int room) {
@@ -142,13 +157,19 @@ public final class ClientRooms {
 			clear();
 			return;
 		}
-		for (Map.Entry<Integer, List<EntitySnap>> e : PENDING.entrySet()) {
+		for (Map.Entry<Integer, Pending> e : PENDING.entrySet()) {
 			Map<Integer, Stand> room = ENTITIES.computeIfAbsent(e.getKey(), r -> new HashMap<>());
-			Set<Integer> seen = new HashSet<>();
-			for (EntitySnap snap : e.getValue()) {
-				seen.add(snap.id());
+			Pending p = e.getValue();
+			if (p.full) {
+				room.keySet().retainAll(p.snaps.keySet());
+			}
+			room.keySet().removeAll(p.gone);
+			for (EntitySnap snap : p.snaps.values()) {
 				Stand stand = room.get(snap.id());
-				if (stand == null || stand.entity.getType() != snap.type()) {
+				if (stand == null || snap.type() != null && stand.entity.getType() != snap.type()) {
+					if (!snap.has(EntitySnap.FULL)) {
+						continue;   // made from a whole snap only (one comes within ten seconds)
+					}
 					Entity entity = create(mc, snap);
 					if (entity == null) {
 						continue;
@@ -157,6 +178,12 @@ public final class ClientRooms {
 					entity.setSilent(true);
 					entity.setNoGravity(true);
 					room.put(snap.id(), stand = new Stand(entity, snap));
+					stand.movedAt = p.tick;
+				}
+				if (!stand.fresh && moved(stand.snap, snap)) {
+					// glide over the ticks since its last move, as the game spreads a creature's moves (at most 3)
+					stand.glide = Mth.clamp(p.tick - stand.movedAt, 1, 3);
+					stand.movedAt = p.tick;
 				}
 				stand.snap = snap;
 				if (snap.equipment() != null && stand.entity instanceof LivingEntity living) {
@@ -168,7 +195,6 @@ public final class ClientRooms {
 					applyData(mc, stand, snap);
 				}
 			}
-			room.keySet().retainAll(seen);
 		}
 		PENDING.clear();
 		for (Map<Integer, Stand> room : ENTITIES.values()) {
@@ -227,6 +253,11 @@ public final class ClientRooms {
 
 	/** For tests: what a stand-in's synced data made of it (a villager's biome and job, a sheep's colour, a baby). */
 	public static String describe(Entity entity) {
+		return describe(entity, true);
+	}
+
+	/** As {@link #describe(Entity)}; what it wears and holds only when {@code gear}. */
+	public static String describe(Entity entity, boolean gear) {
 		StringBuilder b = new StringBuilder(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath());
 		if (entity instanceof net.minecraft.world.entity.npc.villager.VillagerDataHolder villager) {
 			b.append(" type=").append(villager.getVillagerData().type().unwrapKey().map(k -> k.identifier().getPath()).orElse("?"))
@@ -238,21 +269,61 @@ public final class ClientRooms {
 		if (entity instanceof net.minecraft.world.entity.AgeableMob mob && mob.isBaby()) {
 			b.append(" baby");
 		}
+		if (entity instanceof net.minecraft.world.entity.player.Player player) {
+			b.append(" name=").append(player.getGameProfile().name());
+		}
+		if (gear && entity instanceof LivingEntity living) {
+			// what it holds and wears, by item path (main hand, off hand; feet to head)
+			StringBuilder holds = new StringBuilder(), wears = new StringBuilder();
+			for (net.minecraft.world.entity.EquipmentSlot slot : EntitySnap.SLOTS) {
+				net.minecraft.world.item.ItemStack stack = living.getItemBySlot(slot);
+				if (stack.isEmpty()) {
+					continue;
+				}
+				StringBuilder to = slot.getType() == net.minecraft.world.entity.EquipmentSlot.Type.HAND ? holds : wears;
+				to.append(to.isEmpty() ? "" : ",").append(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath());
+			}
+			if (!holds.isEmpty()) {
+				b.append(" holds=").append(holds);
+			}
+			if (!wears.isEmpty()) {
+				b.append(" wears=").append(wears);
+			}
+		}
 		return b.toString();
+	}
+
+	private static boolean moved(EntitySnap a, EntitySnap b) {
+		return a.x() != b.x() || a.y() != b.y() || a.z() != b.z() || a.yRot() != b.yRot() || a.xRot() != b.xRot() || a.headYaw() != b.headYaw()
+				|| a.bodyYaw() != b.bodyYaw();
 	}
 
 	private static void step(Stand stand) {
 		Entity entity = stand.entity;
-		EntitySnap s = stand.snap;
+		EntitySnap target = stand.snap;
 		if (stand.fresh) {
-			entity.setPos(s.x(), s.y(), s.z());
+			entity.setPos(target.x(), target.y(), target.z());
 			stand.fresh = false;
+			stand.glide = 0;
 		}
 		double ox = entity.getX(), oy = entity.getY(), oz = entity.getZ();
+		float oYaw = entity.getYRot(), oPitch = entity.getXRot(), oHead = entity.getYHeadRot();
+		float oBody = entity instanceof LivingEntity l ? l.yBodyRot : oYaw;
 		entity.setOldPosAndRot();
 		if (entity instanceof LivingEntity living) {
 			living.yHeadRotO = living.yHeadRot;
 			living.yBodyRotO = living.yBodyRot;
+		}
+		// this tick's share of the way to the latest pose (all of it when no glide is left)
+		EntitySnap s = target;
+		if (stand.glide > 1) {
+			float t = 1.0F / stand.glide;
+			s = target.at((float) Mth.lerp(t, ox, target.x()), (float) Mth.lerp(t, oy, target.y()), (float) Mth.lerp(t, oz, target.z()),
+					Mth.rotLerp(t, oYaw, target.yRot()), Mth.lerp(t, oPitch, target.xRot()), Mth.rotLerp(t, oHead, target.headYaw()),
+					Mth.rotLerp(t, oBody, target.bodyYaw()), target.flags());
+		}
+		if (stand.glide > 0) {
+			stand.glide--;
 		}
 		apply(entity, s, stand.hasData);
 		entity.setDeltaMovement(new Vec3(s.x() - ox, s.y() - oy, s.z() - oz));

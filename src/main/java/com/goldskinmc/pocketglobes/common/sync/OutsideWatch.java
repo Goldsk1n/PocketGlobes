@@ -80,13 +80,15 @@ public final class OutsideWatch {
 	/** Where each player's creature places are measured from, for as long as they are in the room, and how many were sent last. */
 	private static final Map<UUID, BlockPos> entityOrigin = new HashMap<>();
 	private static final Map<UUID, Integer> sentEntities = new HashMap<>();
-	/** For each player, what each creature's equipment was when last sent to them (a hash), so it goes only when it changed. */
-	private static final Map<UUID, Map<Integer, Integer>> sentEquipment = new HashMap<>();
 	/** The most creatures sent round one globe, nearest first. */
 	public static final int MAX_ENTITIES = 64;
-	/** The creatures' synced data each player has (view 0: the outside). */
-	static final SnapData DATA = new SnapData();
+	/** What each player was last sent of the creatures round the globe (view 0: the outside); only changes go out. */
+	static final ViewTracker DATA = new ViewTracker();
 	public static long captureNanos;
+	/** Bytes and lists of creatures sent from outside, for tests. */
+	public static long entityBytes, entityPackets;
+	/** Outside areas (the blocks round the globe) sent, for tests. */
+	public static long areasSent;
 
 	public static void tick(MinecraftServer server) {
 		int now = server.getTickCount();
@@ -117,7 +119,6 @@ public final class OutsideWatch {
 				sentMove.remove(id);
 				entityOrigin.remove(id);
 				sentEntities.remove(id);
-				sentEquipment.remove(id);
 				DATA.forget(id, 0);
 				continue;
 			}
@@ -159,38 +160,29 @@ public final class OutsideWatch {
 				Payloads.Outside payload = new Payloads.Outside(room, info.size(), c.min, c.area, held);
 				sent.put(id, payload);
 				PocketGlobes.platform.send(player, payload);
+				areasSent++;
 				sentMove.remove(id);
 				if (last == null || last.room() != room) {
 					entityOrigin.put(id, c.min);
-					sentEquipment.remove(id);   // the client drops its stand-ins with a new room
-					DATA.forget(id, 0);
+					DATA.forget(id, 0);   // the client drops its stand-ins with a new room: the next list is whole
 				}
 			}
 			int reach = c.radius;
 			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot, reach));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
 				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
-				List<EntitySnap> snaps = new ArrayList<>(around.size());
-				Map<Integer, Integer> equipped = sentEquipment.computeIfAbsent(id, k -> new HashMap<>());
-				Set<Integer> present = new HashSet<>();
-				SnapData.Pass pass = DATA.pass(id, 0);
+				ViewTracker.Pass pass = DATA.pass(id, 0, room, origin, now);
 				for (Entity e : around) {
-					EntitySnap snap = EntitySnap.of(e, origin);
-					if (e instanceof LivingEntity living) {
-						List<ItemStack> stacks = equipment(living, room);
-						int hash = hash(stacks);
-						Integer was = equipped.put(e.getId(), hash);
-						if (was == null || was != hash) {
-							snap = snap.withEquipment(stacks);
-						}
-						present.add(e.getId());
-					}
-					snaps.add(pass.attach(e, snap, now));
+					pass.add(e);
 				}
-				pass.end();
-				equipped.keySet().retainAll(present);
-				sentEntities.put(id, snaps.size());
-				PocketGlobes.platform.send(player, new Payloads.OutsideEntities(room, origin, now, snaps));
+				ViewTracker.Update u = pass.end();
+				sentEntities.put(id, around.size());
+				if (!u.empty()) {
+					Payloads.OutsideEntities payload = new Payloads.OutsideEntities(room, origin, now, u.snaps(), u.gone(), u.full());
+					PocketGlobes.platform.send(player, payload);
+					entityPackets++;
+					entityBytes += size(player, payload);
+				}
 			}
 			if (held) {
 				Vec3 at = anchor(spot.holder);
@@ -207,7 +199,6 @@ public final class OutsideWatch {
 			sentMove.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
-			sentEquipment.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			DATA.retainPlayers(new HashSet<>(server.getPlayerList().getPlayers().stream().map(p -> p.getUUID()).toList()));
 		}
 		if (sim) {
@@ -299,24 +290,6 @@ public final class OutsideWatch {
 	 * What a creature holds and wears, in {@link EntitySnap#SLOTS} order. The globe of the room the player is in is left out of
 	 * its holder's hand: drawn giant it would stand round the room itself, and the hand's exact place is not the globe's.
 	 */
-	private static List<ItemStack> equipment(LivingEntity living, int room) {
-		List<ItemStack> stacks = new ArrayList<>(EntitySnap.SLOTS.length);
-		for (EquipmentSlot slot : EntitySnap.SLOTS) {
-			ItemStack stack = living.getItemBySlot(slot);
-			Integer in = stack.get(PocketGlobes.ROOM.get());
-			stacks.add(in != null && in == room ? ItemStack.EMPTY : stack.copy());
-		}
-		return stacks;
-	}
-
-	private static int hash(List<ItemStack> stacks) {
-		int h = 1;
-		for (ItemStack stack : stacks) {
-			h = 31 * h + (stack.isEmpty() ? 0 : ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
-		}
-		return h;
-	}
-
 	/** Whether the room's cube is taken again this tick. */
 	private static boolean due(Captured c, Spot spot, int now, boolean refresh) {
 		if (refresh || c.dimension != spot.level.dimension()) {
@@ -426,34 +399,57 @@ public final class OutsideWatch {
 	 * null when it is nowhere to be found (in a chest, on the ground, its holder gone).
 	 */
 	private static @Nullable Spot where(MinecraftServer server, RoomData.Room room) {
+		Spot spot = find(server, room);
+		why.put(room.id(), new Why(spot == null ? "nowhere" : whyNow, spot == null ? null : spot.centre));
+		return spot;
+	}
+
+	/** How a room's globe was last found (home, holder, hand, placed, elsewhere) and where, for tests. */
+	private record Why(String how, @Nullable BlockPos at) {
+	}
+
+	private static final Map<Integer, Why> why = new HashMap<>();
+	private static String whyNow = "";
+
+	public static String why(int room) {
+		Why w = why.get(room);
+		return w == null ? "-" : w.at() == null ? w.how() : w.how() + " " + w.at().toShortString();
+	}
+
+	private static @Nullable Spot find(MinecraftServer server, RoomData.Room room) {
 		GlobeRef home = room.home().orElse(null);
 		if (home != null && home.placed().isPresent()) {
 			GlobalPos at = home.placed().get();
 			ServerLevel level = server.getLevel(at.dimension());
 			if (level != null && (!level.isLoaded(at.pos())
 					|| level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() == room.id())) {
+				whyNow = "home";
 				return new Spot(level, at.pos(), null);
 			}
 		}
 		if (home != null && home.holder().isPresent()) {
 			for (ServerLevel level : server.getAllLevels()) {
 				if (level.getEntity(home.holder().get()) instanceof LivingEntity living && Rooms.heldRooms(living).contains(room.id())) {
+					whyNow = "holder";
 					return held(living);
 				}
 			}
 		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (Rooms.heldRooms(player).contains(room.id())) {
+				whyNow = "hand";
 				return held(player);
 			}
 		}
 		for (ServerLevel level : server.getAllLevels()) {
 			for (RoomHolder holder : HolderIndex.loaded(level)) {
 				if (holder.room() == room.id()) {
+					whyNow = "placed";
 					return new Spot(level, holder.getBlockPos(), null);
 				}
 			}
 		}
+		whyNow = "elsewhere";
 		return elsewhere(server, room);
 	}
 
@@ -559,6 +555,9 @@ public final class OutsideWatch {
 		if (e instanceof ServerPlayer player) {   // carried, not in a hand: in their inventory
 			return contains(player.getInventory(), room);
 		}
+		if (e instanceof net.minecraft.world.Container container && !(e instanceof LivingEntity)) {
+			return contains(container, room);   // a chest or hopper minecart, a chest boat (owner, Dec 9: one on a rail loop)
+		}
 		return e instanceof LivingEntity living && Rooms.heldRooms(living).contains(room);
 	}
 
@@ -657,6 +656,16 @@ public final class OutsideWatch {
 		return new RoomSnapshot(room, size, 0, palette, cells, light, new int[0], new int[0]);
 	}
 
+	private static long size(ServerPlayer player, Payloads.OutsideEntities payload) {
+		var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), player.level().registryAccess());
+		try {
+			Payloads.OutsideEntities.CODEC.encode(buf, payload);
+			return buf.readableBytes();
+		} finally {
+			buf.release();
+		}
+	}
+
 	private static @Nullable LevelChunk chunk(ServerLevel level, BlockPos p) {
 		return level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
 	}
@@ -668,10 +677,11 @@ public final class OutsideWatch {
 		sentMove.clear();
 		entityOrigin.clear();
 		sentEntities.clear();
-		sentEquipment.clear();
 		DATA.clear();
+		entityBytes = entityPackets = areasSent = 0;
 		lastSeen.clear();
 		found.clear();
+		why.clear();
 		missingSince.clear();
 		chained.clear();
 	}
