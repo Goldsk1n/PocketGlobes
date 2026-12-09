@@ -493,8 +493,13 @@ public final class GlobeZoom {
 		if (p == Phase.COVER) {
 			RoomSnapshot snapshot = ClientRooms.snapshot(room);
 			int size = snapshot == null ? 16 : snapshot.size();
+			if (!chunkSeen && mc.level.getChunkSource().hasChunk(RoomLayout.originX(room) >> 4, RoomLayout.originZ(room) >> 4)) {
+				chunkSeen = true;
+				lastFlight += " chunk@" + (now - flightNanos) / 1_000_000;
+			}
 			if (readyNanos == 0 && drawn(new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)), size, fade)) {
 				readyNanos = now;
+				lastFlight += " built@" + (now - flightNanos) / 1_000_000;
 			}
 		} else if (p == Phase.OUT || p == Phase.OUT_COVER) {
 			// block entities are drawn with their chunk section: the globe is back once that is shown
@@ -505,6 +510,7 @@ public final class GlobeZoom {
 			}
 			if (readyNanos == 0 && worldDrawn && globeBack) {
 				readyNanos = now;
+				lastFlight += " built@" + (now - flightNanos) / 1_000_000;
 			}
 		}
 		if (p == Phase.COVER || p == Phase.OUT_COVER) {
@@ -536,19 +542,35 @@ public final class GlobeZoom {
 		phase = p;
 		phaseNanos = System.nanoTime();
 		readyNanos = 0;
+		chunkSeen = false;
 		lastFlight += " " + p.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-') + "@" + (phaseNanos - flightNanos) / 1_000_000;
+		if (p == Phase.COVER || p == Phase.OUT_COVER) {
+			// arrived: the HUD and hand come back now, while the stand-ins cover what is still being built (owner, Dec 9: the
+			// hotbar came back only once the new chunks were built and faded in, 1-1.2 s after arriving)
+			showHud();
+		}
+	}
+
+	/** Whether the cover has seen the new place's first chunk arrive (logged in {@link #lastFlight}). */
+	private static boolean chunkSeen;
+
+	/** The HUD back, fading in, if the flight hid it. */
+	private static void showHud() {
+		Minecraft mc = Minecraft.getInstance();
+		hideHudNext = false;
+		if (!hidGui && mc.gui.hud.isHidden()) {
+			mc.gui.hud.toggle();
+			ScreenFade.begin();
+		}
 	}
 
 	/** When the flight began (its first phase), for the phases' times in {@link #lastFlight}. */
 	private static long flightNanos;
 
 	private static void stop() {
-		Minecraft mc = Minecraft.getInstance();
-		if (phase != null && !hidGui && mc.gui.hud.isHidden()) {
-			mc.gui.hud.toggle();
-			ScreenFade.begin();   // the HUD fades back in
+		if (phase != null) {
+			showHud();   // the HUD fades back in, if the cover did not bring it already
 		}
-		hideHudNext = false;
 		phase = null;
 		room = -1;
 		throughAim = null;
