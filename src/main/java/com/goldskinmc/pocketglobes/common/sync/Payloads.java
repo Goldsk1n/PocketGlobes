@@ -24,6 +24,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<OutsideMove> onOutsideMove = p -> {
 	};
+	public static java.util.function.Consumer<OutsideDiff> onOutsideDiff = p -> {
+	};
 	public static java.util.function.Consumer<OutsideEntities> onOutsideEntities = p -> {
 	};
 	public static java.util.function.Consumer<Zoom> onZoom = p -> {
@@ -173,8 +175,9 @@ public final class Payloads {
 
 	/**
 	 * The world round the globe of {@code room} (of {@code size}³), for a player inside it: the cube {@code area} whose lowest
-	 * corner is {@code min}, centred on the globe ({@code OutsideWatch}). A {@code held} globe moves with its holder: where it
-	 * is comes in {@link OutsideMove}s, and the area is taken again round them as they walk.
+	 * corner is {@code min}, round the globe ({@code OutsideWatch}). A {@code held} globe stands in no block of its own (in a
+	 * hand, a minecart, a hopper, lying on the ground) and may move: where it is comes in {@link OutsideMove}s; the area reaches
+	 * a margin further and is moved on, by an {@link OutsideDiff}, only when the globe leaves the margin.
 	 */
 	public record Outside(int room, int size, BlockPos min, RoomSnapshot area, boolean held) implements CustomPacketPayload {
 		public static final Type<Outside> TYPE = new Type<>(PocketGlobes.id("outside"));
@@ -223,6 +226,18 @@ public final class Payloads {
 				ByteBufCodecs.idMapper(net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY), ZoomOut::holder,
 				net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::from, net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::to,
 				ByteBufCodecs.VAR_INT, ZoomOut::ticks, ZoomOut::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** The outside area of {@code room} changed or moved on: what turns the one the player has into the new one. */
+	public record OutsideDiff(int room, AreaDiff diff) implements CustomPacketPayload {
+		public static final Type<OutsideDiff> TYPE = new Type<>(PocketGlobes.id("outside_diff"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideDiff> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, OutsideDiff::room, AreaDiff.CODEC, OutsideDiff::diff, OutsideDiff::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

@@ -25,6 +25,12 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms) {
 	public static final StreamCodec<RegistryFriendlyByteBuf, RoomSnapshot> CODEC = StreamCodec.of(RoomSnapshot::write, RoomSnapshot::read);
+	/**
+	 * The most cells a side a snapshot may have: rooms are at most 32, the world round a globe at most
+	 * {@code 2 * (OutsideWatch.MAX_RADIUS + OutsideWatch.MARGIN) + 1} (was 64, which a 65 a side area round a small room's
+	 * globe, seen from 22 chunks or more, went over).
+	 */
+	public static final int MAX_SIZE = 128;
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 
 	public int index(int x, int y, int z) {
@@ -183,7 +189,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		int size = VarInt.read(buf);
 		int version = VarInt.read(buf);
 		int count = VarInt.read(buf);
-		if (size <= 0 || size > 64 || count > 1 << 16) {
+		if (size <= 0 || size > MAX_SIZE || count > 1 << 16) {
 			throw new IllegalArgumentException("bad room snapshot");
 		}
 		List<BlockState> palette = new ArrayList<>(count);
@@ -210,7 +216,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
 	}
 
-	private static void writeRuns(RegistryFriendlyByteBuf buf, int[] values) {
+	static void writeRuns(RegistryFriendlyByteBuf buf, int[] values) {
 		int i = 0;
 		while (i < values.length) {
 			int value = values[i];
@@ -224,7 +230,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		}
 	}
 
-	private static int[] readRuns(RegistryFriendlyByteBuf buf, int n) {
+	static int[] readRuns(RegistryFriendlyByteBuf buf, int n) {
 		int[] values = new int[n];
 		int i = 0;
 		while (i < n) {

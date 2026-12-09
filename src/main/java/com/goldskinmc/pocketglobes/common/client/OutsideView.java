@@ -67,6 +67,22 @@ public final class OutsideView {
 		});
 	}
 
+	/**
+	 * The area moved on with its globe, or changed: applied to the one last sent (the server diffs against exactly that), then
+	 * baked as a whole one is. A diff for another area than this one is dropped (the server sends a whole area after any gap:
+	 * leaving the room, another room, another size).
+	 */
+	public static void onDiff(Payloads.OutsideDiff payload) {
+		Payloads.Outside v = view;
+		var diff = payload.diff();
+		if (v == null || v.room() != payload.room() || !v.min().equals(diff.base()) || !diff.fits(v.area().size())) {
+			PocketGlobes.LOG.warn("dropped an outside diff for room {}: it is for {} and this client has {}", payload.room(), diff.base().toShortString(),
+					v == null ? "none" : v.room() + " at " + v.min().toShortString());
+			return;
+		}
+		onOutside(new Payloads.Outside(v.room(), v.size(), diff.min(), diff.apply(v.area()), v.held()));
+	}
+
 	/** The creatures round the globe: kept as stand-ins under the outside's own id, ticked with the rooms' ones. */
 	public static void onEntities(Payloads.OutsideEntities payload) {
 		Payloads.Outside v = view;
@@ -137,7 +153,7 @@ public final class OutsideView {
 		Vec3 c = corner();
 		return "room " + v.room() + " size " + area.size() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
 				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString()
-				+ String.format(java.util.Locale.ROOT, " yaw %.1f", c == null ? 0 : yaw()) : "");
+				+ String.format(java.util.Locale.ROOT, " yaw %.1f to %.1f", c == null ? 0 : yaw(), yawTo) : "");
 	}
 
 	public static void clear() {

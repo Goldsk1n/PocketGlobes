@@ -47,10 +47,13 @@ import org.jspecify.annotations.Nullable;
  * The world round a room's globe, for the players inside the room, who see it giant beyond the room's walls (the client's
  * {@code OutsideView}): the blocks and light round the globe, as far as its players can see (see {@link #MAX_RADIUS}), as a cube snapshot centred on it, captured
  * every {@link #CAPTURE_TICKS} for rooms someone is in and sent when it changed. The chunks round the globe are kept loaded
- * (not ticking) by a ticket while someone is inside; chunks not loaded yet count as air. A globe held in a hand moves with
- * its holder: where it is goes to the players inside every tick it moved ({@link Payloads.OutsideMove}), and the cube is
- * taken again round it once it has moved {@link #RECENTRE} blocks from the last one's middle. The creatures in that area (a
- * holder among them) go every tick ({@link Payloads.OutsideEntities}), to be drawn giant too.
+ * (not ticking) by a ticket while someone is inside; chunks not loaded yet count as air. A globe standing in no block of
+ * its own (in a hand, a minecart, a hopper, lying on the ground: "loose") may move: where it is goes to the players inside
+ * every tick it moved ({@link Payloads.OutsideMove}), and the client draws the outside gliding after it. Its cube reaches
+ * {@link #MARGIN} blocks further, and is moved on only once the globe leaves that margin, then put ahead of it; what the
+ * player lacks then (the new slab, and any cells that changed) goes as an {@link AreaDiff}, not the whole cube (owner,
+ * Dec 9). The creatures in that area (a holder among them) go when they changed ({@link Payloads.OutsideEntities}), to be
+ * drawn giant too.
  */
 public final class OutsideWatch {
 	/**
@@ -60,16 +63,29 @@ public final class OutsideWatch {
 	 */
 	public static final int MIN_RADIUS = 4, MAX_RADIUS = 32;
 	private static final int CAPTURE_TICKS = 20;
-	/** How far a held globe moves from the middle of the last cube before the cube is taken again round it. */
-	private static final int RECENTRE = 3;
-	/** The fewest ticks between two cubes taken round a moving held globe. */
-	private static final int RECENTRE_TICKS = 4;
+	/**
+	 * How far round a loose globe's cube reaches past what its players see: it moves on only once the globe leaves this
+	 * margin from its middle, and is then put the margin ahead of it, so it moves on every {@code 2 * MARGIN + 1} blocks.
+	 */
+	public static final int MARGIN = 4;
+	/**
+	 * For the tests' before-and-after: no margin, and the whole cube again whenever it changed or moved (as up to Dec 9,
+	 * when a globe in a minecart sent the whole cube for every block it rolled).
+	 */
+	public static boolean wholeAreas;
 
 	private record Captured(int tick, ResourceKey<Level> dimension, BlockPos centre, int radius, BlockPos min, RoomSnapshot area) {
 	}
 
-	/** Where a room's globe is: placed at {@code centre}, or in the hand of {@code holder}, who stands in {@code centre}. */
-	private record Spot(ServerLevel level, BlockPos centre, @Nullable LivingEntity holder) {
+	/**
+	 * Where a room's globe is: placed at {@code centre}; or loose, with {@code corner} the lowest corner of the block it would
+	 * fill there, turned {@code yaw} (a holder's body's), its room's middle in {@code centre}. {@code holder}: a creature
+	 * holding it in a hand.
+	 */
+	private record Spot(ServerLevel level, BlockPos centre, @Nullable LivingEntity holder, @Nullable Vec3 corner, float yaw) {
+		boolean loose() {
+			return corner != null;
+		}
 	}
 
 	private static final Map<Integer, Captured> latest = new HashMap<>();
@@ -87,10 +103,22 @@ public final class OutsideWatch {
 	public static long captureNanos;
 	/** Bytes and lists of creatures sent from outside, for tests. */
 	public static long entityBytes, entityPackets;
-	/** Outside areas (the blocks round the globe) sent, for tests. */
-	public static long areasSent;
+	/** Outside areas sent whole and as diffs, and their bytes, for tests. */
+	public static long areasSent, diffsSent, areaBytes;
+
+	/** For tests: stops this watch, as a server that is not running yet (with {@link #forget} it stands for a restart). */
+	public static boolean paused;
+
+	/** For tests: lets go of every chunk kept and forgets all but what is saved, as a restart does. */
+	public static void forget(MinecraftServer server) {
+		updateTickets(server, Map.of());
+		serverStopped();
+	}
 
 	public static void tick(MinecraftServer server) {
+		if (paused) {
+			return;
+		}
 		int now = server.getTickCount();
 		boolean refresh = now % CAPTURE_TICKS == 0;
 		RoomData data = RoomData.get(server);
@@ -128,46 +156,66 @@ public final class OutsideWatch {
 			}
 			Spot spot = spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
 			if (spot == null) {
-				// the globe just left its place (taken, put in a chest, dropped): its chunks stay a while, to be searched
+				// the globe just left its place (taken, put in a chest, dropped): its chunks stay a while, to be searched; when
+				// none are kept (after a restart, or what held it was unloaded before it was found), the chunks where it was last
+				// seen are loaded for that while, so what holds it loads and is searched
 				Held held = tickets.get(room);
 				int since = missingSince.computeIfAbsent(room, r -> now);
-				if (held != null && now - since < MISSING_KEEP_TICKS) {
-					kept.put(room, held.keep);
+				if (now - since < MISSING_KEEP_TICKS) {
+					GlobalPos near = seenAt(data, info);
+					if (held != null && (near == null || near.dimension() == held.keep.at().dimension() && near.pos().closerThan(held.keep.at().pos(), SEARCH))) {
+						kept.put(room, held.keep);
+					} else if (near != null) {
+						kept.put(room, new Keep(near, MIN_RADIUS, false));
+					}
 				}
 				continue;
 			}
 			missingSince.remove(room);
 			Captured c = latest.get(room);
-			int radius = radii.getOrDefault(room, MIN_RADIUS);
-			// a held globe's ticket moves only with its cube: its holder may be a creature nobody else keeps loaded
-			BlockPos keep = spot.holder != null && c != null && c.dimension == spot.level.dimension() ? c.centre : spot.centre;
+			int view = radii.getOrDefault(room, MIN_RADIUS);
+			int margin = spot.loose() && !wholeAreas ? MARGIN : 0;
+			int radius = view + margin;
+			// a loose globe's ticket moves only with its cube: its holder may be a creature nobody else keeps loaded
+			BlockPos keep = spot.loose() && c != null && c.dimension == spot.level.dimension() ? c.centre : spot.centre;
 			kept.put(room, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius, sim));
 			lastSeen.put(room, GlobalPos.of(spot.level.dimension(), spot.centre));
+			data.setSeen(room, lastSeen.get(room));
 			if (!spot.level.isLoaded(spot.centre)) {
 				continue;   // loading: the ticket below was put on it last time, or is put on it now
 			}
-			if (c == null || c.tick != now && (c.radius != radius || due(c, spot, now, refresh))) {
+			BlockPos centre = c == null || c.tick != now ? centreFor(c, spot, radius, margin, refresh) : null;
+			if (centre != null) {
 				long t0 = System.nanoTime();
-				BlockPos min = spot.centre.offset(-radius, -radius, -radius);
-				c = new Captured(now, spot.level.dimension(), spot.centre, radius, min, capture(spot.level, min, room, 2 * radius + 1));
+				BlockPos min = centre.offset(-radius, -radius, -radius);
+				c = new Captured(now, spot.level.dimension(), centre, radius, min, capture(spot.level, min, room, 2 * radius + 1));
 				latest.put(room, c);
 				captureNanos = System.nanoTime() - t0;
 			}
-			boolean held = spot.holder != null;
+			boolean held = spot.loose();
 			Payloads.Outside last = sent.get(id);
-			if (last == null || last.room() != room || last.held() != held
-					|| c.tick == now && (!last.min().equals(c.min) || !last.area().sameContent(c.area))) {
+			boolean whole = last == null || last.room() != room || last.held() != held || last.area().size() != c.area.size();
+			if (whole || c.tick == now && (!last.min().equals(c.min) || !last.area().sameContent(c.area))) {
+				AreaDiff diff = whole || wholeAreas ? null : AreaDiff.between(last.area(), last.min(), c.area, c.min);
 				Payloads.Outside payload = new Payloads.Outside(room, info.size(), c.min, c.area, held);
 				sent.put(id, payload);
-				PocketGlobes.platform.send(player, payload);
-				areasSent++;
-				sentMove.remove(id);
+				if (diff != null) {
+					Payloads.OutsideDiff small = new Payloads.OutsideDiff(room, diff);
+					PocketGlobes.platform.send(player, small);
+					diffsSent++;
+					areaBytes += size(player, Payloads.OutsideDiff.CODEC, small);
+				} else {
+					PocketGlobes.platform.send(player, payload);
+					areasSent++;
+					areaBytes += size(player, Payloads.Outside.CODEC, payload);
+					sentMove.remove(id);
+				}
 				if (last == null || last.room() != room) {
 					entityOrigin.put(id, c.min);
 					DATA.forget(id, 0);   // the client drops its stand-ins with a new room: the next list is whole
 				}
 			}
-			int reach = c.radius;
+			int reach = view;
 			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot, reach));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
 				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
@@ -181,12 +229,12 @@ public final class OutsideWatch {
 					Payloads.OutsideEntities payload = new Payloads.OutsideEntities(room, origin, now, u.snaps(), u.gone(), u.full());
 					PocketGlobes.platform.send(player, payload);
 					entityPackets++;
-					entityBytes += size(player, payload);
+					entityBytes += size(player, Payloads.OutsideEntities.CODEC, payload);
 				}
 			}
 			if (held) {
-				Vec3 at = anchor(spot.holder);
-				float yaw = Mth.wrapDegrees(spot.holder.yBodyRot);
+				Vec3 at = spot.corner;
+				float yaw = spot.yaw;
 				double[] told = sentMove.get(id);
 				if (told == null || at.distanceToSqr(told[0], told[1], told[2]) > 1.0E-6 || Math.abs(Mth.wrapDegrees(yaw - told[3])) > 0.01) {
 					sentMove.put(id, new double[] {at.x, at.y, at.z, yaw});
@@ -268,7 +316,7 @@ public final class OutsideWatch {
 	}
 
 	private static int radiusFor(MinecraftServer server, ServerPlayer player, RoomData.Room info, Spot spot) {
-		MiniatureFrame frame = spot.holder != null ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(spot.level.getBlockState(spot.centre));
+		MiniatureFrame frame = spot.loose() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(spot.level.getBlockState(spot.centre));
 		float scale = info.size() / (frame == null ? MiniatureFrame.GLOBE : frame).roomWidth();
 		int chunks = Mth.clamp(player.requestedViewDistance(), 2, server.getPlayerList().getViewDistance());
 		return Mth.clamp(Mth.ceil(chunks * 16 / scale) + 1, MIN_RADIUS, MAX_RADIUS);
@@ -290,15 +338,26 @@ public final class OutsideWatch {
 	 * What a creature holds and wears, in {@link EntitySnap#SLOTS} order. The globe of the room the player is in is left out of
 	 * its holder's hand: drawn giant it would stand round the room itself, and the hand's exact place is not the globe's.
 	 */
-	/** Whether the room's cube is taken again this tick. */
-	private static boolean due(Captured c, Spot spot, int now, boolean refresh) {
-		if (refresh || c.dimension != spot.level.dimension()) {
-			return true;
+	/**
+	 * Where the room's cube is taken again this tick, or null for not now: round the globe when there is none yet, it grew or
+	 * shrank, or the globe went to another dimension; once a second where it is (to see what changed); and, once the globe
+	 * left the margin, the margin ahead of it along each way it left by (no margin: round it, whenever it moved a block).
+	 */
+	private static @Nullable BlockPos centreFor(@Nullable Captured c, Spot spot, int radius, int margin, boolean refresh) {
+		if (c == null || c.radius != radius || c.dimension != spot.level.dimension()) {
+			return spot.centre;
 		}
-		if (spot.holder == null) {
-			return !c.centre.equals(spot.centre);
+		int dx = spot.centre.getX() - c.centre.getX(), dy = spot.centre.getY() - c.centre.getY(), dz = spot.centre.getZ() - c.centre.getZ();
+		if (Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz))) > margin) {
+			return new BlockPos(ahead(c.centre.getX(), spot.centre.getX(), dx, margin), ahead(c.centre.getY(), spot.centre.getY(), dy, margin),
+					ahead(c.centre.getZ(), spot.centre.getZ(), dz, margin));
 		}
-		return now - c.tick >= RECENTRE_TICKS && c.centre.distChessboard(spot.centre) >= RECENTRE;
+		return refresh ? c.centre : null;
+	}
+
+	/** One coordinate of a moved-on cube's middle: as it was when the globe is still within the margin that way, else ahead of it. */
+	private static int ahead(int was, int globe, int off, int margin) {
+		return Math.abs(off) <= margin ? was : globe + Integer.signum(off) * margin;
 	}
 
 	/**
@@ -332,6 +391,11 @@ public final class OutsideWatch {
 	public static @Nullable GlobalPos keptAt(int room) {
 		Held held = tickets.get(room);
 		return held == null ? null : held.keep.at();
+	}
+
+	/** For tests: the outside area this player was last sent (a client applying diffs must hold the same), or null. */
+	public static Payloads.@Nullable Outside sentTo(UUID player) {
+		return sent.get(player);
 	}
 
 	public static boolean running(int room) {
@@ -421,10 +485,13 @@ public final class OutsideWatch {
 		if (home != null && home.placed().isPresent()) {
 			GlobalPos at = home.placed().get();
 			ServerLevel level = server.getLevel(at.dimension());
-			if (level != null && (!level.isLoaded(at.pos())
+			GlobalPos seen = seenAt(RoomData.get(server), room);
+			boolean seenThere = seen == null || seen.dimension() == at.dimension() && seen.pos().closerThan(at.pos(), SEARCH);
+			// not loaded yet: taken as there only when it was last seen there (else it is looked for where it was seen)
+			if (level != null && (!level.isLoaded(at.pos()) && seenThere
 					|| level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() == room.id())) {
 				whyNow = "home";
-				return new Spot(level, at.pos(), null);
+				return new Spot(level, at.pos(), null, null, 0);
 			}
 		}
 		if (home != null && home.holder().isPresent()) {
@@ -445,7 +512,7 @@ public final class OutsideWatch {
 			for (RoomHolder holder : HolderIndex.loaded(level)) {
 				if (holder.room() == room.id()) {
 					whyNow = "placed";
-					return new Spot(level, holder.getBlockPos(), null);
+					return new Spot(level, holder.getBlockPos(), null, null, 0);
 				}
 			}
 		}
@@ -483,7 +550,7 @@ public final class OutsideWatch {
 		if (Math.floorMod(server.getTickCount() - room.id(), 5) != 0) {
 			return null;
 		}
-		GlobalPos near = lastSeen.get(room.id());
+		GlobalPos near = seenAt(RoomData.get(server), room);
 		if (near == null && room.home().isPresent()) {
 			GlobeRef home = room.home().get();
 			if (home.placed().isPresent()) {
@@ -517,12 +584,18 @@ public final class OutsideWatch {
 				for (var be : chunk.getBlockEntities().values()) {
 					if (be instanceof net.minecraft.world.Container container && be.getBlockPos().closerThan(p, SEARCH + 1) && contains(container, room.id())) {
 						found.put(room.id(), new Found(GlobalPos.of(level.dimension(), be.getBlockPos()), null));
-						return new Spot(level, be.getBlockPos(), null);
+						return onTop(level, be.getBlockPos());
 					}
 				}
 			}
 		}
 		return null;
+	}
+
+	/** Where a room's globe was last seen: this run, else as saved with the room (after a restart), else null. */
+	private static @Nullable GlobalPos seenAt(RoomData data, RoomData.Room room) {
+		GlobalPos near = lastSeen.get(room.id());
+		return near != null ? near : data.seen(room.id()).orElse(null);
 	}
 
 	/** The found globe still there: its place now, or null. */
@@ -536,13 +609,35 @@ public final class OutsideWatch {
 			if (e == null || e.isRemoved() || !holds(e, room)) {
 				return null;
 			}
-			return e instanceof LivingEntity living && Rooms.heldRooms(living).contains(room) ? held(living) : new Spot(level, e.blockPosition(), null);
+			return e instanceof LivingEntity living && (e instanceof ServerPlayer || Rooms.heldRooms(living).contains(room)) ? held(living) : carried(level, e);
 		}
 		if (!level.isLoaded(f.at().pos())) {
-			return new Spot(level, f.at().pos(), null);   // its chunk loads again under the ticket put on it
+			return onTop(level, f.at().pos());   // its chunk loads again under the ticket put on it
 		}
 		return level.getBlockEntity(f.at().pos()) instanceof net.minecraft.world.Container container && contains(container, room)
-				? new Spot(level, f.at().pos(), null) : null;
+				? onTop(level, f.at().pos()) : null;
+	}
+
+	/**
+	 * A globe carried by a creature or thing that is not holding it in a hand: lying where an item lies, hung where a frame
+	 * hangs, on top of a minecart or boat (drawn giant, the cart stands under the room, not round it).
+	 */
+	private static Spot carried(ServerLevel level, Entity e) {
+		double up = e instanceof net.minecraft.world.entity.item.ItemEntity ? 0
+				: e instanceof net.minecraft.world.entity.decoration.ItemFrame ? -0.5 : e.getBbHeight() + 0.3;
+		return loose(level, new Vec3(e.getX() - 0.5, e.getY() + up, e.getZ() - 0.5), null, 0);
+	}
+
+	/** A globe in a chest, hopper or other container block: drawn standing on top of it (inside, the block would close it in). */
+	private static Spot onTop(ServerLevel level, BlockPos container) {
+		return loose(level, Vec3.atLowerCornerOf(container.above()), null, 0);
+	}
+
+	private static Spot loose(ServerLevel level, Vec3 corner, @Nullable LivingEntity holder, float yaw) {
+		MiniatureFrame f = MiniatureFrame.GLOBE;
+		double half = f.roomWidth() / 2;
+		BlockPos centre = BlockPos.containing(corner.x + f.roomX() + half, corner.y + f.roomY() + half, corner.z + f.roomZ() + half);
+		return new Spot(level, centre, holder, corner, yaw);
 	}
 
 	private static boolean holds(Entity e, int room) {
@@ -575,12 +670,9 @@ public final class OutsideWatch {
 		return id != null && id == room;
 	}
 
+	/** A globe in a creature's hand (or a player's pack: drawn in their hand), turning with its body. */
 	private static Spot held(LivingEntity holder) {
-		Vec3 a = anchor(holder);
-		MiniatureFrame f = MiniatureFrame.GLOBE;
-		double half = f.roomWidth() / 2;
-		BlockPos centre = BlockPos.containing(a.x + f.roomX() + half, a.y + f.roomY() + half, a.z + f.roomZ() + half);
-		return new Spot((ServerLevel) holder.level(), centre, holder);
+		return loose((ServerLevel) holder.level(), anchor(holder), holder, Mth.wrapDegrees(holder.yBodyRot));
 	}
 
 	/**
@@ -656,10 +748,10 @@ public final class OutsideWatch {
 		return new RoomSnapshot(room, size, 0, palette, cells, light, new int[0], new int[0]);
 	}
 
-	private static long size(ServerPlayer player, Payloads.OutsideEntities payload) {
+	private static <T> long size(ServerPlayer player, net.minecraft.network.codec.StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T payload) {
 		var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), player.level().registryAccess());
 		try {
-			Payloads.OutsideEntities.CODEC.encode(buf, payload);
+			codec.encode(buf, payload);
 			return buf.readableBytes();
 		} finally {
 			buf.release();
@@ -678,7 +770,7 @@ public final class OutsideWatch {
 		entityOrigin.clear();
 		sentEntities.clear();
 		DATA.clear();
-		entityBytes = entityPackets = areasSent = 0;
+		entityBytes = entityPackets = areasSent = diffsSent = areaBytes = 0;
 		lastSeen.clear();
 		found.clear();
 		why.clear();

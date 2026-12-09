@@ -43,6 +43,7 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.SwapEffect.TYPE, Payloads.SwapEffect.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Outside.TYPE, Payloads.Outside.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.OutsideMove.TYPE, Payloads.OutsideMove.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.OutsideDiff.TYPE, Payloads.OutsideDiff.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Zoom.TYPE, Payloads.Zoom.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.ZoomOut.TYPE, Payloads.ZoomOut.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC);

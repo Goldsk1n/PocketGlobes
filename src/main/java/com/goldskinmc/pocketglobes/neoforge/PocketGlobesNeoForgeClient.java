@@ -34,6 +34,7 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
+		Payloads.onOutsideDiff = OutsideView::onDiff;
 		Payloads.onZoom = GlobeZoom::onZoom;
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;

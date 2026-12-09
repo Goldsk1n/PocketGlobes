@@ -66,8 +66,15 @@ public final class RoomData extends SavedData {
 			Codec.INT.fieldOf("next_id").forGetter(d -> d.nextId),
 			Room.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
 			Chain.CODEC.listOf().fieldOf("chains").forGetter(d -> d.chains.entrySet().stream().map(e -> new Chain(e.getKey(), e.getValue())).toList()),
-			Outside.CODEC.listOf().optionalFieldOf("outside", List.of()).forGetter(d -> d.outside.entrySet().stream().map(e -> new Outside(e.getKey(), e.getValue())).toList())
+			Outside.CODEC.listOf().optionalFieldOf("outside", List.of()).forGetter(d -> d.outside.entrySet().stream().map(e -> new Outside(e.getKey(), e.getValue())).toList()),
+			Seen.CODEC.listOf().optionalFieldOf("seen", List.of()).forGetter(d -> d.seen.entrySet().stream().map(e -> new Seen(e.getKey(), e.getValue())).toList())
 	).apply(i, RoomData::new));
+
+	private record Seen(int room, GlobalPos pos) {
+		static final Codec<Seen> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.INT.fieldOf("room").forGetter(Seen::room),
+				GlobalPos.CODEC.fieldOf("pos").forGetter(Seen::pos)).apply(i, Seen::new));
+	}
 
 	// The command storage fixer leaves unknown data as it is; saved data of a mod has no fixer of its own
 	public static final SavedDataType<RoomData> TYPE = new SavedDataType<>(PocketGlobes.id("rooms"), RoomData::new, CODEC, DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
@@ -76,16 +83,34 @@ public final class RoomData extends SavedData {
 	private final Map<Integer, Room> rooms = new HashMap<>();
 	private final Map<UUID, List<Step>> chains = new HashMap<>();
 	private final Map<UUID, GlobalPos> outside = new HashMap<>();
+	/** Where each room's globe was last seen while someone was inside (to the chunk), so it is found again after a restart. */
+	private final Map<Integer, GlobalPos> seen = new HashMap<>();
 
 	public RoomData() {
 		nextId = 1;   // room 0's grid cell is round the dimension's origin; left empty
 	}
 
-	private RoomData(int nextId, List<Room> rooms, List<Chain> chains, List<Outside> outside) {
+	private RoomData(int nextId, List<Room> rooms, List<Chain> chains, List<Outside> outside, List<Seen> seen) {
 		this.nextId = nextId;
 		rooms.forEach(r -> this.rooms.put(r.id, r));
 		chains.forEach(c -> this.chains.put(c.player, new ArrayList<>(c.steps)));
 		outside.forEach(o -> this.outside.put(o.player, o.pos));
+		seen.forEach(o -> this.seen.put(o.room, o.pos));
+	}
+
+	/** Where the room's globe was last seen, if anywhere. */
+	public Optional<GlobalPos> seen(int room) {
+		return Optional.ofNullable(seen.get(room));
+	}
+
+	/** Records where the room's globe is; saved only when it went to another chunk or dimension, not for every block it moves. */
+	public void setSeen(int room, GlobalPos pos) {
+		GlobalPos was = seen.get(room);
+		if (was == null || was.dimension() != pos.dimension() || (was.pos().getX() >> 4) != (pos.pos().getX() >> 4)
+				|| (was.pos().getZ() >> 4) != (pos.pos().getZ() >> 4) || Math.abs(was.pos().getY() - pos.pos().getY()) > 16) {
+			seen.put(room, GlobalPos.of(pos.dimension(), pos.pos().immutable()));
+			setDirty();
+		}
 	}
 
 	public static RoomData get(MinecraftServer server) {
@@ -234,6 +259,7 @@ public final class RoomData extends SavedData {
 
 	/** Forgets the room. Its id is never given out again. */
 	public void delete(int id) {
+		seen.remove(id);
 		if (rooms.remove(id) != null) {
 			setDirty();
 		}
