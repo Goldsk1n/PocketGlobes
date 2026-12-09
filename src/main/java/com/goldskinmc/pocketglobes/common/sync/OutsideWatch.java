@@ -794,7 +794,30 @@ public final class OutsideWatch {
 				}
 			}
 		}
-		return new RoomSnapshot(room, size, 0, palette, cells, light, new int[0], new int[0]);
+		// block entities (signs' text, chests, banners): the game draws them apart from the blocks, so they go apart too
+		List<Integer> dataCells = new ArrayList<>();
+		List<net.minecraft.nbt.CompoundTag> data = new ArrayList<>();
+		for (int cx = min.getX() >> 4; cx <= maxX >> 4 && data.size() < RoomSnapshot.MAX_DATA; cx++) {
+			for (int cz = min.getZ() >> 4; cz <= maxZ >> 4 && data.size() < RoomSnapshot.MAX_DATA; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				for (var e : chunk.getBlockEntities().entrySet()) {
+					BlockPos at = e.getKey();
+					if (at.getX() < min.getX() || at.getY() < min.getY() || at.getZ() < min.getZ() || at.getX() > maxX || at.getY() > maxY || at.getZ() > maxZ
+							|| data.size() >= RoomSnapshot.MAX_DATA) {
+						continue;
+					}
+					net.minecraft.nbt.CompoundTag tag = RoomSnapshot.dataOf(e.getValue(), level.registryAccess());
+					if (tag != null) {
+						dataCells.add(((at.getY() - min.getY()) * size + (at.getZ() - min.getZ())) * size + (at.getX() - min.getX()));
+						data.add(tag);
+					}
+				}
+			}
+		}
+		return new RoomSnapshot(room, size, 0, palette, cells, light, new int[0], new int[0], dataCells.stream().mapToInt(Integer::intValue).toArray(), data);
 	}
 
 	private static <T> long size(ServerPlayer player, net.minecraft.network.codec.StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T payload) {

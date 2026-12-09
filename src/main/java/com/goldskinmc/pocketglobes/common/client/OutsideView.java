@@ -261,6 +261,7 @@ public final class OutsideView {
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
 			submitEntities(v, pose, collector, camera);
+			SnapshotBlockEntities.submit(v.area(), standIn(v.room()), pose, collector, camera);
 			pose.popPose();
 		} catch (Throwable e) {
 			PocketGlobes.LOG.error("drawing the outside of room {} failed; dropped", v.room(), e);

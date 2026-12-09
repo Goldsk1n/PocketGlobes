@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.VarInt;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -16,14 +17,26 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A room as the client draws it: every interior cell's block state and light (block and sky, 4 bits each), and the rooms of
  * the globes standing in it (so the client can draw them inside, recursively). Sent whole whenever it changes, run-length
- * coded: a 16³ room of grass and air is under a kilobyte. Cells are indexed {@code (y * size + z) * size + x}.
+ * coded: a 16³ room of grass and air is under a kilobyte. Cells are indexed {@code (y * size + z) * size + x}. Block entities
+ * (signs, chests, banners, heads...) go as their cell and what the game sends a client of them ({@code data}, their update
+ * tag with their type's id), so the client draws them as the game does: sign text showed nowhere before (owner, Dec 9).
  */
-public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms) {
+public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
+		int[] dataCells, List<CompoundTag> data) {
+	/** The most block entities a snapshot carries (past it, the rest are left out). */
+	public static final int MAX_DATA = 512;
+
+	public RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms) {
+		this(room, size, version, palette, cells, light, holderCells, holderRooms, new int[0], List.of());
+	}
+
 	public static final StreamCodec<RegistryFriendlyByteBuf, RoomSnapshot> CODEC = StreamCodec.of(RoomSnapshot::write, RoomSnapshot::read);
 	/**
 	 * The most cells a side a snapshot may have: rooms are at most 32, the world round a globe at most
@@ -51,7 +64,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 
 	public boolean sameContent(RoomSnapshot other) {
 		return other != null && other.size == size && Arrays.equals(other.light, light) && Arrays.equals(other.holderRooms, holderRooms)
-				&& Arrays.equals(other.holderCells, holderCells) && sameCells(other);
+				&& Arrays.equals(other.holderCells, holderCells) && Arrays.equals(other.dataCells, dataCells) && other.data.equals(data) && sameCells(other);
 	}
 
 	private boolean sameCells(RoomSnapshot other) {
@@ -64,7 +77,36 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	}
 
 	public RoomSnapshot withVersion(int version) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
+	}
+
+	/** The same blocks with these block entities. */
+	public RoomSnapshot withData(int[] dataCells, List<CompoundTag> data) {
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
+	}
+
+	/**
+	 * What a client needs of a block entity to draw it: its update tag with its type's id, or null for one the client draws
+	 * otherwise (a globe: its room is drawn inside it).
+	 */
+	public static @Nullable CompoundTag dataOf(BlockEntity be, net.minecraft.core.HolderLookup.Provider registries) {
+		if (be instanceof RoomHolder) {
+			return null;
+		}
+		var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
+		if (key == null) {
+			return null;
+		}
+		CompoundTag tag;
+		try {
+			tag = be.getUpdateTag(registries);
+		} catch (RuntimeException e) {
+			return null;
+		}
+		// a spawner's count-down changes every tick: kept, every capture would differ and the room be sent again
+		tag.remove("Delay");
+		tag.putString("id", key.toString());
+		return tag;
 	}
 
 	/** Reads a loaded room from the pocket dimension. */
@@ -81,6 +123,8 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		Map<BlockState, Integer> ids = new HashMap<>();
 		List<Integer> holderCells = new ArrayList<>();
 		List<Integer> holderRooms = new ArrayList<>();
+		List<Integer> dataCells = new ArrayList<>();
+		List<CompoundTag> data = new ArrayList<>();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		int i = 0;
 		for (int y = 0; y < size; y++) {
@@ -96,14 +140,23 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 					}
 					cells[i] = id;
 					light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
-					if (state.hasBlockEntity() && pocket.getBlockEntity(p) instanceof RoomHolder holder && holder.room() > 0) {
-						holderCells.add(i);
-						holderRooms.add(holder.room());
+					if (state.hasBlockEntity()) {
+						BlockEntity be = pocket.getBlockEntity(p);
+						if (be instanceof RoomHolder holder && holder.room() > 0) {
+							holderCells.add(i);
+							holderRooms.add(holder.room());
+						} else if (be != null && data.size() < MAX_DATA) {
+							CompoundTag tag = dataOf(be, pocket.registryAccess());
+							if (tag != null) {
+								dataCells.add(i);
+								data.add(tag);
+							}
+						}
 					}
 				}
 			}
 		}
-		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms));
+		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms), toArray(dataCells), data);
 	}
 
 	/**
@@ -151,12 +204,16 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		for (int k = 0; k < holders.length; k++) {
 			holders[k] = to[holderCells[k]];
 		}
-		return new RoomSnapshot(room, size, version, turned, c, l, holders, holderRooms);
+		int[] dataAt = new int[dataCells.length];
+		for (int k = 0; k < dataAt.length; k++) {
+			dataAt[k] = to[dataCells[k]];
+		}
+		return new RoomSnapshot(room, size, version, turned, c, l, holders, holderRooms, dataAt, data);
 	}
 
 	/** The same cells as the snapshot of another room id (the client's stand-ins for a swap's two sides). */
 	public RoomSnapshot withRoom(int room) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
 	}
 
 	private static int[] toArray(List<Integer> list) {
@@ -182,6 +239,33 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 			VarInt.write(buf, s.holderCells[i]);
 			VarInt.write(buf, s.holderRooms[i]);
 		}
+		writeData(buf, s.dataCells, s.data);
+	}
+
+	static void writeData(RegistryFriendlyByteBuf buf, int[] cells, List<CompoundTag> data) {
+		VarInt.write(buf, cells.length);
+		for (int i = 0; i < cells.length; i++) {
+			VarInt.write(buf, cells[i]);
+			ByteBufCodecs.COMPOUND_TAG.encode(buf, data.get(i));
+		}
+	}
+
+	/** Block entities of an area of {@code n} cells: their cells, then their data, as two lists in one. */
+	static Object[] readData(RegistryFriendlyByteBuf buf, int n) {
+		int count = VarInt.read(buf);
+		if (count < 0 || count > MAX_DATA) {
+			throw new IllegalArgumentException("bad room snapshot");
+		}
+		int[] cells = new int[count];
+		List<CompoundTag> data = new ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			cells[i] = VarInt.read(buf);
+			if (cells[i] < 0 || cells[i] >= n) {
+				throw new IllegalArgumentException("bad room snapshot");
+			}
+			data.add(ByteBufCodecs.COMPOUND_TAG.decode(buf));
+		}
+		return new Object[] {cells, data};
 	}
 
 	private static RoomSnapshot read(RegistryFriendlyByteBuf buf) {
@@ -213,7 +297,10 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 			holderCells[i] = VarInt.read(buf);
 			holderRooms[i] = VarInt.read(buf);
 		}
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms);
+		Object[] data = readData(buf, n);
+		@SuppressWarnings("unchecked")
+		List<CompoundTag> tags = (List<CompoundTag>) data[1];
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, (int[]) data[0], tags);
 	}
 
 	static void writeRuns(RegistryFriendlyByteBuf buf, int[] values) {

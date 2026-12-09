@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.VarInt;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -31,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * @param lights  their light
  */
 public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, int[] boxes, int[] cells, byte[] light, int[] changed, int[] states,
-		byte[] lights) {
+		byte[] lights, int[] dataCells, List<CompoundTag> data) {
 	public static final StreamCodec<RegistryFriendlyByteBuf, AreaDiff> CODEC = StreamCodec.of(AreaDiff::write, AreaDiff::read);
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 	/** A diff touching more than this share of the area goes as the whole area instead. */
@@ -126,8 +127,9 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 		for (int b = 0; b < boxList.size(); b++) {
 			System.arraycopy(boxList.get(b), 0, flat, b * 6, 6);
 		}
+		// the block entities go whole: few, and their place in the cells moves with the area
 		return new AreaDiff(oldMin.immutable(), newMin.immutable(), palette, flat, cells, light, Arrays.copyOf(changed, c), Arrays.copyOf(states, c),
-				Arrays.copyOf(lights, c));
+				Arrays.copyOf(lights, c), now.dataCells(), now.data());
 	}
 
 	/** Whether it changes nothing: the same place and no changed cells. */
@@ -189,7 +191,7 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 			cells[changed[c]] = fromDiff[states[c]];
 			light[changed[c]] = lights[c];
 		}
-		return new RoomSnapshot(old.room(), n, old.version(), outPalette, cells, light, new int[0], new int[0]);
+		return new RoomSnapshot(old.room(), n, old.version(), outPalette, cells, light, new int[0], new int[0], dataCells, data);
 	}
 
 	private static int id(List<BlockState> palette, Map<BlockState, Integer> ids, BlockState state) {
@@ -228,6 +230,7 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 			VarInt.write(buf, d.states[c]);
 			buf.writeByte(d.lights[c]);
 		}
+		RoomSnapshot.writeData(buf, d.dataCells, d.data);
 	}
 
 	private static AreaDiff read(RegistryFriendlyByteBuf buf) {
@@ -286,13 +289,21 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 				throw new IllegalArgumentException("bad outside diff");
 			}
 		}
-		return new AreaDiff(base, min, palette, boxes, cells, light, changed, states, lights);
+		Object[] data = RoomSnapshot.readData(buf, limit);
+		@SuppressWarnings("unchecked")
+		List<CompoundTag> tags = (List<CompoundTag>) data[1];
+		return new AreaDiff(base, min, palette, boxes, cells, light, changed, states, lights, (int[]) data[0], tags);
 	}
 
 	/** Whether it fits an area of {@code size} cells a side (a client checks before applying it). */
 	public boolean fits(int size) {
 		for (int b = 0; b < boxes.length; b += 6) {
 			if (boxes[b] + boxes[b + 3] > size || boxes[b + 1] + boxes[b + 4] > size || boxes[b + 2] + boxes[b + 5] > size) {
+				return false;
+			}
+		}
+		for (int cell : dataCells) {
+			if (cell >= size * size * size) {
 				return false;
 			}
 		}

@@ -97,6 +97,9 @@ public final class MiniatureRenderer {
 			submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room);
 		}
 		submitEntities(room, snapshot, pose, collector, camera);
+		if (!SKIP.contains("blockentities")) {
+			SnapshotBlockEntities.submit(snapshot, room, pose, collector, camera);
+		}
 		// The holders inside, each drawing its own room in its own frame, while they are big enough on screen to see
 		int s = snapshot.size();
 		int[] cells = snapshot.holderCells();
