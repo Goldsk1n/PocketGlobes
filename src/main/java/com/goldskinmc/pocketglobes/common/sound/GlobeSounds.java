@@ -30,8 +30,8 @@ import org.jspecify.annotations.Nullable;
  * its room: from the way it lies outside, its loudness falling with its distance from the globe, pitched down. Copies are
  * sent straight to the listeners, so they never travel on (nothing echoes back or down a chain of globes); each sound keeps
  * its category, so the volume sliders apply. Note blocks and jukeboxes keep their own pitch (owner, Dec 9: lowered, every
- * note under the middle of a note block's range came out as the lowest the game plays, and a tune as one tone). A jukebox's
- * disc is carried by its start and stop: inside, from the way the jukebox lies, a few blocks off; outside, from the globe.
+ * note under the middle of a note block's range came out as the lowest the game plays, and a tune as one tone). Discs are
+ * kept in step for each player ({@link #tick}): inside, from the way the jukebox lies, a few blocks off; outside, from the globe.
  * Only sounds the server sends (and blocks broken, discs): the game's music, rain and other sounds the client makes for
  * itself stay on their side. Server thread.
  */
@@ -51,6 +51,8 @@ public final class GlobeSounds {
 	private static int carriedTick = -1;
 	/** Sounds carried since the server started, each way, for tests. */
 	public static int out, in;
+	/** Discs stopped through the glass since the server started, for tests. */
+	public static int discStops;
 
 	/** A sound the server sent from (x, y, z) in this level (vanilla's {@code playSeededSound}, either form). */
 	public static void played(ServerLevel level, @Nullable Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source,
@@ -63,15 +65,10 @@ public final class GlobeSounds {
 		}
 	}
 
-	/** A level event: a block broken (2001) is carried as its break sound, as the client plays it; a disc started or stopped too. */
+	/** A level event: a block broken (2001) is carried as its break sound, as the client plays it. */
 	public static void levelEvent(ServerLevel level, @Nullable Entity except, int type, BlockPos pos, int data) {
 		if (type == LevelEvent.SOUND_PLAY_JUKEBOX_SONG || type == LevelEvent.SOUND_STOP_JUKEBOX_SONG) {
-			try {
-				jukebox(level, type, pos, data);
-			} catch (RuntimeException e) {
-				PocketGlobes.LOG.error("carrying a disc through a globe failed", e);
-			}
-			return;
+			return;   // discs are kept in step by {@link #tick}
 		}
 		if (type != LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK) {
 			return;
@@ -87,73 +84,170 @@ public final class GlobeSounds {
 
 	/** How far from a globe a jukebox is heard inside (the game hears one 64 blocks off), and how far it is put from the room's middle. */
 	public static final double JUKEBOX_RANGE = 32, JUKEBOX_SPREAD = 2, JUKEBOX_MOST = 12;
+	/** How far from a globe set down a disc in its room is heard. */
+	public static final double JUKEBOX_OUT_RANGE = 64;
+	/** How often players' discs are brought in step. */
+	private static final int JUKEBOX_TICKS = 10;
+	/** What each player was told is playing through a globe: the place it plays from, and its song's id; and in which level. */
+	private static final Map<java.util.UUID, Map<BlockPos, Integer>> told = new HashMap<>();
+	private static final Map<java.util.UUID, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>> toldIn = new HashMap<>();
 
 	/**
-	 * A disc started or stopped: the same event for the other side, at a place that depends only on where the jukebox and the
-	 * globe are, so its stop finds the start (the client keys a disc by its place). Inside: the room's middle, moved toward
-	 * the jukebox twice its distance from the globe (at most 12 blocks). Outside: the globe's own block, for players near it.
+	 * Discs through the glass, kept in step every half second (owner, Dec 9: a disc put in before going in was never heard
+	 * inside, since only its start was carried): each player is told the discs that should be playing for them and not yet
+	 * told, and the end of those that stopped or are out of reach. Inside a room: every jukebox playing within 32 blocks of
+	 * its globe, from the room's middle moved toward it twice its distance from the globe (at most 12 blocks; a held globe's
+	 * from the middle, since it moves); outside: a room's disc from each globe of it set down, within 64 blocks. A place
+	 * depends only on where the jukebox and globe are, so a disc is never started twice. The game plays a disc from its
+	 * start, so one already halfway through is heard from its start and ends early.
 	 */
-	private static void jukebox(ServerLevel level, int type, BlockPos pos, int data) {
-		MinecraftServer server = level.getServer();
-		Vec3 at = Vec3.atCenterOf(pos);
-		int here = level.dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(pos.getX(), pos.getZ()) : -1;
-		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
-		RoomData data0 = RoomData.get(server);
-		java.util.function.BiConsumer<Integer, Vec3> into = (room, globe) -> {
-			int size = data0.room(room).map(RoomData.Room::size).orElse(0);
-			if (size == 0 || pocket == null) {
-				return;
-			}
-			Vec3 offset = at.subtract(globe);
-			double d = offset.length();
-			Vec3 dir = d < 0.5 ? Vec3.ZERO : offset.scale(1 / d);
-			Vec3 middle = new Vec3(RoomLayout.originX(room) + size / 2.0, RoomLayout.FLOOR_Y + 1.5, RoomLayout.originZ(room) + size / 2.0);
-			BlockPos inside = BlockPos.containing(middle.add(dir.scale(Math.min(JUKEBOX_MOST, d * JUKEBOX_SPREAD))));
-			for (ServerPlayer player : pocket.players()) {
-				if (inRoom(player, room)) {
-					player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(type, inside, data, false));
-					in++;
-				}
-			}
-		};
-		// a jukebox near globes in this level: into their rooms (held globes go by the room's middle alone)
-		for (RoomHolder holder : HolderIndex.loaded(level)) {
-			Vec3 g = holder.bounds().getCenter();
-			if (holder.room() > 0 && holder.room() != here && g.distanceToSqr(at) <= JUKEBOX_RANGE * JUKEBOX_RANGE) {
-				into.accept(holder.room(), g);
-			}
+	public static void tick(MinecraftServer server) {
+		if (server.getTickCount() % JUKEBOX_TICKS != 0) {
+			return;
 		}
-		for (ServerPlayer holder : level.players()) {
-			if (holder.distanceToSqr(at) <= JUKEBOX_RANGE * JUKEBOX_RANGE) {
-				for (int room : Rooms.heldRooms(holder)) {
-					if (room != here) {
-						into.accept(room, holder.getEyePosition());
+		try {
+			Map<ServerPlayer, Map<BlockPos, Integer>> want = wanted(server);
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				Map<BlockPos, Integer> now = want.getOrDefault(player, Map.of());
+				Map<BlockPos, Integer> was = told.getOrDefault(player.getUUID(), Map.of());
+				if (toldIn.get(player.getUUID()) != player.level().dimension()) {
+					was = Map.of();   // the game stops every sound when the player changes level
+				}
+				for (var e : was.entrySet()) {
+					if (!e.getValue().equals(now.get(e.getKey()))) {
+						player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(LevelEvent.SOUND_STOP_JUKEBOX_SONG, e.getKey(), 0, false));
+						discStops++;
 					}
 				}
-			}
-		}
-		// a jukebox in a room: out from the globes set down (a held one moves, and its stop would miss its start)
-		if (here > 0) {
-			int size = data0.room(here).map(RoomData.Room::size).orElse(0);
-			if (size == 0 || !within(here, size, at.x, at.y, at.z, 1)) {
-				return;
-			}
-			for (ServerLevel l : server.getAllLevels()) {
-				for (RoomHolder holder : HolderIndex.loaded(l)) {
-					if (holder.room() != here) {
-						continue;
-					}
-					Vec3 g = holder.bounds().getCenter();
-					BlockPos from = BlockPos.containing(g);
-					for (ServerPlayer player : l.players()) {
-						if (player.distanceToSqr(g) <= 64 * 64 && !inRoom(player, here)) {
-							player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(type, from, data, false));
+				for (var e : now.entrySet()) {
+					if (!e.getValue().equals(was.get(e.getKey()))) {
+						player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(LevelEvent.SOUND_PLAY_JUKEBOX_SONG, e.getKey(), e.getValue(), false));
+						if (player.level().dimension() == PocketGlobes.POCKET) {
+							in++;
+						} else {
 							out++;
+						}
+					}
+				}
+				told.put(player.getUUID(), now);
+				toldIn.put(player.getUUID(), player.level().dimension());
+			}
+			told.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			toldIn.keySet().retainAll(told.keySet());
+		} catch (RuntimeException e) {
+			PocketGlobes.LOG.error("carrying discs through globes failed", e);
+		}
+	}
+
+	/** The discs that should be playing through a globe for each player now. */
+	private static Map<ServerPlayer, Map<BlockPos, Integer>> wanted(MinecraftServer server) {
+		Map<ServerPlayer, Map<BlockPos, Integer>> want = new HashMap<>();
+		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
+		if (pocket == null) {
+			return want;
+		}
+		RoomData data = RoomData.get(server);
+		// who is in which room
+		Map<Integer, java.util.List<ServerPlayer>> inside = new HashMap<>();
+		for (ServerPlayer player : pocket.players()) {
+			int room = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+			if (room > 0) {
+				inside.computeIfAbsent(room, r -> new java.util.ArrayList<>()).add(player);
+			}
+		}
+		for (ServerLevel level : server.getAllLevels()) {
+			for (RoomHolder holder : HolderIndex.loaded(level)) {
+				int room = holder.room();
+				if (room <= 0) {
+					continue;
+				}
+				Vec3 g = holder.bounds().getCenter();
+				// in: jukeboxes round the globe, to the players in its room
+				java.util.List<ServerPlayer> listeners = inside.get(room);
+				if (listeners != null) {
+					int here = level.dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt((int) Math.floor(g.x), (int) Math.floor(g.z)) : -1;
+					for (var song : playing(level, g, JUKEBOX_RANGE)) {
+						if (here == room) {
+							continue;
+						}
+						BlockPos at = inside(data, room, Vec3.atCenterOf(song.getKey()).subtract(g));
+						if (at != null) {
+							for (ServerPlayer p : listeners) {
+								want.computeIfAbsent(p, k -> new HashMap<>()).put(at, song.getValue());
+							}
+						}
+					}
+				}
+				// out: the room's discs, from this globe, to players near it outside the room
+				java.util.List<ServerPlayer> near = level.players().stream()
+						.filter(p -> p.distanceToSqr(g) <= JUKEBOX_OUT_RANGE * JUKEBOX_OUT_RANGE && !inRoom(p, room)).toList();
+				if (!near.isEmpty()) {
+					int size = data.room(room).map(RoomData.Room::size).orElse(0);
+					Vec3 middle = new Vec3(RoomLayout.originX(room) + size / 2.0, RoomLayout.FLOOR_Y + size / 2.0, RoomLayout.originZ(room) + size / 2.0);
+					for (var song : playing(pocket, middle, size * 0.87)) {
+						if (RoomLayout.roomAt(song.getKey().getX(), song.getKey().getZ()) == room) {
+							for (ServerPlayer p : near) {
+								want.computeIfAbsent(p, k -> new HashMap<>()).put(BlockPos.containing(g), song.getValue());
+							}
+							break;   // one disc a globe: the client plays one a place
 						}
 					}
 				}
 			}
 		}
+		// held globes: jukeboxes round the holder, from the room's middle
+		for (ServerPlayer holder : server.getPlayerList().getPlayers()) {
+			for (int room : Rooms.heldRooms(holder)) {
+				java.util.List<ServerPlayer> listeners = inside.get(room);
+				if (listeners == null || inRoom(holder, room)) {
+					continue;
+				}
+				for (var song : playing(holder.level(), holder.getEyePosition(), JUKEBOX_RANGE)) {
+					BlockPos at = inside(data, room, Vec3.ZERO);
+					if (at != null) {
+						for (ServerPlayer p : listeners) {
+							want.computeIfAbsent(p, k -> new HashMap<>()).putIfAbsent(at, song.getValue());
+						}
+					}
+				}
+			}
+		}
+		return want;
+	}
+
+	/** Where a disc {@code offset} from a room's globe plays inside the room, or null for an unknown room. */
+	private static @Nullable BlockPos inside(RoomData data, int room, Vec3 offset) {
+		int size = data.room(room).map(RoomData.Room::size).orElse(0);
+		if (size == 0) {
+			return null;
+		}
+		double d = offset.length();
+		Vec3 dir = d < 0.5 ? Vec3.ZERO : offset.scale(1 / d);
+		Vec3 middle = new Vec3(RoomLayout.originX(room) + size / 2.0, RoomLayout.FLOOR_Y + 1.5, RoomLayout.originZ(room) + size / 2.0);
+		return BlockPos.containing(middle.add(dir.scale(Math.min(JUKEBOX_MOST, d * JUKEBOX_SPREAD))));
+	}
+
+	/** The jukeboxes playing within {@code range} of a place, loaded chunks only: their places and their songs' ids. */
+	private static java.util.List<Map.Entry<BlockPos, Integer>> playing(ServerLevel level, Vec3 at, double range) {
+		java.util.List<Map.Entry<BlockPos, Integer>> found = new java.util.ArrayList<>();
+		var songs = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.JUKEBOX_SONG);
+		int x0 = (int) Math.floor(at.x - range) >> 4, x1 = (int) Math.floor(at.x + range) >> 4;
+		int z0 = (int) Math.floor(at.z - range) >> 4, z1 = (int) Math.floor(at.z + range) >> 4;
+		for (int cx = x0; cx <= x1; cx++) {
+			for (int cz = z0; cz <= z1; cz++) {
+				var chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				for (var be : chunk.getBlockEntities().values()) {
+					if (be instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity box && box.getSongPlayer().isPlaying()
+							&& Vec3.atCenterOf(be.getBlockPos()).distanceToSqr(at) <= range * range) {
+						found.add(Map.entry(be.getBlockPos(), songs.getId(box.getSongPlayer().getSong())));
+					}
+				}
+			}
+		}
+		return found;
 	}
 
 	/** Whether a sound keeps its pitch through the glass: music (note blocks, discs) keeps its tune. */

@@ -23,6 +23,7 @@ public final class PocketGlobesServer {
 		Swap.tick(server);
 		RoomWatch.tick(server);
 		OutsideWatch.tick(server);
+		com.goldskinmc.pocketglobes.common.sound.GlobeSounds.tick(server);
 		RoomTimes.tick(server);
 	}
 
