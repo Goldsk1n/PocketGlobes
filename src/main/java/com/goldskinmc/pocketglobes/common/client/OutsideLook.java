@@ -43,7 +43,8 @@ public final class OutsideLook {
 	private record Traced(Payloads.Outside from, Ray[][][] rays) {
 	}
 
-	private static @Nullable Traced traced;
+	/** The latest rays per room (the one the player is in, and the one its globe stands in), kept while their area is. */
+	private static final java.util.Map<Integer, Traced> traced = new java.util.HashMap<>();
 
 	/** The outside's colour every way, opaque ARGB: by height and way round, or by height alone for a held globe. */
 	public record Colours(int[][] grid, boolean byHeight) {
@@ -103,10 +104,12 @@ public final class OutsideLook {
 		float[] skyC = {sky.x(), sky.y(), sky.z()}, haze = {fog.x(), fog.y(), fog.z()};
 		// a world with no sky light (the Nether, the End) is lit everywhere as its sky is: what leaves the blocks is its haze
 		boolean skyLit = out.fixed == null;
-		Payloads.Outside around = OutsideView.current();
-		Traced t = traced;
-		if (around != null && around.room() == room && (t == null || t.from != around)) {
-			t = traced = trace(around);
+		Payloads.Outside around = OutsideView.outsideOf(room);
+		Traced t = traced.get(room);
+		if (around != null && (t == null || t.from != around)) {
+			t = trace(around);
+			traced.put(room, t);
+			traced.keySet().removeIf(r -> OutsideView.outsideOf(r) == null && r != room);
 		}
 		int[][] grid = new int[ELEV.length][AZ];
 		if (t == null || t.from.room() != room) {
@@ -144,6 +147,22 @@ public final class OutsideLook {
 			}
 		}
 		return new Colours(grid, around.held());
+	}
+
+	/**
+	 * How much a ray met ground or things rather than open sky: a block it hit, the dark of a place the sky does not reach,
+	 * and open air below the horizon (the ground beyond what the area holds) all cover; open sky above does not.
+	 */
+	private static float coverOf(Ray ray, boolean skyLit) {
+		if (ray.hit) {
+			return 1;
+		}
+		if (ray.shell) {
+			return 0;   // another room's glass: its own sky beyond
+		}
+		float below = ray.dy < 0 ? smooth(-ray.dy / 0.12F) : 0;
+		float dark = skyLit && ray.sky < 15 ? 1 - ray.sky / 15.0F : 0;
+		return Math.max(below, dark);
 	}
 
 	private static int colourOf(Ray ray, float[] table, float[] sky, float[] haze, boolean skyLit) {
@@ -184,6 +203,64 @@ public final class OutsideLook {
 			}
 		}
 		return ARGB.scaleRGB(MiniatureSky.relitColour(table, grass, 15 * 16 << 16), 0.8F);
+	}
+
+	/** One ray per corner of a dome's grid, per area (the backdrop's, finer than the look's): kept while the area is. */
+	private static final java.util.Map<Integer, Traced> domes = new java.util.HashMap<>();
+
+	/**
+	 * The world round {@code room}'s globe seen from its middle along each corner of a grid of {@code rows} steps from straight
+	 * down to straight up and {@code cols} ways round (from east, toward south): ARGB, its alpha how much ground or things
+	 * cover it there ({@link #coverOf}). A held globe's is by height only. Null while its outside is not known.
+	 */
+	public static int @Nullable [][] dome(int room, int rows, int cols) {
+		RoomEnv out = env(room);
+		float[] table = out == null ? null : MiniatureSky.lightTable(RoomEnvs.outsideId(room));
+		Payloads.Outside around = OutsideView.outsideOf(room);
+		if (out == null || table == null || around == null) {
+			return null;
+		}
+		Traced t = domes.get(room);
+		if (t == null || t.from != around || t.rays.length != rows + 1 || t.rays[0].length != cols + 1) {
+			RoomSnapshot area = around.area();
+			int c = area.size() / 2;
+			Ray[][][] rays = new Ray[rows + 1][cols + 1][1];
+			for (int i = 0; i <= rows; i++) {
+				float e = (-90 + 180.0F * i / rows) * Mth.DEG_TO_RAD;
+				for (int j = 0; j <= cols; j++) {
+					float a = 360.0F * j / cols * Mth.DEG_TO_RAD;
+					rays[i][j][0] = ray(area, c, Mth.cos(e) * Mth.cos(a), Mth.sin(e), Mth.cos(e) * Mth.sin(a));
+				}
+			}
+			t = new Traced(around, rays);
+			domes.put(room, t);
+			domes.keySet().removeIf(r -> OutsideView.outsideOf(r) == null && r != room);
+		}
+		Vector3fc sky = out.get(EnvironmentAttributes.SKY_COLOR);
+		Vector3fc fog = out.get(EnvironmentAttributes.FOG_COLOR);
+		float[] skyC = {sky.x(), sky.y(), sky.z()}, haze = {fog.x(), fog.y(), fog.z()};
+		boolean skyLit = out.fixed == null;
+		int[][] grid = new int[rows + 1][cols + 1];
+		for (int i = 0; i <= rows; i++) {
+			float r = 0, g = 0, b = 0, k = 0;
+			for (int j = 0; j <= cols; j++) {
+				Ray ray = t.rays[i][j][0];
+				float cover = coverOf(ray, skyLit);
+				int c = colourOf(ray, table, skyC, haze, skyLit);
+				grid[i][j] = ARGB.color(Math.round(cover * 255), c);
+				if (j < cols) {
+					r += ARGB.red(c);
+					g += ARGB.green(c);
+					b += ARGB.blue(c);
+					k += cover;
+				}
+			}
+			if (around.held()) {
+				// a held globe turns with its holder: by height only, the way round averaged
+				java.util.Arrays.fill(grid[i], ARGB.color(Math.round(k / cols * 255), (int) (r / cols), (int) (g / cols), (int) (b / cols)));
+			}
+		}
+		return grid;
 	}
 
 	/** Every ray from the middle of the area round the globe (the globe's own block), through its cells. */

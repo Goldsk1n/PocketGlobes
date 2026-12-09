@@ -36,6 +36,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
 		Payloads.onOutsideDiff = OutsideView::onDiff;
+		Payloads.onOutsideBeyond = OutsideView::onBeyond;
 		Payloads.onZoom = GlobeZoom::onZoom;
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
@@ -51,6 +52,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Outside.TYPE, (payload, context) -> Payloads.onOutside.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideMove.TYPE, (payload, context) -> Payloads.onOutsideMove.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideDiff.TYPE, (payload, context) -> Payloads.onOutsideDiff.accept(payload));
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideBeyond.TYPE, (payload, context) -> Payloads.onOutsideBeyond.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Zoom.TYPE, (payload, context) -> Payloads.onZoom.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.ZoomOut.TYPE, (payload, context) -> Payloads.onZoomOut.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideEntities.TYPE, (payload, context) -> Payloads.onOutsideEntities.accept(payload));

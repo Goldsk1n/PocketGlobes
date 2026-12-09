@@ -147,6 +147,7 @@ public final class OutsideWatch {
 				sentMove.remove(id);
 				entityOrigin.remove(id);
 				sentEntities.remove(id);
+				sentBeyond.remove(id);
 				DATA.forget(id, 0);
 				continue;
 			}
@@ -215,6 +216,7 @@ public final class OutsideWatch {
 					DATA.forget(id, 0);   // the client drops its stand-ins with a new room: the next list is whole
 				}
 			}
+			sendBeyond(server, data, player, room, spot, spots, now, refresh);
 			int reach = view;
 			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot, reach));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
@@ -247,12 +249,59 @@ public final class OutsideWatch {
 			sentMove.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			sentBeyond.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			beyondLatest.keySet().removeIf(r -> now - beyondLatest.get(r).tick > CAPTURE_TICKS * 4);
 			DATA.retainPlayers(new HashSet<>(server.getPlayerList().getPlayers().stream().map(p -> p.getUUID()).toList()));
 		}
 		if (sim) {
 			chain(server, data, kept, spots);
 		}
 		updateTickets(server, kept);
+	}
+
+	/** How far round the globe of the room another room's globe stands in its world is sent for the backdrop: its look only. */
+	private static final int BEYOND_RADIUS = 8;
+	private static final Map<Integer, Captured> beyondLatest = new HashMap<>();
+	/** What each player was last sent for beyond the room their room's globe stands in (room, then that room's outside). */
+	private record Beyond(int room, Payloads.@Nullable Outside outside) {
+	}
+
+	private static final Map<UUID, Beyond> sentBeyond = new HashMap<>();
+
+	/**
+	 * A player in a room whose globe stands in another room sees that room giant round them, and beyond its glass the world
+	 * round that room's globe (owner, Dec 10): the client paints it behind everything from a small area round that globe
+	 * ({@code OutsideLook}), sent when it changed. Empty when the globe stands in no room (or that room's globe is not found).
+	 */
+	private static void sendBeyond(MinecraftServer server, RoomData data, ServerPlayer player, int room, Spot spot, Map<Integer, Optional<Spot>> spots,
+			int now, boolean refresh) {
+		int parent = spot.level.dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(spot.centre.getX(), spot.centre.getZ()) : 0;
+		RoomData.Room info = parent > 0 && parent != room ? data.room(parent).orElse(null) : null;
+		Spot at = info == null ? null : spots.computeIfAbsent(parent, r -> Optional.ofNullable(where(server, info))).orElse(null);
+		Payloads.Outside area = null;
+		if (at != null && at.level.isLoaded(at.centre)) {
+			Captured b = beyondLatest.get(parent);
+			if (b == null || b.dimension != at.level.dimension() || !b.centre.equals(at.centre) || refresh && b.tick != now) {
+				BlockPos min = at.centre.offset(-BEYOND_RADIUS, -BEYOND_RADIUS, -BEYOND_RADIUS);
+				b = new Captured(now, at.level.dimension(), at.centre, BEYOND_RADIUS, min, capture(at.level, min, parent, 2 * BEYOND_RADIUS + 1));
+				beyondLatest.put(parent, b);
+			}
+			area = new Payloads.Outside(parent, info.size(), b.min, b.area, at.loose());
+		}
+		Beyond was = sentBeyond.get(player.getUUID());
+		Payloads.Outside old = was == null ? null : was.outside;
+		boolean same = was != null && was.room == room && (area == null ? old == null
+				: old != null && old.room() == area.room() && old.held() == area.held() && old.min().equals(area.min()) && old.area().sameContent(area.area()));
+		if (!same) {
+			sentBeyond.put(player.getUUID(), new Beyond(room, area));
+			PocketGlobes.platform.send(player, new Payloads.OutsideBeyond(room, Optional.ofNullable(area)));
+		}
+	}
+
+	/** The room a room's globe was last seen standing in, or 0 when it stands in a real world (or was not seen). */
+	public static int parentRoom(int room) {
+		GlobalPos at = lastSeen.get(room);
+		return at == null || at.dimension() != PocketGlobes.POCKET ? 0 : Math.max(0, RoomLayout.roomAt(at.pos().getX(), at.pos().getZ()));
 	}
 
 	/** How many rooms up a nested globe's chain runs (a cycle stops at a room already kept). */
@@ -769,6 +818,8 @@ public final class OutsideWatch {
 		sentMove.clear();
 		entityOrigin.clear();
 		sentEntities.clear();
+		sentBeyond.clear();
+		beyondLatest.clear();
 		DATA.clear();
 		entityBytes = entityPackets = areasSent = diffsSent = areaBytes = 0;
 		lastSeen.clear();

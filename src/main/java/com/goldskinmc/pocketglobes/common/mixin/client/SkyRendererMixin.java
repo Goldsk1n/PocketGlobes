@@ -13,6 +13,10 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.dimension.DimensionType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import com.goldskinmc.pocketglobes.common.client.NestedBackdrop;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import net.minecraft.world.level.MoonPhase;
 
 /**
  * Inside a room with a fixed sky ({@link RoomEnv#fixed}): the sky dome of the world round its globe, so a
@@ -34,5 +38,13 @@ abstract class SkyRendererMixin {
 			}
 		}
 		return original.call(type);
+	}
+
+	/** In a room whose globe stands in another room: that room's world beyond its glass, after the stars ({@link NestedBackdrop}). */
+	@WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SkyRenderer;renderSunMoonAndStars(Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/blaze3d/vertex/PoseStack;FFFLnet/minecraft/world/level/MoonPhase;FF)V"))
+	private void pocketglobes$backdrop(SkyRenderer self, RenderPass pass, PoseStack pose, float sun, float moon, float stars, MoonPhase phase, float rain,
+			float starBrightness, Operation<Void> original) {
+		original.call(self, pass, pose, sun, moon, stars, phase, rain, starBrightness);
+		NestedBackdrop.draw(pass);
 	}
 }

@@ -35,6 +35,7 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
 		Payloads.onOutsideDiff = OutsideView::onDiff;
+		Payloads.onOutsideBeyond = OutsideView::onBeyond;
 		Payloads.onZoom = GlobeZoom::onZoom;
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;

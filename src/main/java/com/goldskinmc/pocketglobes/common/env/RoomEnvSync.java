@@ -125,6 +125,19 @@ public final class RoomEnvSync {
 				if (here > 0) {
 					now.add(outside);
 				}
+				// and round the globe of the room this room's globe stands in: its look is painted beyond that room's glass
+				int parent = here > 0 ? com.goldskinmc.pocketglobes.common.sync.OutsideWatch.parentRoom(here) : 0;
+				if (parent > 0 && parent != here) {
+					int beyond = RoomEnvs.outsideId(parent);
+					if (all || !before.contains(beyond)) {
+						State state = RoomEnvServer.outsideState(server, parent, advance);
+						if (state != null) {
+							PocketGlobes.platform.send(player, state);
+							sent++;
+						}
+					}
+					now.add(beyond);
+				}
 			}
 			known.put(player.getUUID(), now);
 		}

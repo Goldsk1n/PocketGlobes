@@ -43,6 +43,36 @@ public final class OutsideView {
 	/** A move takes a tick to glide to, so the outside follows the holder smoothly a tick behind. */
 	private static final long GLIDE_NANOS = 50_000_000L;
 
+	/** For the room the player is in, when its globe stands in another room: the world round that room's globe, or null. */
+	private static Payloads.@Nullable Outside beyond;
+	private static int beyondFor = -1;
+
+	public static void onBeyond(Payloads.OutsideBeyond payload) {
+		beyond = payload.outside().orElse(null);
+		beyondFor = payload.room();
+	}
+
+	/** The world round the globe of the room the camera's room's globe stands in, or null (it stands in a real world). */
+	public static Payloads.@Nullable Outside beyond(int room) {
+		return beyondFor == room ? beyond : null;
+	}
+
+	/** The area held round the globe of {@code room}: the one the player is in, or the one their room's globe stands in. */
+	public static Payloads.@Nullable Outside outsideOf(int room) {
+		Payloads.Outside v = view;
+		if (v != null && v.room() == room) {
+			return v;
+		}
+		Payloads.Outside b = beyond;
+		return b != null && b.room() == room ? b : null;
+	}
+
+	/** How far the drawn outside is turned now (a held globe turns with its holder), 0 when it is not. */
+	public static float turnNow() {
+		Payloads.Outside v = drawn;
+		return v != null && v.held() && corner() != null ? yaw() : 0;
+	}
+
 	/** The blocks round the globe of the room the player is in, as last sent, or null. */
 	public static Payloads.@Nullable Outside current() {
 		return view;
@@ -162,6 +192,8 @@ public final class OutsideView {
 		}
 		entityOrigin = null;
 		view = null;
+		beyond = null;
+		beyondFor = -1;
 		drawn = null;
 		mesh = null;
 		baking = null;

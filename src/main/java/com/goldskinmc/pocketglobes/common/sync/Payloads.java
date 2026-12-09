@@ -26,6 +26,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<OutsideDiff> onOutsideDiff = p -> {
 	};
+	public static java.util.function.Consumer<OutsideBeyond> onOutsideBeyond = p -> {
+	};
 	public static java.util.function.Consumer<OutsideEntities> onOutsideEntities = p -> {
 	};
 	public static java.util.function.Consumer<Zoom> onZoom = p -> {
@@ -226,6 +228,22 @@ public final class Payloads {
 				ByteBufCodecs.idMapper(net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY), ZoomOut::holder,
 				net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::from, net.minecraft.world.phys.Vec3.STREAM_CODEC, ZoomOut::to,
 				ByteBufCodecs.VAR_INT, ZoomOut::ticks, ZoomOut::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * For a player in {@code room} whose globe stands in another room: the world round that room's globe ({@code outside},
+	 * a small area, its {@code room} the other room), or empty when the globe stands in no room. The client paints its look
+	 * behind everything, so beyond the other room's glass there is that world, not empty sky (owner, Dec 10).
+	 */
+	public record OutsideBeyond(int room, java.util.Optional<Outside> outside) implements CustomPacketPayload {
+		public static final Type<OutsideBeyond> TYPE = new Type<>(PocketGlobes.id("outside_beyond"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, OutsideBeyond> CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_INT, OutsideBeyond::room, ByteBufCodecs.optional(Outside.CODEC), OutsideBeyond::outside, OutsideBeyond::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
