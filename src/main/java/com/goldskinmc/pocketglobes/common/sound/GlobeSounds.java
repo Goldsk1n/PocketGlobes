@@ -29,8 +29,11 @@ import org.jspecify.annotations.Nullable;
  * its globes (set down or held): from the globe, quieter, pitched up. A sound near a globe is heard, giant, by players in
  * its room: from the way it lies outside, its loudness falling with its distance from the globe, pitched down. Copies are
  * sent straight to the listeners, so they never travel on (nothing echoes back or down a chain of globes); each sound keeps
- * its category, so the volume sliders apply. Only sounds the server sends (and blocks broken): music, rain and other
- * sounds the client makes for itself stay on their side. Server thread.
+ * its category, so the volume sliders apply. Note blocks and jukeboxes keep their own pitch (owner, Dec 9: lowered, every
+ * note under the middle of a note block's range came out as the lowest the game plays, and a tune as one tone). A jukebox's
+ * disc is carried by its start and stop: inside, from the way the jukebox lies, a few blocks off; outside, from the globe.
+ * Only sounds the server sends (and blocks broken, discs): the game's music, rain and other sounds the client makes for
+ * itself stay on their side. Server thread.
  */
 public final class GlobeSounds {
 	/** How far from a globe a room's sound is heard, and how loud and high. */
@@ -60,8 +63,16 @@ public final class GlobeSounds {
 		}
 	}
 
-	/** A level event: a block broken (2001) is carried as its break sound, as the client plays it. */
+	/** A level event: a block broken (2001) is carried as its break sound, as the client plays it; a disc started or stopped too. */
 	public static void levelEvent(ServerLevel level, @Nullable Entity except, int type, BlockPos pos, int data) {
+		if (type == LevelEvent.SOUND_PLAY_JUKEBOX_SONG || type == LevelEvent.SOUND_STOP_JUKEBOX_SONG) {
+			try {
+				jukebox(level, type, pos, data);
+			} catch (RuntimeException e) {
+				PocketGlobes.LOG.error("carrying a disc through a globe failed", e);
+			}
+			return;
+		}
 		if (type != LevelEvent.PARTICLES_AND_SOUND_DESTROY_BLOCK) {
 			return;
 		}
@@ -72,6 +83,82 @@ public final class GlobeSounds {
 		SoundType st = state.getSoundType();
 		played(level, except, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(st.getBreakSound()), SoundSource.BLOCKS,
 				(st.getVolume() + 1.0F) / 2.0F, st.getPitch() * 0.8F, level.getRandom().nextLong());
+	}
+
+	/** How far from a globe a jukebox is heard inside (the game hears one 64 blocks off), and how far it is put from the room's middle. */
+	public static final double JUKEBOX_RANGE = 32, JUKEBOX_SPREAD = 2, JUKEBOX_MOST = 12;
+
+	/**
+	 * A disc started or stopped: the same event for the other side, at a place that depends only on where the jukebox and the
+	 * globe are, so its stop finds the start (the client keys a disc by its place). Inside: the room's middle, moved toward
+	 * the jukebox twice its distance from the globe (at most 12 blocks). Outside: the globe's own block, for players near it.
+	 */
+	private static void jukebox(ServerLevel level, int type, BlockPos pos, int data) {
+		MinecraftServer server = level.getServer();
+		Vec3 at = Vec3.atCenterOf(pos);
+		int here = level.dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(pos.getX(), pos.getZ()) : -1;
+		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
+		RoomData data0 = RoomData.get(server);
+		java.util.function.BiConsumer<Integer, Vec3> into = (room, globe) -> {
+			int size = data0.room(room).map(RoomData.Room::size).orElse(0);
+			if (size == 0 || pocket == null) {
+				return;
+			}
+			Vec3 offset = at.subtract(globe);
+			double d = offset.length();
+			Vec3 dir = d < 0.5 ? Vec3.ZERO : offset.scale(1 / d);
+			Vec3 middle = new Vec3(RoomLayout.originX(room) + size / 2.0, RoomLayout.FLOOR_Y + 1.5, RoomLayout.originZ(room) + size / 2.0);
+			BlockPos inside = BlockPos.containing(middle.add(dir.scale(Math.min(JUKEBOX_MOST, d * JUKEBOX_SPREAD))));
+			for (ServerPlayer player : pocket.players()) {
+				if (inRoom(player, room)) {
+					player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(type, inside, data, false));
+					in++;
+				}
+			}
+		};
+		// a jukebox near globes in this level: into their rooms (held globes go by the room's middle alone)
+		for (RoomHolder holder : HolderIndex.loaded(level)) {
+			Vec3 g = holder.bounds().getCenter();
+			if (holder.room() > 0 && holder.room() != here && g.distanceToSqr(at) <= JUKEBOX_RANGE * JUKEBOX_RANGE) {
+				into.accept(holder.room(), g);
+			}
+		}
+		for (ServerPlayer holder : level.players()) {
+			if (holder.distanceToSqr(at) <= JUKEBOX_RANGE * JUKEBOX_RANGE) {
+				for (int room : Rooms.heldRooms(holder)) {
+					if (room != here) {
+						into.accept(room, holder.getEyePosition());
+					}
+				}
+			}
+		}
+		// a jukebox in a room: out from the globes set down (a held one moves, and its stop would miss its start)
+		if (here > 0) {
+			int size = data0.room(here).map(RoomData.Room::size).orElse(0);
+			if (size == 0 || !within(here, size, at.x, at.y, at.z, 1)) {
+				return;
+			}
+			for (ServerLevel l : server.getAllLevels()) {
+				for (RoomHolder holder : HolderIndex.loaded(l)) {
+					if (holder.room() != here) {
+						continue;
+					}
+					Vec3 g = holder.bounds().getCenter();
+					BlockPos from = BlockPos.containing(g);
+					for (ServerPlayer player : l.players()) {
+						if (player.distanceToSqr(g) <= 64 * 64 && !inRoom(player, here)) {
+							player.connection.send(new net.minecraft.network.protocol.game.ClientboundLevelEventPacket(type, from, data, false));
+							out++;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/** Whether a sound keeps its pitch through the glass: music (note blocks, discs) keeps its tune. */
+	private static boolean keepsPitch(SoundSource source) {
+		return source == SoundSource.RECORDS || source == SoundSource.MUSIC;
 	}
 
 	/** Thunder from lightning in a room (the client makes it itself, so the server tells the globe's side). */
@@ -97,7 +184,8 @@ public final class GlobeSounds {
 				if (player.distanceToSqr(at) > OUT_RANGE * OUT_RANGE || inRoom(player, room)) {
 					continue;
 				}
-				player.connection.send(new ClientboundSoundPacket(sound, source, at.x, at.y, at.z, volume * OUT_VOLUME, Math.min(2.0F, pitch * OUT_PITCH), seed));
+				float high = keepsPitch(source) ? pitch : Math.min(2.0F, pitch * OUT_PITCH);
+				player.connection.send(new ClientboundSoundPacket(sound, source, at.x, at.y, at.z, volume * OUT_VOLUME, high, seed));
 				out++;
 			}
 		};
@@ -152,7 +240,8 @@ public final class GlobeSounds {
 				continue;
 			}
 			Vec3 p = player.getEyePosition().add(dir.scale(IN_DISTANCE));
-			player.connection.send(new ClientboundSoundPacket(sound, source, p.x, p.y, p.z, loud, Math.max(0.5F, pitch * IN_PITCH), seed));
+			float low = keepsPitch(source) ? pitch : Math.max(0.5F, pitch * IN_PITCH);
+			player.connection.send(new ClientboundSoundPacket(sound, source, p.x, p.y, p.z, loud, low, seed));
 			in++;
 		}
 	}
