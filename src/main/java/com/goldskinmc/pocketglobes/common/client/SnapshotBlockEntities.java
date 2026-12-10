@@ -5,8 +5,6 @@ import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
@@ -25,7 +23,37 @@ import net.minecraft.world.phys.Vec3;
 public final class SnapshotBlockEntities {
 	/** For tests: block entities submitted since it last looked. */
 	public static long submitted;
-	private static final Map<RoomSnapshot, List<BlockEntity>> MADE = new WeakHashMap<>();
+	/** The smallest a block of the miniature may be on screen, in pixels, for its block entities to be drawn. */
+	public static final float MIN_PIXELS = 2;
+	/**
+	 * What was made for each snapshot, found by the snapshot itself, not its contents: a map keyed by the snapshot hashed its
+	 * whole palette and every block entity's data each frame for each globe (G5 cost doubled with them, Dec 9-10). Weak, so a
+	 * snapshot replaced is let go; the oldest go first past {@link #KEEP}.
+	 */
+	private static final java.util.ArrayDeque<Made> MADE = new java.util.ArrayDeque<>();
+	private static final int KEEP = 64;
+
+	private record Made(java.lang.ref.WeakReference<RoomSnapshot> snapshot, List<BlockEntity> list) {
+	}
+
+	private static List<BlockEntity> made(RoomSnapshot snapshot) {
+		for (java.util.Iterator<Made> it = MADE.iterator(); it.hasNext(); ) {
+			Made m = it.next();
+			RoomSnapshot s = m.snapshot.get();
+			if (s == snapshot) {
+				return m.list;
+			}
+			if (s == null) {
+				it.remove();
+			}
+		}
+		List<BlockEntity> list = make(snapshot);
+		MADE.addFirst(new Made(new java.lang.ref.WeakReference<>(snapshot), list));
+		while (MADE.size() > KEEP) {
+			MADE.removeLast();
+		}
+		return list;
+	}
 	/** Kinds that failed once: left out from then on, said once each. */
 	private static final java.util.Set<net.minecraft.world.level.block.entity.BlockEntityType<?>> BROKEN = new java.util.HashSet<>();
 
@@ -38,7 +66,7 @@ public final class SnapshotBlockEntities {
 		if (mc.level == null) {
 			return;
 		}
-		List<BlockEntity> list = MADE.computeIfAbsent(snapshot, SnapshotBlockEntities::make);
+		List<BlockEntity> list = made(snapshot);
 		BlockEntityRenderDispatcher dispatcher = mc.getBlockEntityRenderDispatcher();
 		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		int s = snapshot.size();

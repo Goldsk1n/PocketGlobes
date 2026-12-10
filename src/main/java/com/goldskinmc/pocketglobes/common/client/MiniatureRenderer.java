@@ -126,7 +126,9 @@ public final class MiniatureRenderer {
 			submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room);
 		}
 		submitEntities(room, snapshot, pose, collector, camera);
-		if (!SKIP.contains("blockentities")) {
+		// signs, chests, banners: only while a block of the miniature is big enough on screen to make them out (G5, Dec 10:
+		// drawn at any size they cost the frame for nothing)
+		if (snapshot.dataCells().length > 0 && !SKIP.contains("blockentities") && pixels(pose) >= SnapshotBlockEntities.MIN_PIXELS) {
 			SnapshotBlockEntities.submit(snapshot, room, pose, collector, camera);
 		}
 		// The holders inside, each drawing its own room in its own frame, while they are big enough on screen to see
