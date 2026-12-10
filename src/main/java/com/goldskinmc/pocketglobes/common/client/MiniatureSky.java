@@ -331,10 +331,11 @@ public final class MiniatureSky {
 
 	/** {@code lightmap.fsh} on the CPU with these attributes (no night vision, darkness or boss fog: those are the viewer's). */
 	private static float[] lightmap(EnvironmentAttributeSystem system, Vec3 at, float gamma) {
-		float skyFactor = system.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at, null);
-		Vector3fc skyColour = system.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, at, null);
-		Vector3fc tint = system.getValue(EnvironmentAttributes.BLOCK_LIGHT_TINT, at, null);
-		Vector3fc ambient = system.getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, at, null);
+		return lightmap(system.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at, null), system.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, at, null),
+				system.getValue(EnvironmentAttributes.BLOCK_LIGHT_TINT, at, null), system.getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, at, null), gamma);
+	}
+
+	private static float[] lightmap(float skyFactor, Vector3fc skyColour, Vector3fc tint, Vector3fc ambient, float gamma) {
 		float blockFactor = 1.4F;   // the lightmap's block factor without its flicker
 		float[] rgb = new float[16 * 16 * 3];
 		for (int b = 0; b < 16; b++) {
@@ -401,17 +402,65 @@ public final class MiniatureSky {
 		if (t == null) {
 			return LightCoordsUtil.pack(block, sky);
 		}
-		float want = luma(t, block, sky);
+		float[] v = byBrightness ? null : viewerTable();
+		int want = (Mth.clamp(block, 0, 15) * 16 + Mth.clamp(sky, 0, 15)) * 3;
+		if (v == null) {
+			// no light of the viewer's to match against: the nearest block light by brightness, as before
+			float luma = luma(t, block, sky);
+			int best = 0;
+			float bestGap = Float.MAX_VALUE;
+			for (int b = 0; b < 16; b++) {
+				float gap = Math.abs(luma(t, b, 0) - luma);
+				if (gap < bestGap) {
+					bestGap = gap;
+					best = b;
+				}
+			}
+			return LightCoordsUtil.pack(best, 0);
+		}
+		// the block and sky levels whose colour in the viewer's light is nearest the room's colour here. By brightness among
+		// block light alone, every creature got block light's warm tint and the miniature's animals looked yellowish from
+		// outside (owner, Dec 10); sky light is the neutral one by day
 		int best = 0;
 		float bestGap = Float.MAX_VALUE;
-		for (int b = 0; b < 16; b++) {
-			float gap = Math.abs(luma(t, b, 0) - want);
+		for (int i = 0; i < 256; i++) {
+			float dr = v[i * 3] - t[want], dg = v[i * 3 + 1] - t[want + 1], db = v[i * 3 + 2] - t[want + 2];
+			float gap = dr * dr + dg * dg + db * db;
 			if (gap < bestGap) {
 				bestGap = gap;
-				best = b;
+				best = i;
 			}
 		}
-		return LightCoordsUtil.pack(best, 0);
+		return LightCoordsUtil.pack(best / 16, best % 16);
+	}
+
+	/** For tests: creatures matched by brightness among block light, as before Dec 10. */
+	public static boolean byBrightness;
+
+	private static float @Nullable [] viewer;
+	private static long viewerTick = Long.MIN_VALUE;
+	private static float viewerGamma = -1;
+
+	/** The light the viewer's world is drawn with now (its lightmap, worked out as {@link #lightmap} does), once a tick. */
+	private static float @Nullable [] viewerTable() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) {
+			return null;
+		}
+		long tick = mc.level.getGameTime();
+		float gamma = mc.options.gamma().get().floatValue();
+		if (viewer == null || tick != viewerTick || gamma != viewerGamma) {
+			try {
+				var probe = mc.gameRenderer.mainCamera().attributeProbe();
+				viewer = lightmap(probe.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, 1.0F), probe.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, 1.0F),
+						probe.getValue(EnvironmentAttributes.BLOCK_LIGHT_TINT, 1.0F), probe.getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, 1.0F), gamma);
+			} catch (RuntimeException e) {
+				viewer = null;
+			}
+			viewerTick = tick;
+			viewerGamma = gamma;
+		}
+		return viewer;
 	}
 
 	private static float luma(float[] t, int block, int sky) {
