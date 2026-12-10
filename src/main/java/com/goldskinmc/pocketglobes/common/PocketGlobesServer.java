@@ -19,6 +19,7 @@ public final class PocketGlobesServer {
 			Swap.resume(server);
 		}
 		Rooms.tick(server);
+		com.goldskinmc.pocketglobes.common.room.GlobeTrail.tick(server);
 		SwapGesture.tick(server);
 		Swap.tick(server);
 		RoomWatch.tick(server);

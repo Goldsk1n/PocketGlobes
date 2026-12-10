@@ -44,6 +44,11 @@ public final class PocketGlobes {
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
 	/** Which copy of its room's globe a globe item is (0 when never recovered): only the latest opens the room. */
 	public static final Ref<DataComponentType<Integer>> COPY = new Ref<>();
+	/**
+	 * Which globe this is, given the first time someone goes in through it ({@code GlobeTrail}): the way out of a room follows
+	 * this globe wherever it is taken (owner, Dec 10). A copy made in creative keeps the same id.
+	 */
+	public static final Ref<DataComponentType<java.util.UUID>> GLOBE_ID = new Ref<>();
 	/** Keeps a reached room loaded and ticking; never saved, worked out again each second ({@code Rooms.tick}). */
 	public static final Ref<TicketType> ROOM_TICKET = new Ref<>();
 	/** Keeps the chunks round a globe loaded (not ticking) while someone inside its room sees them ({@code OutsideWatch}). */
@@ -89,6 +94,8 @@ public final class PocketGlobes {
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("copy"), () -> COPY.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("globe_id"), () -> GLOBE_ID.set(DataComponentType.<java.util.UUID>builder()
+				.persistent(net.minecraft.core.UUIDUtil.CODEC).networkSynchronized(net.minecraft.core.UUIDUtil.STREAM_CODEC).build()));
 		// Keeps the pocket level active too: with no player there, a level without such a ticket stops ticking entities and
 		// block entities after 300 ticks (ServerLevel.emptyTime), and rooms reached only by globes would stand still
 		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,

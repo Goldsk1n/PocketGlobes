@@ -137,21 +137,21 @@ public final class OutsideWatch {
 			return home;
 		}
 		GlobeRef g = chain.getLast().globe();
+		// followed by its id while they are inside (GlobeTrail); not there now: the last place stays shown, never another copy
+		if (!com.goldskinmc.pocketglobes.common.room.GlobeTrail.stillThere(server, g)) {
+			return g.id().isPresent() ? null : home;
+		}
 		if (g.placed().isPresent()) {
 			GlobalPos at = g.placed().get();
 			ServerLevel level = server.getLevel(at.dimension());
-			if (level != null && (!level.isLoaded(at.pos()) || level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() == room)) {
-				return new Spot(level, at.pos(), null, null, 0);
+			if (level == null) {
+				return g.id().isPresent() ? null : home;
 			}
+			return g.stored() ? onTop(level, at.pos()) : new Spot(level, at.pos(), null, null, 0);
 		}
-		if (g.holder().isPresent()) {
-			for (ServerLevel level : server.getAllLevels()) {
-				if (level.getEntity(g.holder().get()) instanceof LivingEntity living && Rooms.heldRooms(living).contains(room)) {
-					return held(living);
-				}
-			}
-		}
-		return home;
+		Entity e = com.goldskinmc.pocketglobes.common.room.GlobeTrail.entity(server, g.holder().orElseThrow());
+		Spot spot = e == null ? null : verify(server, new Found(GlobalPos.of(e.level().dimension(), e.blockPosition()), e.getUUID()), room);
+		return spot != null ? spot : g.id().isPresent() ? null : home;
 	}
 
 	/** What each player was last sent: room and area. */
@@ -213,7 +213,8 @@ public final class OutsideWatch {
 			}
 		}
 		if (refresh) {
-			viewIds.values().removeIf(v -> !views.containsValue(v));
+			viewIds.values().removeIf(v -> !views.containsValue(v) && !sentView.containsValue(v));
+			missingSince.keySet().removeIf(v -> v < 0 && !sentView.containsValue(v));
 		}
 		viewOf.clear();
 		viewOf.putAll(views);
@@ -240,21 +241,22 @@ public final class OutsideWatch {
 				// the globe just left its place (taken, put in a chest, dropped): its chunks stay a while, to be searched; when
 				// none are kept (after a restart, or what held it was unloaded before it was found), the chunks where it was last
 				// seen are loaded for that while, so what holds it loads and is searched
-				Held held = tickets.get(room);
-				int since = missingSince.computeIfAbsent(room, r -> now);
+				// A player's own way out (the globe they came in through, not the home) keeps the view they were last sent, so
+				// what took it is still loaded when GlobeTrail looks for it.
+				int last = sentView.getOrDefault(id, room);
+				Held held = tickets.get(last);
+				int since = missingSince.computeIfAbsent(last, r -> now);
 				if (now - since < MISSING_KEEP_TICKS) {
-					GlobalPos near = seenAt(data, info);
+					GlobalPos near = last == room ? seenAt(data, info) : held == null ? null : held.keep.at();
 					if (held != null && (near == null || near.dimension() == held.keep.at().dimension() && near.pos().closerThan(held.keep.at().pos(), SEARCH))) {
-						kept.put(room, held.keep);
+						kept.put(last, held.keep);
 					} else if (near != null) {
-						kept.put(room, new Keep(near, MIN_RADIUS, false));
+						kept.put(last, new Keep(near, MIN_RADIUS, false));
 					}
 				}
 				continue;
 			}
-			if (view == room) {
-				missingSince.remove(room);
-			}
+			missingSince.remove(view);
 			Captured c = latest.get(view);
 			int seeing = radii.getOrDefault(view, MIN_RADIUS);
 			int margin = spot.loose() && !wholeAreas ? MARGIN : 0;

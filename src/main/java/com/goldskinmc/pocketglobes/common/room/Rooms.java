@@ -118,6 +118,7 @@ public final class Rooms {
 		if (here == ParaboxRules.Place.OUTSIDE) {
 			data.setLastOutside(player.getUUID(), GlobalPos.of(player.level().dimension(), player.blockPosition()));
 		}
+		globe = GlobeTrail.identify(server, globe, roomId);   // the way out follows this very globe
 		data.setChain(player.getUUID(), fromRules(ParaboxRules.enter(toRules(data.chain(player.getUUID())), here, globe, roomId)));
 		data.setHome(roomId, globe);
 		float yaw = from.getOpposite().toYRot();
@@ -231,7 +232,7 @@ public final class Rooms {
 				yield fallback(server, player);
 			}
 		};
-		if (out != null && where instanceof ParaboxRules.Resolution.Arrive<GlobeRef> a && a.globe().placed().isPresent()) {
+		if (out != null && where instanceof ParaboxRules.Resolution.Arrive<GlobeRef> a && a.globe().placed().isPresent() && !a.globe().stored()) {
 			// the camera flies out of the globe's miniature (Payloads.ZoomOut); sent before the move, so it comes first
 			GlobalPos at = a.globe().placed().get();
 			BlockPos o = origin(current);
@@ -289,25 +290,16 @@ public final class Rooms {
 	 * then loads the chunk); a held one is wherever its holder is, while they still hold a globe.
 	 */
 	public static Optional<ParaboxRules.Place> whereIs(MinecraftServer server, GlobeRef globe) {
+		if (!GlobeTrail.stillThere(server, globe)) {
+			return Optional.empty();   // gone, a globe whose room moved to another globe, or not the globe this was
+		}
 		if (globe.placed().isPresent()) {
 			GlobalPos at = globe.placed().get();
 			ServerLevel level = server.getLevel(at.dimension());
-			if (level == null) {
-				return Optional.empty();
-			}
-			if (level.isLoaded(at.pos()) && !(level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() > 0)) {
-				return Optional.empty();   // gone, or a globe whose room moved to another globe
-			}
-			return Optional.of(placeOf(level, at.pos()));
+			return level == null ? Optional.empty() : Optional.of(placeOf(level, at.pos()));
 		}
-		UUID holderId = globe.holder().orElseThrow();
-		for (ServerLevel level : server.getAllLevels()) {
-			Entity holder = level.getEntity(holderId);
-			if (holder instanceof LivingEntity living && !heldRooms(living).isEmpty()) {
-				return Optional.of(placeOf(level, holder.blockPosition()));
-			}
-		}
-		return Optional.empty();
+		Entity holder = GlobeTrail.entity(server, globe.holder().orElseThrow());
+		return holder == null ? Optional.empty() : Optional.of(placeOf(holder.level(), holder.blockPosition()));
 	}
 
 	private static ParaboxRules.Place placeOf(Entity entity) {

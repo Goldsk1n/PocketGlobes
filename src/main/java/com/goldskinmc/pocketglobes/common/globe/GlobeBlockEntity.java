@@ -29,6 +29,21 @@ import org.jspecify.annotations.Nullable;
 public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	private int room;
 	private int copy;
+	/** Which globe this is ({@link PocketGlobes#GLOBE_ID}), or null until someone first goes in through it. */
+	private java.util.@Nullable UUID globeId;
+
+	public java.util.@Nullable UUID globeId() {
+		return globeId;
+	}
+
+	/** This globe's id, given now if it has none. */
+	public java.util.UUID ensureGlobeId() {
+		if (globeId == null) {
+			globeId = java.util.UUID.randomUUID();
+			setChanged();
+		}
+		return globeId;
+	}
 
 	public GlobeBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.GLOBE_ENTITY.get(), pos, state);
@@ -99,6 +114,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		super.loadAdditional(input);
 		room = input.getIntOr("room", 0);
 		copy = input.getIntOr("copy", 0);
+		globeId = input.read("globe_id", net.minecraft.core.UUIDUtil.CODEC).orElse(null);
 	}
 
 	@Override
@@ -110,6 +126,9 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		if (copy > 0) {
 			output.putInt("copy", copy);
 		}
+		if (globeId != null) {
+			output.store("globe_id", net.minecraft.core.UUIDUtil.CODEC, globeId);
+		}
 	}
 
 	@Override
@@ -120,12 +139,16 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 			room = id;
 		}
 		copy = components.getOrDefault(PocketGlobes.COPY.get(), 0);
+		globeId = components.get(PocketGlobes.GLOBE_ID.get());
 		components.get(net.minecraft.core.component.DataComponents.ITEM_NAME);   // read, so not kept: the name comes from the room when dropped
 	}
 
 	@Override
 	protected void collectImplicitComponents(DataComponentMap.Builder components) {
 		super.collectImplicitComponents(components);
+		if (globeId != null) {
+			components.set(PocketGlobes.GLOBE_ID.get(), globeId);
+		}
 		if (room < 0) {
 			components.set(PocketGlobes.ROOM.get(), room);   // a globe whose room moved stays one, named as it was
 			if (copy > 0) {
@@ -157,6 +180,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 	public void removeComponentsFromTag(ValueOutput output) {
 		output.discard("room");
 		output.discard("copy");
+		output.discard("globe_id");
 	}
 
 	@Override

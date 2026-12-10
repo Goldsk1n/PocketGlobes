@@ -205,8 +205,8 @@ public final class RoomData extends SavedData {
 		boolean changed = false;
 		for (List<Step> steps : chains.values()) {
 			for (int i = 0; i < steps.size(); i++) {
-				if (steps.get(i).globe.equals(from)) {
-					steps.set(i, new Step(to, steps.get(i).room));
+				if (steps.get(i).globe.samePlace(from)) {
+					steps.set(i, new Step(to.withId(steps.get(i).globe.id()), steps.get(i).room));
 					changed = true;
 				}
 			}
