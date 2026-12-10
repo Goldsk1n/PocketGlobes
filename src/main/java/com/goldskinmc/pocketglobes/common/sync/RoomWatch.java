@@ -189,7 +189,7 @@ public final class RoomWatch {
 		if (level.dimension() == PocketGlobes.POCKET) {
 			int here = com.goldskinmc.pocketglobes.common.room.RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
 			if (here > 0) {
-				rooms.addAll(OutsideWatch.areaHolderRooms(here));
+				rooms.addAll(OutsideWatch.areaHolderRooms(player.getUUID(), here));
 				// the room itself: leaving flies out of its miniature, and a player who joined in the room never saw its globe
 				// from outside (owner, Dec 10: the first leave after joining showed the game's loading screen)
 				rooms.add(here);

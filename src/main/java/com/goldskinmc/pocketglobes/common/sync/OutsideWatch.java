@@ -90,9 +90,9 @@ public final class OutsideWatch {
 
 	private static final Map<Integer, Captured> latest = new HashMap<>();
 
-	/** The rooms of the globes in the area last taken round {@code room}'s globe, that globe's own left out. */
-	public static java.util.Set<Integer> areaHolderRooms(int room) {
-		Captured c = latest.get(room);
+	/** The rooms of the globes in the area last taken round this player's way out of {@code room}, that room left out. */
+	public static java.util.Set<Integer> areaHolderRooms(UUID player, int room) {
+		Captured c = latest.get(viewOf.getOrDefault(player, room));
 		java.util.Set<Integer> rooms = new java.util.HashSet<>();
 		if (c != null) {
 			for (int r : c.area().holderRooms()) {
@@ -103,6 +103,57 @@ public final class OutsideWatch {
 		}
 		return rooms;
 	}
+	/**
+	 * A view is the outside round one way out of a room. Players whose way out is the room's home share the room's own
+	 * view (its id is the room's); a player whose way out is another globe of the room (they came in through a copy) gets
+	 * a view of their own, numbered below zero, so its area, tickets and creatures are kept apart.
+	 */
+	private static final Map<String, Integer> viewIds = new HashMap<>();
+	private static int nextView = -1;
+	/** Each player's view this tick, and the one they were last sent. */
+	private static final Map<UUID, Integer> viewOf = new HashMap<>();
+	private static final Map<UUID, Integer> sentView = new HashMap<>();
+
+	/** For tests: this player's view this tick (a room id, or below zero for a way out of their own). */
+	public static int viewFor(UUID player) {
+		return viewOf.getOrDefault(player, Integer.MIN_VALUE);
+	}
+
+	private static int viewId(int room, Spot spot, @Nullable Spot home) {
+		if (home != null && home.level == spot.level && home.centre.equals(spot.centre) && home.holder == spot.holder) {
+			return room;
+		}
+		String key = room + " " + spot.level.dimension().identifier() + " " + (spot.holder != null ? spot.holder.getUUID() : spot.centre.toShortString());
+		return viewIds.computeIfAbsent(key, k -> nextView--);
+	}
+
+	/**
+	 * Where this player comes out of {@code room}: beside the globe they came in through (their chain's last step, as
+	 * leaving does), while that globe is still there and still opens this room; else the room's home.
+	 */
+	private static @Nullable Spot exitSpot(MinecraftServer server, RoomData data, ServerPlayer player, int room, @Nullable Spot home) {
+		List<RoomData.Step> chain = data.chain(player.getUUID());
+		if (chain.isEmpty() || chain.getLast().room() != room) {
+			return home;
+		}
+		GlobeRef g = chain.getLast().globe();
+		if (g.placed().isPresent()) {
+			GlobalPos at = g.placed().get();
+			ServerLevel level = server.getLevel(at.dimension());
+			if (level != null && (!level.isLoaded(at.pos()) || level.getBlockEntity(at.pos()) instanceof RoomHolder holder && holder.room() == room)) {
+				return new Spot(level, at.pos(), null, null, 0);
+			}
+		}
+		if (g.holder().isPresent()) {
+			for (ServerLevel level : server.getAllLevels()) {
+				if (level.getEntity(g.holder().get()) instanceof LivingEntity living && Rooms.heldRooms(living).contains(room)) {
+					return held(living);
+				}
+			}
+		}
+		return home;
+	}
+
 	/** What each player was last sent: room and area. */
 	private static final Map<UUID, Payloads.Outside> sent = new HashMap<>();
 	/** Where each player was last told a held globe is, and how far it is turned (as a fourth number). */
@@ -145,14 +196,27 @@ public final class OutsideWatch {
 		// first the area each room needs: as far as the farthest-seeing player inside it sees
 		Map<Integer, Integer> radii = new HashMap<>();
 		boolean sim = com.goldskinmc.pocketglobes.common.settings.ServerConfig.outsideSimulation();
+		// each player's way out: the globe they came in through while it is there, else the room's home (owner, Dec 10: the
+		// glass showed the room's home, a copy placed inside the room, while leaving went out by the globe they came in through)
+		Map<UUID, Spot> exits = new HashMap<>();
+		Map<UUID, Integer> views = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			int room = roomOf(player);
 			RoomData.Room info = room > 0 ? data.room(room).orElse(null) : null;
-			Spot spot = info == null ? null : spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
+			Spot home = info == null ? null : spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
+			Spot spot = info == null ? null : exitSpot(server, data, player, room, home);
 			if (spot != null) {
-				radii.merge(room, radiusFor(server, player, info, spot), Math::max);
+				int view = viewId(room, spot, home);
+				exits.put(player.getUUID(), spot);
+				views.put(player.getUUID(), view);
+				radii.merge(view, radiusFor(server, player, info, spot), Math::max);
 			}
 		}
+		if (refresh) {
+			viewIds.values().removeIf(v -> !views.containsValue(v));
+		}
+		viewOf.clear();
+		viewOf.putAll(views);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID id = player.getUUID();
 			int room = roomOf(player);
@@ -162,6 +226,7 @@ public final class OutsideWatch {
 				entityOrigin.remove(id);
 				sentEntities.remove(id);
 				sentBeyond.remove(id);
+				sentView.remove(id);
 				DATA.forget(id, 0);
 				continue;
 			}
@@ -169,7 +234,8 @@ public final class OutsideWatch {
 			if (info == null) {
 				continue;
 			}
-			Spot spot = spots.computeIfAbsent(room, r -> Optional.ofNullable(where(server, info))).orElse(null);
+			Spot spot = exits.get(id);
+			int view = views.getOrDefault(id, room);
 			if (spot == null) {
 				// the globe just left its place (taken, put in a chest, dropped): its chunks stay a while, to be searched; when
 				// none are kept (after a restart, or what held it was unloaded before it was found), the chunks where it was last
@@ -186,16 +252,20 @@ public final class OutsideWatch {
 				}
 				continue;
 			}
-			missingSince.remove(room);
-			Captured c = latest.get(room);
-			int view = radii.getOrDefault(room, MIN_RADIUS);
+			if (view == room) {
+				missingSince.remove(room);
+			}
+			Captured c = latest.get(view);
+			int seeing = radii.getOrDefault(view, MIN_RADIUS);
 			int margin = spot.loose() && !wholeAreas ? MARGIN : 0;
-			int radius = view + margin;
+			int radius = seeing + margin;
 			// a loose globe's ticket moves only with its cube: its holder may be a creature nobody else keeps loaded
 			BlockPos keep = spot.loose() && c != null && c.dimension == spot.level.dimension() ? c.centre : spot.centre;
-			kept.put(room, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius, sim));
-			lastSeen.put(room, GlobalPos.of(spot.level.dimension(), spot.centre));
-			data.setSeen(room, lastSeen.get(room));
+			kept.put(view, new Keep(GlobalPos.of(spot.level.dimension(), keep), radius, sim));
+			if (view == room) {
+				lastSeen.put(room, GlobalPos.of(spot.level.dimension(), spot.centre));
+				data.setSeen(room, lastSeen.get(room));
+			}
 			if (!spot.level.isLoaded(spot.centre)) {
 				continue;   // loading: the ticket below was put on it last time, or is put on it now
 			}
@@ -204,12 +274,14 @@ public final class OutsideWatch {
 				long t0 = System.nanoTime();
 				BlockPos min = centre.offset(-radius, -radius, -radius);
 				c = new Captured(now, spot.level.dimension(), centre, radius, min, capture(spot.level, min, room, 2 * radius + 1));
-				latest.put(room, c);
+				latest.put(view, c);
 				captureNanos = System.nanoTime() - t0;
 			}
 			boolean held = spot.loose();
 			Payloads.Outside last = sent.get(id);
-			boolean whole = last == null || last.room() != room || last.held() != held || last.area().size() != c.area.size();
+			boolean whole = last == null || last.room() != room || last.held() != held || last.area().size() != c.area.size()
+					|| sentView.getOrDefault(id, room) != view;   // another way out: another place
+			sentView.put(id, view);
 			if (whole || c.tick == now && (!last.min().equals(c.min) || !last.area().sameContent(c.area))) {
 				AreaDiff diff = whole || wholeAreas ? null : AreaDiff.between(last.area(), last.min(), c.area, c.min);
 				Payloads.Outside payload = new Payloads.Outside(room, info.size(), c.min, c.area, held);
@@ -225,14 +297,14 @@ public final class OutsideWatch {
 					areaBytes += size(player, Payloads.Outside.CODEC, payload);
 					sentMove.remove(id);
 				}
-				if (last == null || last.room() != room) {
+				if (whole) {
 					entityOrigin.put(id, c.min);
 					DATA.forget(id, 0);   // the client drops its stand-ins with a new room: the next list is whole
 				}
 			}
 			sendBeyond(server, data, player, room, spot, spots, now, refresh);
-			int reach = view;
-			List<Entity> around = creatures.computeIfAbsent(room, r -> creaturesAround(spot, reach));
+			int reach = seeing;
+			List<Entity> around = creatures.computeIfAbsent(view, r -> creaturesAround(spot, reach));
 			if (!around.isEmpty() || sentEntities.getOrDefault(id, 0) > 0) {
 				BlockPos origin = entityOrigin.computeIfAbsent(id, k -> sent.get(k).min());
 				ViewTracker.Pass pass = DATA.pass(id, 0, room, origin, now);
@@ -264,6 +336,7 @@ public final class OutsideWatch {
 			entityOrigin.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentEntities.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			sentBeyond.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+			sentView.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 			beyondLatest.keySet().removeIf(r -> now - beyondLatest.get(r).tick > CAPTURE_TICKS * 4);
 			DATA.retainPlayers(new HashSet<>(server.getPlayerList().getPlayers().stream().map(p -> p.getUUID()).toList()));
 		}
