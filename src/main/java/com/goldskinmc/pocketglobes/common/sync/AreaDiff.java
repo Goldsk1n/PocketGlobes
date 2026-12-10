@@ -30,9 +30,11 @@ import org.jspecify.annotations.Nullable;
  * @param changed cells inside both areas that changed: their index in the new area, ascending
  * @param states  their palette ids
  * @param lights  their light
+ * @param holderCells the new area's globes: their cells (sent whole every time, as the block entities are: few)
+ * @param holderRooms the rooms those globes show
  */
 public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, int[] boxes, int[] cells, byte[] light, int[] changed, int[] states,
-		byte[] lights, int[] dataCells, List<CompoundTag> data) {
+		byte[] lights, int[] dataCells, List<CompoundTag> data, int[] holderCells, int[] holderRooms) {
 	public static final StreamCodec<RegistryFriendlyByteBuf, AreaDiff> CODEC = StreamCodec.of(AreaDiff::write, AreaDiff::read);
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 	/** A diff touching more than this share of the area goes as the whole area instead. */
@@ -41,7 +43,7 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 	/** The diff from {@code old} at {@code oldMin} to {@code now} at {@code newMin}, or null when the whole area is better sent. */
 	public static @Nullable AreaDiff between(RoomSnapshot old, BlockPos oldMin, RoomSnapshot now, BlockPos newMin) {
 		int n = now.size();
-		if (old.size() != n || old.holderCells().length > 0 || now.holderCells().length > 0) {
+		if (old.size() != n) {
 			return null;
 		}
 		int dx = newMin.getX() - oldMin.getX(), dy = newMin.getY() - oldMin.getY(), dz = newMin.getZ() - oldMin.getZ();
@@ -129,7 +131,7 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 		}
 		// the block entities go whole: few, and their place in the cells moves with the area
 		return new AreaDiff(oldMin.immutable(), newMin.immutable(), palette, flat, cells, light, Arrays.copyOf(changed, c), Arrays.copyOf(states, c),
-				Arrays.copyOf(lights, c), now.dataCells(), now.data());
+				Arrays.copyOf(lights, c), now.dataCells(), now.data(), now.holderCells(), now.holderRooms());
 	}
 
 	/** Whether it changes nothing: the same place and no changed cells. */
@@ -191,7 +193,7 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 			cells[changed[c]] = fromDiff[states[c]];
 			light[changed[c]] = lights[c];
 		}
-		return new RoomSnapshot(old.room(), n, old.version(), outPalette, cells, light, new int[0], new int[0], dataCells, data);
+		return new RoomSnapshot(old.room(), n, old.version(), outPalette, cells, light, holderCells, holderRooms, dataCells, data);
 	}
 
 	private static int id(List<BlockState> palette, Map<BlockState, Integer> ids, BlockState state) {
@@ -231,6 +233,11 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 			buf.writeByte(d.lights[c]);
 		}
 		RoomSnapshot.writeData(buf, d.dataCells, d.data);
+		VarInt.write(buf, d.holderCells.length);
+		for (int i = 0; i < d.holderCells.length; i++) {
+			VarInt.write(buf, d.holderCells[i]);
+			VarInt.write(buf, d.holderRooms[i]);
+		}
 	}
 
 	private static AreaDiff read(RegistryFriendlyByteBuf buf) {
@@ -292,7 +299,20 @@ public record AreaDiff(BlockPos base, BlockPos min, List<BlockState> palette, in
 		Object[] data = RoomSnapshot.readData(buf, limit);
 		@SuppressWarnings("unchecked")
 		List<CompoundTag> tags = (List<CompoundTag>) data[1];
-		return new AreaDiff(base, min, palette, boxes, cells, light, changed, states, lights, (int[]) data[0], tags);
+		int holders = VarInt.read(buf);
+		if (holders < 0 || holders > 4096) {
+			throw new IllegalArgumentException("bad outside diff");
+		}
+		int[] holderCells = new int[holders];
+		int[] holderRooms = new int[holders];
+		for (int i = 0; i < holders; i++) {
+			holderCells[i] = VarInt.read(buf);
+			holderRooms[i] = VarInt.read(buf);
+			if (holderCells[i] < 0 || holderCells[i] >= limit) {
+				throw new IllegalArgumentException("bad outside diff");
+			}
+		}
+		return new AreaDiff(base, min, palette, boxes, cells, light, changed, states, lights, (int[]) data[0], tags, holderCells, holderRooms);
 	}
 
 	/** Whether it fits an area of {@code size} cells a side (a client checks before applying it). */

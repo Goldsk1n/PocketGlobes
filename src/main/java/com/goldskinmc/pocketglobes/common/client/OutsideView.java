@@ -53,6 +53,32 @@ public final class OutsideView {
 	}
 
 	/** The world round the globe of the room the camera's room's globe stands in, or null (it stands in a real world). */
+	/**
+	 * The other globes in the giant world round the room, each with its room inside, giant like the rest (owner, Dec 10: the
+	 * globe beside the hall's on the plaza showed empty glass). The pose is the area's, in its cells; the room's own globe,
+	 * the one the player is in, is left out.
+	 */
+	private static void submitGlobes(Payloads.Outside v, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		com.goldskinmc.pocketglobes.common.sync.RoomSnapshot area = v.area();
+		int s = area.size();
+		int[] cells = area.holderCells();
+		int[] rooms = area.holderRooms();
+		for (int i = 0; i < cells.length; i++) {
+			if (rooms[i] <= 0 || rooms[i] == v.room()) {
+				continue;
+			}
+			MiniatureFrame inner = RoomHolderBlock.frameOf(area.palette().get(area.cells()[cells[i]]));
+			if (inner == null) {
+				continue;
+			}
+			int x = cells[i] % s, z = cells[i] / s % s, y = cells[i] / (s * s);
+			pose.pushPose();
+			pose.translate(x, y, z);
+			MiniatureRenderer.submit(rooms[i], inner, pose, collector, camera);
+			pose.popPose();
+		}
+	}
+
 	/** For tests: where the last outer shell was drawn. */
 	public static String shellInfo = "none";
 
@@ -266,6 +292,7 @@ public final class OutsideView {
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
+			submitGlobes(v, pose, collector, camera);
 			Payloads.Outside outer = beyond(v.room());
 			if (outer != null) {
 				// the globe stands in another room: that room's glass and frame round it, giant like its blocks

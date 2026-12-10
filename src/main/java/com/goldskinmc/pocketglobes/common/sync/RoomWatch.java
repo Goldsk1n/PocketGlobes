@@ -184,6 +184,17 @@ public final class RoomWatch {
 				rooms.addAll(Rooms.heldRooms((LivingEntity) e));
 			}
 		}
+		// From inside a room: the globes in the giant world round it, which the client draws with their rooms (owner, Dec 10: the
+		// globe beside the hall's on the plaza showed empty glass)
+		if (level.dimension() == PocketGlobes.POCKET) {
+			int here = com.goldskinmc.pocketglobes.common.room.RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+			if (here > 0) {
+				rooms.addAll(OutsideWatch.areaHolderRooms(here));
+				// the room itself: leaving flies out of its miniature, and a player who joined in the room never saw its globe
+				// from outside (owner, Dec 10: the first leave after joining showed the game's loading screen)
+				rooms.add(here);
+			}
+		}
 		// Down into the globes inside, as far as the client draws them
 		Deque<int[]> queue = new ArrayDeque<>();
 		rooms.forEach(r -> queue.add(new int[] {r, 1}));

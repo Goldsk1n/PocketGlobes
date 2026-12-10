@@ -89,6 +89,20 @@ public final class OutsideWatch {
 	}
 
 	private static final Map<Integer, Captured> latest = new HashMap<>();
+
+	/** The rooms of the globes in the area last taken round {@code room}'s globe, that globe's own left out. */
+	public static java.util.Set<Integer> areaHolderRooms(int room) {
+		Captured c = latest.get(room);
+		java.util.Set<Integer> rooms = new java.util.HashSet<>();
+		if (c != null) {
+			for (int r : c.area().holderRooms()) {
+				if (r > 0 && r != room) {
+					rooms.add(r);
+				}
+			}
+		}
+		return rooms;
+	}
 	/** What each player was last sent: room and area. */
 	private static final Map<UUID, Payloads.Outside> sent = new HashMap<>();
 	/** Where each player was last told a held globe is, and how far it is turned (as a fourth number). */
@@ -797,27 +811,39 @@ public final class OutsideWatch {
 		// block entities (signs' text, chests, banners): the game draws them apart from the blocks, so they go apart too
 		List<Integer> dataCells = new ArrayList<>();
 		List<net.minecraft.nbt.CompoundTag> data = new ArrayList<>();
-		for (int cx = min.getX() >> 4; cx <= maxX >> 4 && data.size() < RoomSnapshot.MAX_DATA; cx++) {
-			for (int cz = min.getZ() >> 4; cz <= maxZ >> 4 && data.size() < RoomSnapshot.MAX_DATA; cz++) {
+		List<Integer> holderCells = new ArrayList<>();
+		List<Integer> holderRooms = new ArrayList<>();
+		for (int cx = min.getX() >> 4; cx <= maxX >> 4; cx++) {
+			for (int cz = min.getZ() >> 4; cz <= maxZ >> 4; cz++) {
 				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
 				if (chunk == null) {
 					continue;
 				}
 				for (var e : chunk.getBlockEntities().entrySet()) {
 					BlockPos at = e.getKey();
-					if (at.getX() < min.getX() || at.getY() < min.getY() || at.getZ() < min.getZ() || at.getX() > maxX || at.getY() > maxY || at.getZ() > maxZ
-							|| data.size() >= RoomSnapshot.MAX_DATA) {
+					if (at.getX() < min.getX() || at.getY() < min.getY() || at.getZ() < min.getZ() || at.getX() > maxX || at.getY() > maxY || at.getZ() > maxZ) {
+						continue;
+					}
+					if (data.size() >= RoomSnapshot.MAX_DATA && !(e.getValue() instanceof com.goldskinmc.pocketglobes.common.holder.RoomHolder)) {
+						continue;
+					}
+					int cell = ((at.getY() - min.getY()) * size + (at.getZ() - min.getZ())) * size + (at.getX() - min.getX());
+					if (e.getValue() instanceof com.goldskinmc.pocketglobes.common.holder.RoomHolder holder && holder.room() > 0) {
+						// a globe: which room it shows, so the client draws that room in it (owner, Dec 10: empty glass)
+						holderCells.add(cell);
+						holderRooms.add(holder.room());
 						continue;
 					}
 					net.minecraft.nbt.CompoundTag tag = RoomSnapshot.dataOf(e.getValue(), level.registryAccess());
 					if (tag != null) {
-						dataCells.add(((at.getY() - min.getY()) * size + (at.getZ() - min.getZ())) * size + (at.getX() - min.getX()));
+						dataCells.add(cell);
 						data.add(tag);
 					}
 				}
 			}
 		}
-		return new RoomSnapshot(room, size, 0, palette, cells, light, new int[0], new int[0], dataCells.stream().mapToInt(Integer::intValue).toArray(), data);
+		return new RoomSnapshot(room, size, 0, palette, cells, light, holderCells.stream().mapToInt(Integer::intValue).toArray(),
+				holderRooms.stream().mapToInt(Integer::intValue).toArray(), dataCells.stream().mapToInt(Integer::intValue).toArray(), data);
 	}
 
 	private static <T> long size(ServerPlayer player, net.minecraft.network.codec.StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, T> codec, T payload) {
