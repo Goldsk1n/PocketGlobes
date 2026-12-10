@@ -170,10 +170,13 @@ public final class RoomGlass {
 					flash(p, out, f, r, s, e * (2 + k), c, glintLight);
 				}
 			}
-			if (l == Look.FRAME) {
-				frame(p, out, s, light);
-			}
 		});
+		if (l == Look.FRAME) {
+			// solid, apart from the glass: in one see-through batch the game sorts glass and frame by distance as one, and
+			// glass drawn before the post behind it hid the post, a square at its foot that came and went as the player moved
+			// (owner, Dec 10)
+			collector.submitCustomGeometry(pose, RenderTypes.entityCutout(SHEET), (p, out) -> frame(p, out, s, light));
+		}
 		// the outside's light in the opening when it looks unlike the room (another time, sky or weather): solid, on a plain
 		// white texture (drawn see-through, the giant view drawn after it showed through)
 		LeaveHold.Aim hold = LeaveHold.holdAim();
@@ -415,6 +418,8 @@ public final class RoomGlass {
 	 */
 	/** For tests: other rooms' shells left out. */
 	public static boolean shellOff;
+	/** For tests: only the shell's glass, or only its frame. */
+	public static boolean shellGlassOff, shellFrameOff;
 
 	public static void submitShell(int s, PoseStack pose, SubmitNodeCollector collector) {
 		Look l = look;
@@ -423,14 +428,17 @@ public final class RoomGlass {
 		}
 		int glass = glassColour(l);
 		float e = 0.004F;
-		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
-			for (int side = 0; side < 5; side++) {
-				rect(p, out, side, s, 0, s, 0, s, e, side == 0 ? ROOF : WALL, glass, GLASS_LIGHT);
-			}
-			if (l == Look.FRAME) {
-				frame(p, out, s, FRAME_LIGHT);
-			}
-		});
+		if (!shellGlassOff) {
+			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+				for (int side = 0; side < 5; side++) {
+					rect(p, out, side, s, 0, s, 0, s, e, side == 0 ? ROOF : WALL, glass, GLASS_LIGHT);
+				}
+			});
+		}
+		if (l == Look.FRAME && !shellFrameOff) {
+			// solid, apart from the glass (see the room's own frame)
+			collector.submitCustomGeometry(pose, RenderTypes.entityCutout(SHEET), (p, out) -> frame(p, out, s, FRAME_LIGHT));
+		}
 	}
 
 	/** A box's six faces, each turned outward, the strip of the sheet stretched along its longest side. */

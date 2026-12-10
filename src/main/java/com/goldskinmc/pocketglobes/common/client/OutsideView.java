@@ -53,6 +53,9 @@ public final class OutsideView {
 	}
 
 	/** The world round the globe of the room the camera's room's globe stands in, or null (it stands in a real world). */
+	/** For tests: where the last outer shell was drawn. */
+	public static String shellInfo = "none";
+
 	public static Payloads.@Nullable Outside beyond(int room) {
 		return beyondFor == room ? beyond : null;
 	}
@@ -270,6 +273,9 @@ public final class OutsideView {
 				pose.translate(RoomLayout.originX(outer.room()) - v.min().getX(), RoomLayout.FLOOR_Y - v.min().getY(),
 						RoomLayout.originZ(outer.room()) - v.min().getZ());
 				RoomGlass.submitShell(outer.size(), pose, collector);
+				shellInfo = String.format(java.util.Locale.ROOT, "room %d min %s outer %d size %d origin %d,%d k %.3f frame %.4f,%.4f,%.4f w %.4f at %.2f,%.2f,%.2f",
+						v.room(), v.min().toShortString(), outer.room(), outer.size(), RoomLayout.originX(outer.room()), RoomLayout.originZ(outer.room()), k,
+						frame.roomX(), frame.roomY(), frame.roomZ(), frame.roomWidth(), ax, ay, az);
 				pose.popPose();
 			}
 			submitEntities(v, pose, collector, camera);
