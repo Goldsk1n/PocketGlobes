@@ -471,22 +471,23 @@ public final class Rooms {
 	private static void updateTickets(MinecraftServer server, ServerLevel pocket) {
 		RoomData data = RoomData.get(server);
 		Set<Integer> reached = new HashSet<>();
-		Set<Integer> occupied = new HashSet<>();
+		// A globe standing in a room someone is in, or carried by them there, runs its room (owner, Dec 10: the moss room's
+		// creatures stood still beside a player in the hall). Only from a room with a player in it and one level down, so rooms
+		// never keep each other loaded alone; at most ServerConfig.roomsRunFromInside() per player, nearest globes first.
+		int cap = com.goldskinmc.pocketglobes.common.settings.ServerConfig.roomsRunFromInside();
+		List<RoomHolder> inPocket = HolderIndex.loaded(pocket);
 		for (ServerPlayer player : pocket.players()) {
 			int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
-			if (id >= 0) {
-				reached.add(id);
-				occupied.add(id);
-				reached.addAll(heldRooms(player));   // a globe carried in a room runs, as one carried outside does
+			if (id < 0) {
+				continue;
 			}
-		}
-		// A globe standing in a room someone is in runs its room (owner, Dec 10: the moss room's creatures stood still beside a
-		// player in the hall). Only from a room with a player in it, one level down: rooms never keep each other loaded alone.
-		for (RoomHolder holder : HolderIndex.loaded(pocket)) {
-			BlockPos at = holder.getBlockPos();
-			if (holder.room() > 0 && occupied.contains(RoomLayout.roomAt(at.getX(), at.getZ()))) {
-				reached.add(holder.room());
-			}
+			reached.add(id);
+			java.util.LinkedHashSet<Integer> theirs = new java.util.LinkedHashSet<>(heldRooms(player));
+			inPocket.stream().filter(h -> h.room() > 0 && RoomLayout.roomAt(h.getBlockPos().getX(), h.getBlockPos().getZ()) == id)
+					.sorted(java.util.Comparator.comparingDouble(h -> h.getBlockPos().distToCenterSqr(player.position())))
+					.forEach(h -> theirs.add(h.room()));
+			theirs.remove(id);
+			theirs.stream().limit(cap).forEach(reached::add);
 		}
 		for (ServerLevel level : server.getAllLevels()) {
 			if (level == pocket) {

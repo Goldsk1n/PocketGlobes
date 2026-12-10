@@ -28,6 +28,9 @@ public final class ServerConfig {
 	private static volatile Editors editors = Editors.EVERYONE;
 	private static volatile Rate maxRate = Rate.QUADRUPLE;
 	private static volatile boolean outsideSimulation = true;
+	/** The default for {@link #roomsRunFromInside}. */
+	public static final int ROOMS_RUN_FROM_INSIDE = 8;
+	private static volatile int roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
 	private static long checkedAt;
 	private static long modified = -1;
 
@@ -45,6 +48,22 @@ public final class ServerConfig {
 	public static boolean outsideSimulation() {
 		refresh();
 		return outsideSimulation;
+	}
+
+	/**
+	 * The most rooms one player inside a room keeps running through the globes there (standing in it or carried), nearest
+	 * first; their own room is not counted (owner, Dec 10). 0: none.
+	 */
+	public static int roomsRunFromInside() {
+		refresh();
+		return roomsRunFromInside;
+	}
+
+	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
+	public static void setRoomsRunFromInside(int n) {
+		refresh();
+		roomsRunFromInside = n;
+		checkedAt = System.currentTimeMillis() + 1_000_000_000L;
 	}
 
 	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
@@ -90,8 +109,13 @@ public final class ServerConfig {
 			editors = parse(p.getProperty("settings_editors", "everyone"));
 			maxRate = Rate.byId(p.getProperty("max_rate", "quadruple").trim().toLowerCase(Locale.ROOT)).orElse(Rate.QUADRUPLE);
 			outsideSimulation = !p.getProperty("outside_simulation", "true").trim().equalsIgnoreCase("false");
-			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}", editors.name().toLowerCase(Locale.ROOT),
-					maxRate.id(), outsideSimulation ? "on" : "off");
+			try {
+				roomsRunFromInside = Math.max(0, Integer.parseInt(p.getProperty("rooms_run_from_inside", "" + ROOMS_RUN_FROM_INSIDE).trim()));
+			} catch (NumberFormatException e) {
+				roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
+			}
+			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}",
+					editors.name().toLowerCase(Locale.ROOT), maxRate.id(), outsideSimulation ? "on" : "off", roomsRunFromInside);
 		} catch (IOException e) {
 			PocketGlobes.LOG.warn("could not read {}: {}", file, e.toString());
 		}
@@ -126,6 +150,10 @@ public final class ServerConfig {
 					# standing at the globe: creatures move, crops grow, furnaces smelt, water flows. Only the few chunks seen from
 					# inside run, and nothing spawns there. With false they stand still until someone comes out.
 					outside_simulation=true
+
+					# The most rooms one player inside a room keeps running through the globes in it (standing there or carried),
+					# nearest first. Their own room always runs; the rooms inside those globes' rooms do not. 0: none.
+					rooms_run_from_inside=8
 					""");
 		}
 	}
