@@ -471,15 +471,26 @@ public final class Rooms {
 	private static void updateTickets(MinecraftServer server, ServerLevel pocket) {
 		RoomData data = RoomData.get(server);
 		Set<Integer> reached = new HashSet<>();
+		Set<Integer> occupied = new HashSet<>();
 		for (ServerPlayer player : pocket.players()) {
 			int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
 			if (id >= 0) {
 				reached.add(id);
+				occupied.add(id);
+				reached.addAll(heldRooms(player));   // a globe carried in a room runs, as one carried outside does
+			}
+		}
+		// A globe standing in a room someone is in runs its room (owner, Dec 10: the moss room's creatures stood still beside a
+		// player in the hall). Only from a room with a player in it, one level down: rooms never keep each other loaded alone.
+		for (RoomHolder holder : HolderIndex.loaded(pocket)) {
+			BlockPos at = holder.getBlockPos();
+			if (holder.room() > 0 && occupied.contains(RoomLayout.roomAt(at.getX(), at.getZ()))) {
+				reached.add(holder.room());
 			}
 		}
 		for (ServerLevel level : server.getAllLevels()) {
 			if (level == pocket) {
-				continue;   // a globe inside a room never loads anything: no room can keep itself loaded
+				continue;   // otherwise a globe inside a room loads nothing: no room can keep itself loaded
 			}
 			for (RoomHolder holder : HolderIndex.loaded(level)) {
 				if (holder.room() > 0 && level.shouldTickBlocksAt(holder.getBlockPos())) {
