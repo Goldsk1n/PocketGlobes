@@ -103,11 +103,24 @@ public final class GlobeZoom {
 	private static long lastFrameNanos;
 
 	/** After every frame: the gap since the last one, measured for tests while a flight is on. */
+	/** Frames a loading screen was shown with no flight to hide it (for tests and the log). */
+	public static int loadingShown;
+	private static boolean loadingLogged;
+
 	static void afterFrame() {
 		long now = System.nanoTime();
 		long gap = now - lastFrameNanos;
 		lastFrameNanos = now;
 		Phase p = phase;
+		if (p == null && Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.LevelLoadingScreen) {
+			loadingShown++;
+			if (!loadingLogged) {
+				loadingLogged = true;
+				com.goldskinmc.pocketglobes.common.PocketGlobes.LOG.info("a loading screen shown with no flight on; last flight:{}", lastFlight);
+			}
+		} else if (p != null) {
+			loadingLogged = false;
+		}
 		if (p != null && flightNanos != 0 && now - flightNanos > gap) {
 			longestGapMillis = Math.max(longestGapMillis, gap / 1_000_000);
 			if (gap > 60_000_000L && longFrames.size() < 64) {
@@ -305,6 +318,7 @@ public final class GlobeZoom {
 			smallEye = miniature(inRoom(throughTo));
 			bigEye = z.to().add(0, eye, 0);
 			worldDrawn = globeBack = false;
+			settledCount = -1;
 			outPending = true;
 			lastFlight += " told@" + (System.nanoTime() - flightNanos) / 1_000_000;
 			return;
@@ -316,6 +330,7 @@ public final class GlobeZoom {
 		smallEye = miniature(z.from().add(0, eye, 0));
 		bigEye = z.to().add(0, eye, 0);
 		worldDrawn = globeBack = false;
+		settledCount = -1;
 		lastFlight = "out-wait";
 		flightNanos = System.nanoTime();
 		if (System.nanoTime() - LeaveHold.pressedNanos < 2_000_000_000L) {
@@ -582,7 +597,7 @@ public final class GlobeZoom {
 			globeBack = globeBack || mc.level.getBlockEntity(globe) instanceof RoomHolder && mc.levelRenderer.isSectionCompiledAndVisible(globe, fade);
 			if (!worldDrawn) {
 				Payloads.Outside around = OutsideView.drawnFor(room);
-				worldDrawn = around == null || drawn(around.min(), around.area().size(), fade);
+				worldDrawn = around == null || settled(around.min(), around.area().size(), fade, now);
 			}
 			if (readyNanos == 0 && worldDrawn && globeBack) {
 				readyNanos = now;
@@ -592,13 +607,52 @@ public final class GlobeZoom {
 		if (p == Phase.COVER || p == Phase.OUT_COVER) {
 			if (readyNanos != 0 && now - readyNanos > fade * 1_000_000L + 100_000_000L || now - phaseNanos > COVER_NANOS) {
 				coverMillis = (now - phaseNanos) / 1_000_000;
-				lastFlight += (readyNanos == 0 ? " cover timed out@" : " covered@") + (now - flightNanos) / 1_000_000;
+				lastFlight += (readyNanos == 0 ? " cover timed out@" : " covered@") + (now - flightNanos) / 1_000_000
+						+ (readyNanos == 0 && p == Phase.OUT_COVER ? "(world " + worldDrawn + " globe " + globeBack + ")" : "");
 				stop();
 			}
 		}
 	}
 
 	/** Whether every chunk section of a box of blocks is compiled and shown. */
+	/** For {@link #settled}: how many sections were drawn last frame, and when that last grew. */
+	private static int settledCount = -1;
+	private static long settledSince;
+	/** How long the drawn sections must stay as many before the rest count as never to be drawn. */
+	private static final long SETTLE_NANOS = 250_000_000L;
+
+	/**
+	 * Whether the area round the globe is drawn, as far as it will be: every section drawn, or no more drawn for
+	 * {@link #SETTLE_NANOS}. The game builds only the sections it can see, so on real ground those under the hill or behind
+	 * the camera never come, and every leave waited its full cover time (owner's world, Dec 10).
+	 */
+	private static boolean settled(BlockPos min, int size, long fadeMillis, long now) {
+		Minecraft mc = Minecraft.getInstance();
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		int total = 0, count = 0;
+		for (int x = min.getX(); x < min.getX() + size; x = (x & ~15) + 16) {
+			for (int y = min.getY(); y < min.getY() + size; y = (y & ~15) + 16) {
+				for (int z = min.getZ(); z < min.getZ() + size; z = (z & ~15) + 16) {
+					if (!mc.level.isOutsideBuildHeight(y)) {
+						total++;
+						if (mc.levelRenderer.isSectionCompiledAndVisible(p.set(x, y, z), fadeMillis)) {
+							count++;
+						}
+					}
+				}
+			}
+		}
+		if (count == total) {
+			return true;
+		}
+		if (count != settledCount) {
+			settledCount = count;
+			settledSince = now;
+			return false;
+		}
+		return count > 0 && now - settledSince > SETTLE_NANOS;
+	}
+
 	private static boolean drawn(BlockPos min, int size, long fadeMillis) {
 		Minecraft mc = Minecraft.getInstance();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
