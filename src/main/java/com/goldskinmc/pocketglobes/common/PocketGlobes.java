@@ -100,9 +100,9 @@ public final class PocketGlobes {
 		// Breaks as easily as glass, but stands blasts as obsidian does (its room must not be lost to a creeper)
 		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F, 1200.0F)
 				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
-		// The shell: walls and roof the player walks through to leave, an unbreakable floor under the room
+		// The shell: walls and roof of invisible glass (solid: attachments hang on it), an unbreakable floor under the room
 		block(registrar, "room_wall", ROOM_WALL, p -> new RoomShellBlock(p, false), BlockBehaviour.Properties.of().mapColor(MapColor.NONE)
-				.strength(-1.0F, 3_600_000.0F).noLootTable().noCollision().noOcclusion().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
+				.strength(-1.0F, 3_600_000.0F).noLootTable().noOcclusion().forceSolidOn().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
 		block(registrar, "room_floor", ROOM_FLOOR, p -> new RoomShellBlock(p, true), BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
 				.strength(-1.0F, 3_600_000.0F).noLootTable().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
 

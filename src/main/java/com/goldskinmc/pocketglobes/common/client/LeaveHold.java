@@ -20,7 +20,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import com.goldskinmc.pocketglobes.common.room.RoomShellBlock;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -29,9 +31,11 @@ import org.jspecify.annotations.Nullable;
  * item that has no use of its own. An opening grows in the glass from the crosshair, with a bright rim ({@link RoomGlass}),
  * and a rising chime; then the camera flies out of the globe on that side. The hold counts only when the press began on
  * the glass, so holding use to place blocks and sweeping onto the glass never leaves. An item with a use of its own (food,
- * shield, bow, potion, pearl, spyglass, armour and the like: {@link #hasOwnUse}) keeps it at the glass and never leaves.
- * Sneak + use with an empty hand on the glass opens the room's settings. A hint near the glass says how, and names the
- * leave key ({@link #KEY}, unbound by default), which leaves by the side looked at, from anywhere in the room.
+ * shield, bow, potion, pearl, spyglass, armour and the like: {@link #hasOwnUse}) keeps it at the glass and never leaves; so
+ * does anything used on a block (owner, Dec 10: a block in hand is placed against the glass, a torch or an item frame hung
+ * on it). The glass is a real block since then ({@code RoomShellBlock}): the crosshair finds it through the game's own hit
+ * result. Sneak + use with an empty hand on the glass opens the room's settings. A hint near the glass says how, and names
+ * the leave key ({@link #KEY}, B by default), which leaves by the side looked at, from anywhere in the room.
  */
 public final class LeaveHold {
 	/** How far the glass may be from the eyes for the hold: close by, under the game's reach. */
@@ -46,8 +50,8 @@ public final class LeaveHold {
 	/** Ticks between the hint's repeats while the crosshair stays on the glass. */
 	private static final int HINT_EVERY = 50;
 
-	/** The leave key: unbound until a player binds it (a fallback, so it takes no one's key). */
-	public static final KeyMapping KEY = new KeyMapping("key.pocketglobes.leave", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(),
+	/** The leave key: B by default (owner, Dec 10; the game leaves B free). */
+	public static final KeyMapping KEY = new KeyMapping("key.pocketglobes.leave_globe", com.mojang.blaze3d.platform.InputConstants.KEY_B,
 			KeyMapping.Category.MISC);
 
 	/**
@@ -75,6 +79,11 @@ public final class LeaveHold {
 				|| mc.getCameraEntity() != player || GlobeZoom.active()) {
 			return null;
 		}
+		// the game's own hit result: the glass of the walls and roof is a real block, the face hit is the one turned into the room
+		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+				|| !(mc.level.getBlockState(hit.getBlockPos()).getBlock() instanceof RoomShellBlock shell) || shell.isFloor()) {
+			return null;
+		}
 		Vec3 eye = player.getEyePosition();
 		int room = RoomLayout.roomAt(Mth.floor(eye.x), Mth.floor(eye.z));
 		int s = size(room);
@@ -85,28 +94,17 @@ public final class LeaveHold {
 		if (x <= 0 || x >= s || z <= 0 || z >= s || y <= 0 || y >= s) {
 			return null;
 		}
-		Vec3 d = player.getViewVector(1.0F);
-		// the plane the look leaves the room's box by first: from inside a box that point is always on the box
-		double best = Double.MAX_VALUE;
-		int side = -1;
-		if (d.y > 1e-6 && (s - y) / d.y < best) { best = (s - y) / d.y; side = 1; }
-		if (d.y < -1e-6 && -y / d.y < best) { best = -y / d.y; side = 0; }
-		if (d.z < -1e-6 && -z / d.z < best) { best = -z / d.z; side = 2; }
-		if (d.z > 1e-6 && (s - z) / d.z < best) { best = (s - z) / d.z; side = 3; }
-		if (d.x < -1e-6 && -x / d.x < best) { best = -x / d.x; side = 4; }
-		if (d.x > 1e-6 && (s - x) / d.x < best) { best = (s - x) / d.x; side = 5; }
-		if (side <= 0 || best > REACH) {
+		int side = hit.getDirection().getOpposite().get3DDataValue();
+		double distance = hit.getLocation().distanceTo(eye);
+		if (side <= 0 || distance > REACH) {
 			return null;   // the floor is no way out; the glass too far
 		}
-		HitResult hit = mc.hitResult;
-		if (hit != null && hit.getType() != HitResult.Type.MISS && hit.getLocation().distanceTo(eye) < best - 1e-3) {
-			return null;   // a block or creature in the way
-		}
-		float hx = (float) (x + d.x * best), hy = (float) (y + d.y * best), hz = (float) (z + d.z * best);
+		Vec3 at = hit.getLocation();
+		float hx = (float) (at.x - RoomLayout.originX(room)), hy = (float) (at.y - RoomLayout.FLOOR_Y), hz = (float) (at.z - RoomLayout.originZ(room));
 		return switch (side) {
-			case 1 -> new Aim(room, side, hx, hz, best);
-			case 2, 3 -> new Aim(room, side, hx, hy, best);
-			default -> new Aim(room, side, hz, hy, best);
+			case 1 -> new Aim(room, side, hx, hz, distance);
+			case 2, 3 -> new Aim(room, side, hx, hy, distance);
+			default -> new Aim(room, side, hz, hy, distance);
 		};
 	}
 
@@ -118,15 +116,13 @@ public final class LeaveHold {
 		return env == null ? 0 : env.size;
 	}
 
-	/** Item classes that override {@code use} but do nothing used in the air (they act on water or blocks they are aimed at). */
-	private static final java.util.Set<String> AIR_NO_USE = java.util.Set.of("BucketItem", "MobBucketItem", "SolidBucketItem", "BoatItem",
-			"SpawnEggItem", "PlaceOnWaterBlockItem", "BottleItem", "FireworkRocketItem");
 	private static final java.util.Map<Class<?>, Boolean> OVERRIDES_USE = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
-	 * Whether an item does something of its own when used in the air: eaten or drunk, raised (shield), drawn (bow, crossbow,
+	 * Whether an item does something of its own used at the glass: eaten or drunk, raised (shield), drawn (bow, crossbow,
 	 * trident, spear), looked through, put on (armour), thrown (pearl, snowball, potion), cast, shaken (a globe), opened (a
-	 * book). Such items keep their use at the glass (owner, Dec 7).
+	 * book) (owner, Dec 7); or used on the block it is aimed at, as the glass is one: placed (a block, a torch), hung (an item
+	 * frame), poured (a bucket), and the like (owner, Dec 10). Such items keep their use at the glass. A stick has none.
 	 */
 	public static boolean hasOwnUse(ItemStack stack) {
 		if (stack.isEmpty()) {
@@ -144,13 +140,9 @@ public final class LeaveHold {
 	}
 
 	private static boolean overridesUse(Class<?> c) {
-		for (Class<?> k = c; k != null && k != Item.class; k = k.getSuperclass()) {
-			if (AIR_NO_USE.contains(k.getSimpleName())) {
-				return false;
-			}
-		}
 		try {
-			return c.getMethod("use", Level.class, Player.class, InteractionHand.class).getDeclaringClass() != Item.class;
+			return c.getMethod("use", Level.class, Player.class, InteractionHand.class).getDeclaringClass() != Item.class
+					|| c.getMethod("useOn", net.minecraft.world.item.context.UseOnContext.class).getDeclaringClass() != Item.class;
 		} catch (NoSuchMethodException e) {
 			return false;
 		}
@@ -264,12 +256,25 @@ public final class LeaveHold {
 			return;
 		}
 		Component use = mc.options.keyUse.getTranslatedKeyMessage();
-		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : KEY.getTranslatedKeyMessage();
+		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : keyLabel(KEY);
 		Component how = handsFree(player) ? Component.translatable("pocketglobes.hint.hold", use) : Component.translatable("pocketglobes.hint.empty_hand", use);
 		Component line = Component.translatable("pocketglobes.hint.line", how, Component.translatable(KEY.getName()), key);
 		player.sendOverlayMessage(line);
 		lastHint = line.getString();
 		hints++;
+	}
+
+	/**
+	 * A key's name for the hint: a letter or digit by its Latin label, since the game names a letter by the keyboard layout
+	 * active (B showed as a Cyrillic letter on a Russian layout); any other key as the game names it.
+	 */
+	private static Component keyLabel(KeyMapping mapping) {
+		String name = mapping.saveString();   // key.keyboard.b
+		String prefix = "key.keyboard.";
+		if (name.startsWith(prefix) && name.length() == prefix.length() + 1 && Character.isLetterOrDigit(name.charAt(prefix.length()))) {
+			return Component.literal(name.substring(prefix.length()).toUpperCase(java.util.Locale.ROOT));
+		}
+		return mapping.getTranslatedKeyMessage();
 	}
 
 	/** The leave key: out by the side the player looks toward (the roof when looking well up). */

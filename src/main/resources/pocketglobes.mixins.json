@@ -12,6 +12,7 @@
 		"LevelMixin",
 		"MobMixin",
 		"ServerLevelMixin",
+		"ServerPlayerGameModeMixin",
 		"ServerPlayerMixin",
 		"SynchedEntityDataAccessor",
 		"TimeCommandMixin",
@@ -24,8 +25,10 @@
 		"client.FogRendererMixin",
 		"client.GameRendererMixin",
 		"client.GuiMixin",
+		"client.LevelRendererMixin",
 		"client.LevelLoadingScreenMixin",
 		"client.MinecraftMixin",
+		"client.MultiPlayerGameModeMixin",
 		"client.SkyRendererMixin"
 	],
 	"injectors": {

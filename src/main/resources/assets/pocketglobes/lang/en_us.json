@@ -1,6 +1,6 @@
 {
   "block.pocketglobes.globe": "Pocket Globe",
-  "block.pocketglobes.room_wall": "Room Wall",
+  "block.pocketglobes.room_wall": "Globe Glass",
   "block.pocketglobes.room_floor": "Room Floor",
   "pocketglobes.swap.confirm": "Sneak + use the same block again to swap the globe's room with this box",
   "pocketglobes.swap.done": "Swapped",
@@ -38,7 +38,7 @@
   "pocketglobes.weather.room.thunder": "Set this room's own weather to a thunderstorm; the world outside is unchanged",
   "pocketglobes.time.pause_rule": "/time pause stops only this clock. To freeze every room, turn the daylight cycle off (gamerule advance_time false)",
   "pocketglobes.sleep.no_night": "You can't sleep here: the world outside this globe has no night. Give the room its own time to sleep in it",
-  "key.pocketglobes.leave": "Leave Pocket Globe",
+  "key.pocketglobes.leave_globe": "Leave Pocket Globe",
   "pocketglobes.settings.title": "Room settings",
   "item.pocketglobes.globe.named": "Pocket Globe: %s",
   "pocketglobes.hint.line": "%s · %s key: %s",

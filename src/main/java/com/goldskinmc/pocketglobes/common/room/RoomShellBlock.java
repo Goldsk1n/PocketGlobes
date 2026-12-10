@@ -12,13 +12,15 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * A room's shell. The floor is solid and unbreakable. The walls and roof are the globe's glass, drawn from inside by
- * {@code RoomGlass}: they cannot be aimed at, and they hold in everything, players too (owner, Dec 7: walking into the glass
- * never leaves; a player leaves by holding use on it, {@code LeaveHold}). With {@code /pocketglobes walkout on} players walk
- * through them to leave instead, as before (Parabox-style, by the side they walk out of). No block can be placed in them, so
+ * A room's shell. The floor is solid and unbreakable. The walls and roof are the globe's glass, "Globe Glass", drawn from
+ * inside by {@code RoomGlass}: real blocks since Dec 10 (owner), aimed at, built against and hung on like any block (a block,
+ * a torch or an item frame placed on them goes into the room), but invisible, unbreakable (creative players too:
+ * {@code ShellBreaking}), immune to withers and the dragon, and they hold in everything, players too (owner, Dec 7: walking
+ * into the glass never leaves; a player leaves by holding use on it, {@code LeaveHold}). With {@code /pocketglobes walkout on}
+ * players walk through them to leave instead (Parabox-style, by the side they walk out of). Nothing can be placed in them, so
  * nothing is built outside the room. Sky and block light pass through both, so daylight reaches the room from its own sky.
- * Only an entity's own collision sees the walls: with no entity (heightmaps, light, pathfinding's first look) they are still
- * empty, so rain and lightning fall through the roof as before.
+ * Rain, snow and lightning fall through the roof: the game's heightmaps go by the {@code minecraft:blocks_motion} tag, which
+ * the shell is not in, not by collision.
  */
 public final class RoomShellBlock extends Block {
 	/**
@@ -39,20 +41,19 @@ public final class RoomShellBlock extends Block {
 		return floor ? RenderShape.MODEL : RenderShape.INVISIBLE;
 	}
 
+	/** Whether this is the floor (drawn) rather than the glass of the walls and roof. */
+	public boolean isFloor() {
+		return floor;
+	}
+
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return floor ? Shapes.block() : Shapes.empty();
+		return Shapes.block();
 	}
 
 	@Override
 	protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		if (floor) {
-			return Shapes.block();
-		}
-		if (!(context instanceof EntityCollisionContext e) || e.getEntity() == null) {
-			return Shapes.empty();
-		}
-		if (e.getEntity() instanceof Player player) {
+		if (!floor && context instanceof EntityCollisionContext e && e.getEntity() instanceof Player player) {
 			boolean walkOut = player.level().isClientSide() ? clientWalkOut : serverWalkOut;
 			return walkOut || player.isSpectator() ? Shapes.empty() : Shapes.block();
 		}

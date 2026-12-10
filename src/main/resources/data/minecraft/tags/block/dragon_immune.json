@@ -1,5 +1,7 @@
 {
   "values": [
-    "pocketglobes:globe"
+    "pocketglobes:globe",
+    "pocketglobes:room_wall",
+    "pocketglobes:room_floor"
   ]
 }
