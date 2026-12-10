@@ -25,6 +25,8 @@
 		"client.FogRendererMixin",
 		"client.GameRendererMixin",
 		"client.GuiMixin",
+		"client.KeyboardInputMixin",
+		"client.LevelLoadTrackerMixin",
 		"client.LevelRendererMixin",
 		"client.LevelLoadingScreenMixin",
 		"client.MinecraftMixin",

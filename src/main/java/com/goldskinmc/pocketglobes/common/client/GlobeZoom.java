@@ -91,6 +91,8 @@ public final class GlobeZoom {
 	private static long flownNanos;
 	private static long flyClockStart = -1;
 	private static final long LONGEST_STEP = 50_000_000L;
+	/** The shortest flight out of a globe, however late the move came. */
+	private static final long MIN_OUT_NANOS = 250_000_000L;
 	/**
 	 * The flight's clock: moves once a frame, never more than {@link #LONGEST_STEP}, so a frame stalled while the new world
 	 * loads (up to 0.3 s seen) slows the flight and its fades rather than skipping them (owner, Dec 8: the end of the flight
@@ -406,6 +408,35 @@ public final class GlobeZoom {
 		return (float) Mth.clamp(Math.log(s / SKY_GONE) / Math.log(SKY_SOLID / SKY_GONE), 0, 1);
 	}
 
+	/**
+	 * The move came {@code late} after the glide ended (real ground: the new level takes a while): a short leave's flight out
+	 * gives back what that took, down to {@link #MIN_OUT_NANOS}, so a leave keeps to its time (owner, Dec 10: 1.2 s from the
+	 * press, on the demo world).
+	 */
+	private static void shortenOut(long late) {
+		if (glideRealTime && late > 0) {
+			long cut = Math.min(late, Math.max(0, durationNanos - MIN_OUT_NANOS));
+			durationNanos -= cut;
+			lastFlight += " shortened " + cut / 1_000_000;
+		}
+	}
+
+	/** Whether the player is held still: while the camera flies or glides, never while the arrival is covered. */
+	public static boolean holdsMovement() {
+		Phase p = phase;
+		return p == Phase.FLY || p == Phase.ARRIVE || p == Phase.THROUGH || p == Phase.OUT_WAIT || p == Phase.OUT;
+	}
+
+	/** Whether a flight has landed where the player's own chunk is loaded: the game's level counts as ready then. */
+	public static boolean landed() {
+		Phase p = phase;
+		if (p != Phase.COVER && p != Phase.OUT_COVER) {
+			return false;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		return mc.level != null && mc.player != null && mc.level.hasChunkAt(mc.player.blockPosition());
+	}
+
 	/** Whether a flight is on: the loading screen is left out and its forced frame skipped. */
 	public static boolean active() {
 		return phase != null;
@@ -463,6 +494,7 @@ public final class GlobeZoom {
 					heldOut = new Pose(throughTo, throughEndYaw, throughEndPitch, 1, false);
 					return heldOut;
 				}
+				shortenOut(now - (startNanos + throughNanos));   // the move came during a frame that stalled past the glide's end
 				next(Phase.OUT);
 				outAfterGlide();
 				startNanos = now;
@@ -499,9 +531,11 @@ public final class GlobeZoom {
 				next(Phase.OUT_COVER);
 				return null;
 			}
+			long waited = now - (startNanos + throughNanos);   // since the glide ended (startNanos is still the glide's start)
 			next(Phase.OUT);
 			if (heldOut != null) {
 				outAfterGlide();
+				shortenOut(waited);
 			}
 			startNanos = now;
 			flownNanos = 0;
@@ -513,7 +547,8 @@ public final class GlobeZoom {
 			if (flyClockStart < 0) {
 				flyClockStart = c;
 			}
-			flownNanos = c - flyClockStart;
+			// short leaves fly out by real time, as they glide: a long frame as the new level comes is taken out, not added on
+			flownNanos = p == Phase.OUT && glideRealTime ? now - startNanos : c - flyClockStart;
 			double t = Math.min(1, flownNanos / (double) durationNanos);
 			if (p == Phase.FLY && t >= 1 && now - startNanos > durationNanos + HOLD_NANOS) {
 				lastFlight += " no move";
