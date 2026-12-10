@@ -136,11 +136,8 @@ public final class RoomGlass {
 			return;
 		}
 		int s = env.size;
-		BlockPos centre = BlockPos.containing(cam);
-		int block = mc.level.getBrightness(LightLayer.BLOCK, centre), sky = mc.level.getBrightness(LightLayer.SKY, centre);
-		int light = LightCoordsUtil.pack(block, sky);
-		int glintLight = LightCoordsUtil.pack(Math.max(block, GLINT_LIGHT), sky);
-		int glass = ARGB.color(l == Look.TINT ? 255 : 110, 255, 255, 255);
+		int light = FRAME_LIGHT, glintLight = GLASS_LIGHT;
+		int glass = glassColour(l);
 		float w = s / 10.0F;   // one texel of the globe's glass, at the room's scale
 		float e = 0.004F;      // just outside the blocks at the room's edge
 		pose.pushPose();
@@ -174,15 +171,7 @@ public final class RoomGlass {
 				}
 			}
 			if (l == Look.FRAME) {
-				int wood = 0xFFFFFFFF;
-				for (int corner = 0; corner < 4; corner++) {
-					float x = (corner & 1) == 0 ? -w : s, z = (corner & 2) == 0 ? -w : s;
-					box(p, out, x, 0, z, x + w, s + w, z + w, POST, wood, light);
-				}
-				box(p, out, -w, s, -w, s + w, s + w, 0, RAIL, wood, light);
-				box(p, out, -w, s, s, s + w, s + w, s + w, RAIL, wood, light);
-				box(p, out, -w, s, 0, 0, s + w, s, RAIL, wood, light);
-				box(p, out, s, s, 0, s + w, s + w, s, RAIL, wood, light);
+				frame(p, out, s, light);
 			}
 		});
 		// the outside's light in the opening when it looks unlike the room (another time, sky or weather): solid, on a plain
@@ -392,6 +381,56 @@ public final class RoomGlass {
 			case 3 -> face(p, out, new float[] {inset, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, 1, 0, 0, WHITE, colour, light);
 			default -> face(p, out, new float[] {s - inset, b0, a0}, new float[] {0, 0, da}, new float[] {0, db, 0}, -1, 0, 0, WHITE, colour, light);
 		}
+	}
+
+	/**
+	 * The light the frame and glass are drawn with: the sky's, as the world outside the glass has, the same wherever the
+	 * player stands. Lit by the light at the camera's block they brightened and dimmed as the player walked past a lamp
+	 * (owner, Dec 10). The glass's glints keep some block light (see {@link #GLINT_LIGHT}).
+	 */
+	private static final int FRAME_LIGHT = LightCoordsUtil.pack(0, 15), GLASS_LIGHT = LightCoordsUtil.pack(GLINT_LIGHT, 15);
+
+	private static int glassColour(Look l) {
+		return ARGB.color(l == Look.TINT ? 255 : 110, 255, 255, 255);
+	}
+
+	/** The frame's posts and rails round a room of size {@code s}, in the room's blocks from its corner. */
+	private static void frame(PoseStack.Pose p, VertexConsumer out, int s, int light) {
+		float w = s / 10.0F;   // one texel of the globe's glass, at the room's scale
+		int wood = 0xFFFFFFFF;
+		for (int corner = 0; corner < 4; corner++) {
+			float x = (corner & 1) == 0 ? -w : s, z = (corner & 2) == 0 ? -w : s;
+			box(p, out, x, 0, z, x + w, s + w, z + w, POST, wood, light);
+		}
+		box(p, out, -w, s, -w, s + w, s + w, 0, RAIL, wood, light);
+		box(p, out, -w, s, s, s + w, s + w, s + w, RAIL, wood, light);
+		box(p, out, -w, s, 0, 0, s + w, s, RAIL, wood, light);
+		box(p, out, s, s, 0, s + w, s + w, s, RAIL, wood, light);
+	}
+
+	/**
+	 * Another room's glass and frame, as seen from inside it: the room a player's room's globe stands in, drawn giant round
+	 * them with the rest of that room (owner, Dec 10: from a room inside a room its glass and frame were missing). The pose
+	 * puts the room's corner at the origin, in its own blocks.
+	 */
+	/** For tests: other rooms' shells left out. */
+	public static boolean shellOff;
+
+	public static void submitShell(int s, PoseStack pose, SubmitNodeCollector collector) {
+		Look l = look;
+		if (l == Look.NONE || shellOff) {
+			return;
+		}
+		int glass = glassColour(l);
+		float e = 0.004F;
+		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+			for (int side = 0; side < 5; side++) {
+				rect(p, out, side, s, 0, s, 0, s, e, side == 0 ? ROOF : WALL, glass, GLASS_LIGHT);
+			}
+			if (l == Look.FRAME) {
+				frame(p, out, s, FRAME_LIGHT);
+			}
+		});
 	}
 
 	/** A box's six faces, each turned outward, the strip of the sheet stretched along its longest side. */

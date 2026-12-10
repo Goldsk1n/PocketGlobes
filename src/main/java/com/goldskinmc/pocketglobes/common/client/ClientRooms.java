@@ -228,7 +228,8 @@ public final class ClientRooms {
 			}
 			List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> all = new java.util.ArrayList<>();
 			if (!stand.dataIds.isEmpty() && !ids.containsAll(stand.dataIds)) {
-				Entity pristine = PRISTINE.computeIfAbsent(stand.entity.getType(), t -> create(mc, snap));
+				// by the stand-in's own type: a snap of changes only carries none (it threw for a horse whose look changed)
+				Entity pristine = PRISTINE.computeIfAbsent(stand.entity.getType(), t -> t.create(mc.level, new EntitySpawnRequest(EntitySpawnReason.LOAD, true)));
 				if (pristine != null) {
 					var items = ((com.goldskinmc.pocketglobes.common.mixin.SynchedEntityDataAccessor) pristine.getEntityData()).pocketglobes$items();
 					for (int id : stand.dataIds) {

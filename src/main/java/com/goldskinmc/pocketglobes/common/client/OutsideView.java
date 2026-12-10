@@ -263,6 +263,15 @@ public final class OutsideView {
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
 			MiniatureRenderer.submitBlocks(mesh, pose, collector);
+			Payloads.Outside outer = beyond(v.room());
+			if (outer != null) {
+				// the globe stands in another room: that room's glass and frame round it, giant like its blocks
+				pose.pushPose();
+				pose.translate(RoomLayout.originX(outer.room()) - v.min().getX(), RoomLayout.FLOOR_Y - v.min().getY(),
+						RoomLayout.originZ(outer.room()) - v.min().getZ());
+				RoomGlass.submitShell(outer.size(), pose, collector);
+				pose.popPose();
+			}
 			submitEntities(v, pose, collector, camera);
 			SnapshotBlockEntities.submit(v.area(), standIn(v.room()), pose, collector, camera);
 			pose.popPose();

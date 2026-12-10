@@ -355,7 +355,18 @@ public final class GlobeZoom {
 	/** Whether the glide through the glass goes on in the globe's level, the player already out. */
 	private static boolean glidingOut() {
 		Minecraft mc = Minecraft.getInstance();
-		return phase == Phase.THROUGH && outPending && mc.level != null && mc.level.dimension() != PocketGlobes.POCKET;
+		return phase == Phase.THROUGH && outPending && mc.level != null && !inRoom(mc);
+	}
+
+	/**
+	 * Whether the player stands in the room flown into or out of. Not just whether they are in the rooms' dimension: going
+	 * between a room and a room whose globe stands in it never leaves that dimension, and the flight in ended at once while
+	 * the flight out never saw the move (owner, Dec 10).
+	 */
+	private static boolean inRoom(Minecraft mc) {
+		LocalPlayer player = mc.player;
+		return mc.level != null && mc.level.dimension() == PocketGlobes.POCKET && player != null
+				&& RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room;
 	}
 
 	/** A point in the room (its blocks from its corner) in the world, inside the globe's miniature. */
@@ -396,7 +407,7 @@ public final class GlobeZoom {
 			stop();
 			return null;
 		}
-		boolean inRoom = mc.level.dimension() == PocketGlobes.POCKET;
+		boolean inRoom = inRoom(mc);
 		long now = System.nanoTime();
 		if (hideHudNext && ScreenFade.held()) {
 			hideHudNext = false;
@@ -661,7 +672,7 @@ public final class GlobeZoom {
 		if (p == null || mc.level == null || standInsOff) {
 			return;
 		}
-		boolean inRoom = mc.level.dimension() == PocketGlobes.POCKET;
+		boolean inRoom = inRoom(mc);
 		Vec3 cam = camera.pos;
 		try {
 			if ((p == Phase.ARRIVE || p == Phase.COVER) && inRoom) {
