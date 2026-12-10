@@ -42,7 +42,26 @@ public final class MiniatureRenderer {
 	/** Dev only, for measuring: parts left out ({@code -Dpocketglobes.debug.skip=sky,blocks,nested,all}). */
 	private static final java.util.Set<String> SKIP = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(","));
 
+	/** The depth of the room being drawn now, 0 outside any: a globe drawn inside a miniature goes one deeper. */
+	private static int depthNow;
+
+	/** Pops the pose stack back to {@code mark}: a draw that threw halfway leaves its pushes behind, and the game stops on them. */
+	static void restore(PoseStack pose, PoseStack.Pose mark) {
+		while (!pose.isEmpty() && pose.last() != mark) {
+			pose.popPose();
+		}
+	}
+
 	public static void submit(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		if (depthNow > 0) {
+			// a globe inside a miniature: dropped on its floor, in a creature's hand, in a frame. One level deeper, as placed ones
+			// are, so a room's own globe lying in it ends at MAX_DEPTH (owner, Dec 10: thrown in its room, it drew itself in
+			// itself until the stack ran out, and the game stopped on the pushes left behind)
+			if (depthNow < MAX_DEPTH) {
+				submitRoom(room, frame, pose, collector, camera, depthNow + 1);
+			}
+			return;
+		}
 		long t0 = System.nanoTime();
 		lastSubmitNanos = t0;
 		Minecraft mc = Minecraft.getInstance();
@@ -76,6 +95,16 @@ public final class MiniatureRenderer {
 	}
 
 	private static void submitRoom(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
+		int was = depthNow;
+		depthNow = depth;
+		try {
+			submitRoomAt(room, frame, pose, collector, camera, depth);
+		} finally {
+			depthNow = was;
+		}
+	}
+
+	private static void submitRoomAt(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
 		RoomMesh mesh = ClientRooms.mesh(room);
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
 		if (mesh == null || snapshot == null) {
@@ -191,6 +220,7 @@ public final class MiniatureRenderer {
 			if (entity.getId() == self) {
 				continue;   // flying out of a room: its last list still has the player where the camera starts
 			}
+			PoseStack.Pose mark = pose.last();
 			try {
 				EntityRenderState state = dispatcher.extractEntity(entity, partial);
 				double x = Mth.lerp(partial, entity.xOld, entity.getX());
@@ -204,6 +234,7 @@ public final class MiniatureRenderer {
 				dispatcher.submit(state, camera, x, y, z, pose, collector);
 			} catch (Throwable ignored) {
 				// an entity that cannot be drawn outside its level is left out
+				restore(pose, mark);
 			}
 		}
 	}

@@ -57,13 +57,14 @@ public final class SnapshotBlockEntities {
 				renderer.extractRenderState(be, state, partial, Vec3.atCenterOf(at), null);
 				int x = Math.clamp(at.getX(), 0, s - 1), y = Math.clamp(at.getY(), 0, s - 1), z = Math.clamp(at.getZ(), 0, s - 1);
 				state.lightCoords = MiniatureSky.entityLight(lightRoom, snapshot.blockLight(x, y, z), snapshot.skyLight(x, y, z));
+				PoseStack.Pose mark = pose.last();
 				pose.pushPose();
 				try {
 					pose.translate(at.getX(), at.getY(), at.getZ());
 					dispatcher.submit(state, pose, collector, camera);
 					submitted++;
 				} finally {
-					pose.popPose();
+					MiniatureRenderer.restore(pose, mark);
 				}
 			} catch (Throwable e) {
 				// a kind that cannot be drawn outside its level is left out, and said once

@@ -280,6 +280,7 @@ public final class OutsideView {
 		double az = at == null ? r : at.z - v.min().getZ();
 		// a held globe turns with its holder: the world outside turns the other way about the room's middle
 		float turn = at == null ? 0 : yaw();
+		PoseStack.Pose mark = pose.last();
 		try {
 			float k = v.size() / frame.roomWidth();
 			double half = v.size() / 2.0;
@@ -311,6 +312,7 @@ public final class OutsideView {
 		} catch (Throwable e) {
 			PocketGlobes.LOG.error("drawing the outside of room {} failed; dropped", v.room(), e);
 			clear();
+			MiniatureRenderer.restore(pose, mark);
 		}
 	}
 
