@@ -324,7 +324,9 @@ public final class MiniatureSky {
 			quad(p, out, new float[] {minX, b, minZ, minX, b, maxZ, minX, t, maxZ, minX, t, minZ}, cs, 1, 0, 0);
 			quad(p, out, new float[] {maxX, b, minZ, maxX, b, maxZ, maxX, t, maxZ, maxX, t, minZ}, cs, -1, 0, 0);
 			quad(p, out, new float[] {minX, t, minZ, maxX, t, minZ, maxX, t, maxZ, minX, t, maxZ}, cs, 0, -1, 0);
-			quad(p, out, new float[] {minX, b, minZ, maxX, b, minZ, maxX, b, maxZ, minX, b, maxZ}, cs, 0, 1, 0);
+			// the floor a hair over the base's top, which it fought on the very same plane (owner, Dec 11)
+			float floor = b + 0.002F;
+			quad(p, out, new float[] {minX, floor, minZ, maxX, floor, minZ, maxX, floor, maxZ, minX, floor, maxZ}, cs, 0, 1, 0);
 		});
 	}
 
