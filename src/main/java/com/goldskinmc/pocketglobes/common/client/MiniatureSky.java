@@ -247,6 +247,22 @@ public final class MiniatureSky {
 	/** The see-through of the sky being written now (render thread). */
 	private static float alpha = 1;
 
+	/** The inside of a frame in near black: a portal globe whose partner is put away (in a pack or a chest, Dec 11). */
+	public static void submitDark(MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector) {
+		float minX = f.skyMinX(), maxX = f.skyMaxX(), minZ = f.skyMinZ(), maxZ = f.skyMaxZ(), b = f.skyBottom(), t = f.skyTop();
+		int c = 0xFF0C0B12;
+		int[] cs = {c, c, c, c};
+		collector.submitCustomGeometry(pose, RenderTypes.entitySolid(WHITE), (p, out) -> {
+			alpha = 1;
+			quad(p, out, new float[] {minX, b, minZ, maxX, b, minZ, maxX, t, minZ, minX, t, minZ}, cs, 0, 0, 1);
+			quad(p, out, new float[] {minX, b, maxZ, maxX, b, maxZ, maxX, t, maxZ, minX, t, maxZ}, cs, 0, 0, -1);
+			quad(p, out, new float[] {minX, b, minZ, minX, b, maxZ, minX, t, maxZ, minX, t, minZ}, cs, 1, 0, 0);
+			quad(p, out, new float[] {maxX, b, minZ, maxX, b, maxZ, maxX, t, maxZ, maxX, t, minZ}, cs, -1, 0, 0);
+			quad(p, out, new float[] {minX, t, minZ, maxX, t, minZ, maxX, t, maxZ, minX, t, maxZ}, cs, 0, -1, 0);
+			quad(p, out, new float[] {minX, b, minZ, maxX, b, minZ, maxX, b, maxZ, minX, b, maxZ}, cs, 0, 1, 0);
+		});
+	}
+
 	private static void quad(PoseStack.Pose p, VertexConsumer out, float[] v, int[] colours, float nx, float ny, float nz) {
 		float ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2];
 		float bx = v[6] - v[0], by = v[7] - v[1], bz = v[8] - v[2];

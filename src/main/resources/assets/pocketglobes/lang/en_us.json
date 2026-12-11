@@ -105,5 +105,6 @@
   "block.pocketglobes.portal_globe": "Portal Globe",
   "item.pocketglobes.portal_globe.end": "Portal Globe %s%s",
   "pocketglobes.portal.no_partner": "Its partner globe is not set down anywhere",
-  "pocketglobes.portal.protected": "You may not use blocks where its partner stands"
+  "pocketglobes.portal.protected": "You may not use blocks where its partner stands",
+  "pocketglobes.portal.away": "Its partner globe is put away"
 }

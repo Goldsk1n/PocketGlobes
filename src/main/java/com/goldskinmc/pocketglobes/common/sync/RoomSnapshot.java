@@ -145,6 +145,11 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 						if (be instanceof RoomHolder holder && holder.room() > 0) {
 							holderCells.add(i);
 							holderRooms.add(holder.room());
+						} else if (be instanceof com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity portal && portal.link() != null
+								&& portal.partner() == com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity.PLACED) {
+							// a portal globe in view: it shows its own view there (a carried partner's turned view is not nested)
+							holderCells.add(i);
+							holderRooms.add(portal.link().view());
 						} else if (be != null && data.size() < MAX_DATA) {
 							CompoundTag tag = dataOf(be, pocket.registryAccess());
 							if (tag != null) {

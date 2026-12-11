@@ -31,6 +31,8 @@ public final class ServerConfig {
 	/** The default for {@link #roomsRunFromInside}. */
 	public static final int ROOMS_RUN_FROM_INSIDE = 8;
 	private static volatile int roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
+	private static volatile boolean portalViewsOwnerOnly;
+	private static volatile boolean portalViewsRun = true;
 	private static long checkedAt;
 	private static long modified = -1;
 
@@ -57,6 +59,29 @@ public final class ServerConfig {
 	public static int roomsRunFromInside() {
 		refresh();
 		return roomsRunFromInside;
+	}
+
+	/** Whether only a portal pair's owner sees through its globes (Dec 11; off by default: everyone sees). */
+	public static boolean portalViewsOwnerOnly() {
+		refresh();
+		return portalViewsOwnerOnly;
+	}
+
+	/**
+	 * Whether a portal globe's view keeps the place round its partner running while someone stands near it (Dec 11; on by
+	 * default). Off: the view shows the place as it is while someone else has it loaded, and the last view otherwise.
+	 */
+	public static boolean portalViewsRun() {
+		refresh();
+		return portalViewsRun;
+	}
+
+	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
+	public static void setPortalViews(boolean ownerOnly, boolean run) {
+		refresh();
+		portalViewsOwnerOnly = ownerOnly;
+		portalViewsRun = run;
+		checkedAt = System.currentTimeMillis() + 1_000_000_000L;
 	}
 
 	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
@@ -114,8 +139,11 @@ public final class ServerConfig {
 			} catch (NumberFormatException e) {
 				roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
 			}
-			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}",
-					editors.name().toLowerCase(Locale.ROOT), maxRate.id(), outsideSimulation ? "on" : "off", roomsRunFromInside);
+			portalViewsOwnerOnly = p.getProperty("portal_views", "everyone").trim().equalsIgnoreCase("owner");
+			portalViewsRun = !p.getProperty("portal_views_run", "true").trim().equalsIgnoreCase("false");
+			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}, "
+					+ "portal views for {}, portal views run {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id(), outsideSimulation ? "on" : "off",
+					roomsRunFromInside, portalViewsOwnerOnly ? "owner" : "everyone", portalViewsRun ? "on" : "off");
 		} catch (IOException e) {
 			PocketGlobes.LOG.warn("could not read {}: {}", file, e.toString());
 		}
@@ -154,6 +182,15 @@ public final class ServerConfig {
 					# The most rooms one player inside a room keeps running through the globes in it (standing there or carried),
 					# nearest first. Their own room always runs; the rooms inside those globes' rooms do not. 0: none.
 					rooms_run_from_inside=8
+
+					# Who sees the place round a portal globe's partner through it: everyone, or owner (only the player who made
+					# the pair). Others see empty glass. Going through is not limited by it: that needs leave to use blocks there.
+					portal_views=everyone
+
+					# Whether a portal globe's view keeps the place round its partner running while someone stands within 16
+					# blocks of the globe (at most 2 views a player and 16 on the server). With false the view shows that place
+					# only as it is while someone else has it loaded, and its last look otherwise.
+					portal_views_run=true
 					""");
 		}
 	}

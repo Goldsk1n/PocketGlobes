@@ -38,4 +38,10 @@ public record PortalLink(int pair, int side) {
 	public static boolean isView(int id) {
 		return id <= -2_000_000 && id > -3_000_000;
 	}
+
+	/** The end whose view has this id ({@link #isView} first). */
+	public static PortalLink ofView(int view) {
+		int n = -2_000_000 - view;
+		return new PortalLink(n / 2, n % 2);
+	}
 }

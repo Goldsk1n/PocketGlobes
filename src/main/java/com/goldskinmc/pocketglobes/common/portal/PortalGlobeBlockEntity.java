@@ -29,8 +29,13 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 	/** The ends loaded on the server, in any level. */
 	public static final Set<PortalGlobeBlockEntity> LOADED = ConcurrentHashMap.newKeySet();
 
+	/** Where the partner is: not found anywhere, set down, carried in a hand, or put away (a pack, a chest, the ground). */
+	public static final int GONE = 0, PLACED = 1, HELD = 2, AWAY = 3;
+
 	private @Nullable PortalLink link;
-	private boolean partnerPlaced;
+	private int partner;
+	/** The way a carrier of the partner faces, as {@code Direction.get2DDataValue} (south 0, west 1, north 2, east 3). */
+	private int facing;
 
 	public PortalGlobeBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), pos, state);
@@ -46,14 +51,25 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 		sync();
 	}
 
-	/** Whether the partner is set down somewhere (the client draws the place round it only then). */
+	/** Whether the partner is set down somewhere or carried in a hand: the client draws the place round it only then. */
 	public boolean partnerPlaced() {
-		return partnerPlaced;
+		return partner == PLACED || partner == HELD;
 	}
 
-	public void setPartnerPlaced(boolean placed) {
-		if (placed != partnerPlaced) {
-			partnerPlaced = placed;
+	/** {@link #GONE}, {@link #PLACED}, {@link #HELD} or {@link #AWAY}. */
+	public int partner() {
+		return partner;
+	}
+
+	public int facing() {
+		return facing;
+	}
+
+	public void setPartner(int state, int facing) {
+		int f = state == HELD ? facing : 0;
+		if (state != partner || f != this.facing) {
+			partner = state;
+			this.facing = f;
 			sync();
 		}
 	}
@@ -92,6 +108,7 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 		super.preRemoveSideEffects(pos, state);
 		if (level instanceof ServerLevel server && link != null) {
 			PortalData.get(server.getServer()).clearEnd(link, GlobalPos.of(server.dimension(), pos));
+			PortalFinder.removedAt(link, GlobalPos.of(server.dimension(), pos));
 		}
 	}
 
@@ -99,7 +116,8 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
 		link = input.read("portal", PortalLink.CODEC).orElse(null);
-		partnerPlaced = input.getBooleanOr("partner_placed", false);
+		partner = input.getIntOr("partner", GONE);
+		facing = input.getIntOr("facing", 0);
 	}
 
 	@Override
@@ -108,7 +126,8 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 		if (link != null) {
 			output.store("portal", PortalLink.CODEC, link);
 		}
-		output.putBoolean("partner_placed", partnerPlaced);
+		output.putInt("partner", partner);
+		output.putInt("facing", facing);
 	}
 
 	@Override

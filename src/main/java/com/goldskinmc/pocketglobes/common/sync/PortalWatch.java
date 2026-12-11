@@ -3,6 +3,9 @@ package com.goldskinmc.pocketglobes.common.sync;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.portal.PortalData;
+import com.goldskinmc.pocketglobes.common.portal.PortalFinder;
+import com.goldskinmc.pocketglobes.common.settings.ServerConfig;
+import net.minecraft.core.Direction;
 import com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity;
 import com.goldskinmc.pocketglobes.common.portal.PortalLink;
 import com.goldskinmc.pocketglobes.common.portal.Portals;
@@ -92,41 +95,63 @@ public final class PortalWatch {
 
 	private static void watch(MinecraftServer server, int now) {
 		PortalData data = PortalData.get(server);
-		// where every loaded end stands, and whether its partner is set down
+		// where every loaded end stands, and where its partner is: set down, carried, put away or not found
+		Map<Integer, GlobalPos> cubeOf = new HashMap<>();
+		Map<Integer, PortalFinder.Where> partnerOf = new HashMap<>();
 		for (PortalGlobeBlockEntity end : PortalGlobeBlockEntity.LOADED) {
 			PortalLink link = end.link();
 			if (end.isRemoved() || link == null || !(end.getLevel() instanceof ServerLevel level)) {
 				continue;
 			}
 			data.setEnd(link, GlobalPos.of(level.dimension(), end.getBlockPos()));
-			end.setPartnerPlaced(partner(server, data, link).isPresent());
+			PortalFinder.Where w = resolve(server, link.view(), cubeOf, partnerOf);
+			end.setPartner(w.state(), w.holder() == null ? 0 : Direction.fromYRot(w.holder().getYRot()).get2DDataValue());
 		}
-		// what each player sees, and the ends near enough to be live
+		// what each player sees (with the owner's rule), the views inside those as deep as miniatures draw, and the ends near
+		// enough to be live
+		boolean ownerOnly = ServerConfig.portalViewsOwnerOnly();
 		Map<Integer, Double> wanted = new HashMap<>();
-		Map<Integer, GlobalPos> cubeOf = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Set<Integer> sees = new HashSet<>();
 			List<Map.Entry<Integer, Double>> near = new ArrayList<>();
 			for (PortalGlobeBlockEntity end : PortalGlobeBlockEntity.LOADED) {
 				PortalLink link = end.link();
-				if (end.isRemoved() || link == null || end.getLevel() != player.level()) {
+				if (end.isRemoved() || link == null || end.getLevel() != player.level() || !cubeOf.containsKey(link.view())
+						|| ownerOnly && !mayView(data, link, player)) {
 					continue;
 				}
 				double d = Math.sqrt(end.getBlockPos().distToCenterSqr(player.position()));
-				Optional<GlobalPos> partner = partner(server, data, link);
-				if (d > RoomWatch.RANGE || partner.isEmpty()) {
+				if (d > RoomWatch.RANGE) {
 					continue;
 				}
 				sees.add(link.view());
-				cubeOf.put(link.view(), partner.get());
 				if (d <= Portals.LIVE_RANGE) {
 					near.add(Map.entry(link.view(), d));
+				}
+			}
+			java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+			sees.forEach(v -> queue.add(new int[] {v, 1}));
+			while (!queue.isEmpty()) {
+				int[] next = queue.poll();
+				RoomSnapshot snap = latest.get(next[0]);
+				if (snap == null || next[1] >= NESTED_DEPTH) {
+					continue;
+				}
+				for (int inner : snap.holderRooms()) {
+					if (!PortalLink.isView(inner) || sees.contains(inner) || ownerOnly && !mayView(data, PortalLink.ofView(inner), player)) {
+						continue;
+					}
+					if (resolve(server, inner, cubeOf, partnerOf).place() != null && cubeOf.containsKey(inner)) {
+						sees.add(inner);
+						queue.add(new int[] {inner, next[1] + 1});
+					}
 				}
 			}
 			near.sort(Map.Entry.comparingByValue());
 			near.stream().limit(Portals.PER_PLAYER).forEach(e -> wanted.merge(e.getKey(), e.getValue(), Math::min));
 			watching.put(player.getUUID(), sees);
 		}
+		glint(server, now, wanted.keySet(), partnerOf);
 		watching.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 		sentVersions.keySet().removeIf(id -> !watching.containsKey(id));
 		DATA.retainPlayers(watching.keySet());
@@ -200,9 +225,80 @@ public final class PortalWatch {
 		}
 	}
 
-	/** The partner's place, if it is set down in a level that exists. */
-	private static Optional<GlobalPos> partner(MinecraftServer server, PortalData data, PortalLink link) {
-		return data.end(link.partner()).filter(p -> server.getLevel(p.dimension()) != null);
+	/** How deep views inside views are sent: as deep as miniatures draw nested globes. */
+	private static final int NESTED_DEPTH = 4;
+	/** A carried partner's cube moves to follow its carrier once they are more than this many blocks from its middle. */
+	private static final int FOLLOW_SLACK = 2;
+	/** The middle of the cube each view shows while its partner is carried. */
+	private static final Map<Integer, GlobalPos> centres = new HashMap<>();
+	/** For tests: the partners glinting last second (someone stands near the globe showing their place), and how often. */
+	public static Set<PortalLink> glinting = Set.of();
+	public static long glints;
+
+	/** Where the partner of the end whose view this is stands, and the middle of the cube the view shows (if any) into {@code cubeOf}. */
+	private static PortalFinder.Where resolve(MinecraftServer server, int view, Map<Integer, GlobalPos> cubeOf, Map<Integer, PortalFinder.Where> partnerOf) {
+		PortalFinder.Where known = partnerOf.get(view);
+		if (known != null) {
+			return known;
+		}
+		PortalFinder.Where w = PortalFinder.locate(server, PortalLink.ofView(view).partner());
+		partnerOf.put(view, w);
+		if (w.state() == PortalGlobeBlockEntity.PLACED) {
+			cubeOf.put(view, w.place());
+			centres.remove(view);
+		} else if (w.state() == PortalGlobeBlockEntity.HELD && w.holder() != null) {
+			GlobalPos here = GlobalPos.of(w.holder().level().dimension(), w.holder().blockPosition());
+			GlobalPos was = centres.get(view);
+			if (was == null || was.dimension() != here.dimension() || Math.abs(was.pos().getX() - here.pos().getX()) > FOLLOW_SLACK
+					|| Math.abs(was.pos().getY() - here.pos().getY()) > FOLLOW_SLACK || Math.abs(was.pos().getZ() - here.pos().getZ()) > FOLLOW_SLACK) {
+				centres.put(view, here);
+			}
+			cubeOf.put(view, centres.get(view));
+		} else {
+			centres.remove(view);
+		}
+		return w;
+	}
+
+	/** Whether a player may see through this end: with {@code portal_views=owner}, only the pair's owner. */
+	private static boolean mayView(PortalData data, PortalLink link, ServerPlayer player) {
+		return data.owner(link.pair()).map(player.getUUID()::equals).orElse(false);
+	}
+
+	/**
+	 * The "watched" glint (Dec 11): the partner of an end someone stands near (within 16 blocks, the owner's rule applied)
+	 * gives off a few faint sparks once a second, where it stands or in its carrier's hand, seen by anyone there.
+	 */
+	private static void glint(MinecraftServer server, int now, Set<Integer> watched, Map<Integer, PortalFinder.Where> partnerOf) {
+		if (now % 20 != 0) {
+			return;
+		}
+		Set<PortalLink> shown = new HashSet<>();
+		for (int view : watched) {
+			PortalFinder.Where w = partnerOf.get(view);
+			if (w == null) {
+				continue;
+			}
+			ServerLevel level;
+			net.minecraft.world.phys.Vec3 at;
+			if (w.state() == PortalGlobeBlockEntity.PLACED && w.place() != null) {
+				level = server.getLevel(w.place().dimension());
+				at = net.minecraft.world.phys.Vec3.atCenterOf(w.place().pos()).add(0, 0.25, 0);
+			} else if (w.state() == PortalGlobeBlockEntity.HELD && w.holder() != null) {
+				level = (ServerLevel) w.holder().level();
+				net.minecraft.world.phys.Vec3 look = w.holder().getLookAngle();
+				at = w.holder().getEyePosition().add(look.scale(0.5)).add(0, -0.45, 0);
+			} else {
+				continue;
+			}
+			if (level == null) {
+				continue;
+			}
+			level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, at.x, at.y, at.z, 2, 0.3, 0.25, 0.3, 0.0);
+			shown.add(PortalLink.ofView(view).partner());
+			glints++;
+		}
+		glinting = shown;
 	}
 
 	private static void capture(MinecraftServer server, int view, GlobalPos at) {
@@ -248,9 +344,11 @@ public final class PortalWatch {
 
 	/** The live views' partners keep their chunks loaded and ticking, as a player standing there would (nothing spawns). */
 	private static void updateTickets(MinecraftServer server) {
+		// with portal_views_run=false nothing is kept loaded: a view shows its place only while someone else has it loaded
+		Map<Integer, GlobalPos> keep = ServerConfig.portalViewsRun() ? live : Map.of();
 		for (Map.Entry<Integer, List<ChunkPos>> e : List.copyOf(tickets.entrySet())) {
 			GlobalPos was = ticketAt.get(e.getKey());
-			if (was.equals(live.get(e.getKey()))) {
+			if (was.equals(keep.get(e.getKey()))) {
 				continue;
 			}
 			ServerLevel level = server.getLevel(was.dimension());
@@ -262,7 +360,7 @@ public final class PortalWatch {
 			tickets.remove(e.getKey());
 			ticketAt.remove(e.getKey());
 		}
-		for (Map.Entry<Integer, GlobalPos> e : live.entrySet()) {
+		for (Map.Entry<Integer, GlobalPos> e : keep.entrySet()) {
 			if (tickets.containsKey(e.getKey())) {
 				continue;
 			}
@@ -283,6 +381,16 @@ public final class PortalWatch {
 			tickets.put(e.getKey(), chunks);
 			ticketAt.put(e.getKey(), e.getValue());
 		}
+	}
+
+	/** For tests: how many views hold tickets on their partner's chunks now. */
+	public static int ticketCount() {
+		return tickets.size();
+	}
+
+	/** The middle of the cube a view shows while its partner is carried, or null. */
+	public static GlobalPos centreOf(int view) {
+		return centres.get(view);
 	}
 
 	/** Whether a view is live now (for tests and the cap's checks). */
@@ -321,6 +429,10 @@ public final class PortalWatch {
 		ticketAt.clear();
 		DATA.clear();
 		PortalGlobeBlockEntity.LOADED.clear();
+		centres.clear();
+		glinting = Set.of();
+		glints = 0;
+		com.goldskinmc.pocketglobes.common.portal.PortalFinder.serverStopped();
 		liveCount = 0;
 		snapshotsSent = 0;
 	}

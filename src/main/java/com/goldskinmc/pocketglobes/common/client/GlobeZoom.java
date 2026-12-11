@@ -80,6 +80,28 @@ public final class GlobeZoom {
 	 * where a room's corner would. Null for a room.
 	 */
 	private static Payloads.@Nullable Dest dest;
+	/**
+	 * Where a portal flight began: a partner carried by someone may have moved on while the camera flew, so the landing can be
+	 * some way from {@link #arrivalEye}; a jump away from here (or into another level) says the move came.
+	 */
+	private static @Nullable Vec3 destFromEye;
+	private static net.minecraft.resources.@Nullable ResourceKey<net.minecraft.world.level.Level> destFromLevel;
+
+	private static void setDest(Payloads.Zoom z, LocalPlayer player) {
+		dest = z.dest().orElse(null);
+		destFromEye = player.getEyePosition();
+		destFromLevel = player.level().dimension();
+	}
+
+	/**
+	 * The quarter turn a portal globe's view is drawn at while its partner is carried (degrees about the vertical,
+	 * {@code PortalGlobeRenderer}), 0 for anything else.
+	 */
+	private static float portalTurn(Minecraft mc, BlockPos globe) {
+		return mc.level != null && mc.level.getBlockEntity(globe) instanceof com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity end
+				&& end.partner() == com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity.HELD
+				? net.minecraft.core.Direction.from2DDataValue(end.facing()).toYRot() - 180 : 0;
+	}
 
 	/** The lowest corner of the place flown into: a room's, or a portal's cube. */
 	private static BlockPos placeOrigin() {
@@ -213,7 +235,7 @@ public final class GlobeZoom {
 		if (ClientOptions.transitions() == Transitions.NONE) {
 			// no flight: the player's own view until the move, crossfaded into the room, its blocks covered till built
 			begin(Phase.CUT_IN, z.room(), z.globe(), f, m, 0);
-			dest = z.dest().orElse(null);
+			setDest(z, player);
 			BlockPos o = placeOrigin();
 			arrivalEye = new Vec3(o.getX() + z.ax(), o.getY() + z.ay() + player.getEyeHeight(), o.getZ() + z.az());
 			lastFlight = "cut";
@@ -223,14 +245,22 @@ public final class GlobeZoom {
 		double eye = player.getEyeHeight();
 		Camera camera = mc.gameRenderer.mainCamera();
 		begin(Phase.FLY, z.room(), z.globe(), f, m, z.ticks());
-		dest = z.dest().orElse(null);
-		smallEye = miniature(new Vec3(z.ax(), z.ay() + eye, z.az()));
+		setDest(z, player);
+		// a carried partner's view is drawn turned: the point flown to turns with it (about the cube's middle), as does the look
+		float turn = portalTurn(mc, z.globe());
+		double lx = z.ax(), lz = z.az(), half = snapshot.size() / 2.0;
+		if (turn != 0) {
+			double t = Math.toRadians(turn), dx = lx - half, dz = lz - half;
+			lx = half + dx * Math.cos(t) + dz * Math.sin(t);
+			lz = half - dx * Math.sin(t) + dz * Math.cos(t);
+		}
+		smallEye = miniature(new Vec3(lx, z.ay() + eye, lz));
 		BlockPos o = placeOrigin();
 		arrivalEye = new Vec3(o.getX() + z.ax(), o.getY() + z.ay() + eye, o.getZ() + z.az());
 		bigEye = camera.position();
 		startYaw = camera.yRot();
 		startPitch = camera.xRot();
-		endYaw = z.yaw();
+		endYaw = z.yaw() - turn;
 		lastFlight = "fly";
 		flightNanos = System.nanoTime();
 	}
@@ -403,7 +433,11 @@ public final class GlobeZoom {
 		Payloads.Dest d = dest;
 		if (d != null) {
 			// through a portal: set down beside its partner, which may be in this very level, even near
-			return mc.level != null && player != null && mc.level.dimension() == d.dimension() && player.getEyePosition().distanceTo(arrivalEye) < 1.5;
+			if (mc.level == null || player == null || mc.level.dimension() != d.dimension()) {
+				return false;
+			}
+			Vec3 eye = player.getEyePosition();
+			return eye.distanceTo(arrivalEye) < 1.5 || destFromLevel != d.dimension() || destFromEye != null && eye.distanceTo(destFromEye) > 2.5;
 		}
 		return mc.level != null && mc.level.dimension() == PocketGlobes.POCKET && player != null
 				&& RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room;
@@ -611,6 +645,10 @@ public final class GlobeZoom {
 		if (p == Phase.ARRIVE) {
 			LocalPlayer player = mc.player;
 			boolean placed = player != null && player.getEyePosition().distanceTo(arrivalEye) < 0.75;
+			if (!placed && dest != null && player != null && inRoom(mc)) {
+				arrivalEye = player.getEyePosition();   // set down beside a carrier who moved on while the camera flew
+				placed = true;
+			}
 			if (placed || now - phaseNanos > ARRIVE_NANOS) {
 				next(Phase.COVER);
 				return null;

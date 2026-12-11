@@ -60,7 +60,9 @@ public final class PortalGlobeBlock extends BaseEntityBlock implements RoomHolde
 		if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof PortalGlobeBlockEntity end && end.link() != null) {
 			PortalData data = PortalData.get(server.getServer());
 			data.setEnd(end.link(), GlobalPos.of(level.dimension(), pos));
-			end.setPartnerPlaced(data.end(end.link().partner()).isPresent());
+			if (data.end(end.link().partner()).isPresent()) {
+				end.setPartner(PortalGlobeBlockEntity.PLACED, 0);
+			}
 		}
 	}
 

@@ -31,7 +31,8 @@ public final class PortalTravel {
 	/** How far a player may wander while flying in before the flight is called off. */
 	private static final double ZOOM_LEAVE = 3;
 
-	private record Flight(GlobalPos from, PortalLink link, GlobalPos partner, Vec3 arrival, float yaw, Vec3 start, int due) {
+	/** {@code holder}: the carrier of a carried partner (the landing is worked out again in front of them as the flight ends). */
+	private record Flight(GlobalPos from, PortalLink link, GlobalPos partner, @Nullable UUID holder, Vec3 arrival, float yaw, Vec3 start, int due) {
 	}
 
 	private static final Map<UUID, Flight> flights = new HashMap<>();
@@ -45,27 +46,48 @@ public final class PortalTravel {
 		if (link == null || flights.containsKey(player.getUUID()) || !Rooms.settled(player)) {
 			return;
 		}
-		Optional<GlobalPos> partner = PortalData.get(server).end(link.partner());
-		ServerLevel there = partner.map(p -> server.getLevel(p.dimension())).orElse(null);
-		if (partner.isEmpty() || there == null) {
+		PortalFinder.Where where = PortalFinder.locate(server, link.partner());
+		if (where.state() == PortalGlobeBlockEntity.AWAY) {
+			refuse(player, "pocketglobes.portal.away");
+			return;
+		}
+		boolean carried = where.state() == PortalGlobeBlockEntity.HELD && where.holder() != null;
+		if (!carried && where.state() != PortalGlobeBlockEntity.PLACED || where.place() == null) {
 			refuse(player, "pocketglobes.portal.no_partner");
 			return;
 		}
-		BlockPos b = partner.get().pos();
-		if (!mayUse(player, there, b)) {
+		ServerLevel there = server.getLevel(where.place().dimension());
+		if (there == null) {
+			refuse(player, "pocketglobes.portal.no_partner");
+			return;
+		}
+		Vec3 arrival;
+		float yaw;
+		BlockPos centre;
+		if (carried) {
+			// in front of the carrier, facing them
+			arrival = inFront(there, where.holder());
+			yaw = where.holder().getYRot() + 180;
+			GlobalPos c = com.goldskinmc.pocketglobes.common.sync.PortalWatch.centreOf(link.view());
+			centre = c != null && c.dimension() == there.dimension() ? c.pos() : where.holder().blockPosition();
+		} else {
+			BlockPos b = where.place().pos();
+			there.getChunk(b);   // the partner's place loaded, to find where to stand
+			arrival = landing(there, b, sideOf(player, end.getBlockPos()));
+			yaw = Direction.getApproximateNearest(b.getX() + 0.5 - arrival.x, 0, b.getZ() + 0.5 - arrival.z).toYRot();
+			centre = b;
+		}
+		if (!mayUse(player, there, carried ? BlockPos.containing(arrival) : where.place().pos())) {
 			refuse(player, "pocketglobes.portal.protected");
 			return;
 		}
-		there.getChunk(b);   // the partner's place loaded, to find where to stand
-		Direction side = sideOf(player, end.getBlockPos());
-		Vec3 arrival = landing(there, b, side);
-		float yaw = Direction.getApproximateNearest(b.getX() + 0.5 - arrival.x, 0, b.getZ() + 0.5 - arrival.z).toYRot();
-		BlockPos o = Portals.origin(b);
+		BlockPos o = Portals.origin(centre);
 		int ticks = Transitions.of(player).inTicks;
 		GlobalPos from = GlobalPos.of(player.level().dimension(), end.getBlockPos());
-		flights.put(player.getUUID(), new Flight(from, link, partner.get(), arrival, yaw, player.position(), tickCount + ticks));
+		flights.put(player.getUUID(), new Flight(from, link, where.place(), carried ? where.holder().getUUID() : null, arrival, yaw,
+				player.position(), tickCount + ticks));
 		PocketGlobes.platform.send(player, new Payloads.Zoom(link.view(), end.getBlockPos(), arrival.x - o.getX(), arrival.y - o.getY(),
-				arrival.z - o.getZ(), yaw, ticks, Optional.of(new Payloads.Dest(partner.get().dimension(), o))));
+				arrival.z - o.getZ(), yaw, ticks, Optional.of(new Payloads.Dest(there.dimension(), o))));
 		lastRefusal = "";
 	}
 
@@ -82,6 +104,28 @@ public final class PortalTravel {
 	private static Direction sideOf(ServerPlayer player, BlockPos globe) {
 		Direction from = Direction.getApproximateNearest(player.getX() - (globe.getX() + 0.5), 0, player.getZ() - (globe.getZ() + 0.5));
 		return from.getAxis().isVertical() ? Direction.SOUTH : from;
+	}
+
+	/** Where to stand in front of a carrier: 1.5 blocks along their look, then beside them, a block up or down; else where they stand. */
+	static Vec3 inFront(ServerLevel level, net.minecraft.world.entity.LivingEntity holder) {
+		Vec3 look = holder.getLookAngle().multiply(1, 0, 1);
+		Direction facing = Direction.fromYRot(holder.getYRot());
+		if (look.lengthSqr() < 1.0E-4) {
+			look = Vec3.atLowerCornerOf(facing.getUnitVec3i());
+		}
+		Vec3 spot = holder.position().add(look.normalize().scale(1.5));
+		BlockPos first = BlockPos.containing(spot);
+		BlockPos at = holder.blockPosition();
+		for (BlockPos base : List.of(first, at.relative(facing), at.relative(facing.getClockWise()), at.relative(facing.getCounterClockWise()),
+				at.relative(facing.getOpposite()))) {
+			for (int dy : new int[] {0, -1, 1, -2, 2}) {
+				BlockPos feet = base.above(dy);
+				if (standable(level, feet)) {
+					return base == first && dy == 0 ? new Vec3(spot.x, feet.getY(), spot.z) : Vec3.atBottomCenterOf(feet);
+				}
+			}
+		}
+		return holder.position();
 	}
 
 	/** Where to stand beside the partner: on {@code side} first, then the other sides, a block up or down; else on top. */
@@ -121,15 +165,30 @@ public final class PortalTravel {
 			}
 			flights.remove(e.getKey());
 			ServerLevel there = server.getLevel(f.partner().dimension());
-			boolean still = !gone && there != null && PortalData.get(server).end(f.link().partner()).filter(f.partner()::equals).isPresent()
-					&& mayUse(player, there, f.partner().pos());
+			Vec3 arrival = f.arrival();
+			float yaw = f.yaw();
+			boolean still;
+			if (f.holder() != null) {
+				// a carried partner: still in its carrier's hand, and the landing in front of them as they are now
+				PortalFinder.Where w = gone ? null : PortalFinder.locate(server, f.link().partner());
+				still = w != null && w.state() == PortalGlobeBlockEntity.HELD && w.holder() != null && w.holder().getUUID().equals(f.holder());
+				if (still) {
+					there = (ServerLevel) w.holder().level();
+					arrival = inFront(there, w.holder());
+					yaw = w.holder().getYRot() + 180;
+					still = mayUse(player, there, BlockPos.containing(arrival));
+				}
+			} else {
+				still = !gone && there != null && PortalData.get(server).end(f.link().partner()).filter(f.partner()::equals).isPresent()
+						&& mayUse(player, there, f.partner().pos());
+			}
 			if (!still) {
 				if (player != null) {
 					callOff(player, f);
 				}
 				continue;
 			}
-			Rooms.teleport(player, new TeleportTransition(there, f.arrival(), Vec3.ZERO, f.yaw(), 0, TeleportTransition.DO_NOTHING));
+			Rooms.teleport(player, new TeleportTransition(there, arrival, Vec3.ZERO, yaw, 0, TeleportTransition.DO_NOTHING));
 		}
 	}
 
