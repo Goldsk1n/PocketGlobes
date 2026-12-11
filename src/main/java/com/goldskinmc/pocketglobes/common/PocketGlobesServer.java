@@ -23,6 +23,8 @@ public final class PocketGlobesServer {
 		SwapGesture.tick(server);
 		Swap.tick(server);
 		RoomWatch.tick(server);
+		com.goldskinmc.pocketglobes.common.sync.PortalWatch.tick(server);
+		com.goldskinmc.pocketglobes.common.portal.PortalTravel.tick(server);
 		OutsideWatch.tick(server);
 		com.goldskinmc.pocketglobes.common.sound.GlobeSounds.tick(server);
 		RoomTimes.tick(server);
@@ -31,6 +33,7 @@ public final class PocketGlobesServer {
 	/** Before the worlds are saved: swaps still placing are finished, so the save holds them whole. */
 	public static void stopping(MinecraftServer server) {
 		Swap.finishAll(server);
+		com.goldskinmc.pocketglobes.common.sync.PortalWatch.stopping(server);
 	}
 
 	public static void stopped() {
@@ -40,6 +43,8 @@ public final class PocketGlobesServer {
 		Swap.serverStopped();
 		RoomTimes.serverStopped();
 		RoomWatch.serverStopped();
+		com.goldskinmc.pocketglobes.common.sync.PortalWatch.serverStopped();
+		com.goldskinmc.pocketglobes.common.portal.PortalTravel.serverStopped();
 		OutsideWatch.serverStopped();
 		HolderIndex.clear();
 	}

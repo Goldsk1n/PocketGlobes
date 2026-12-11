@@ -41,6 +41,14 @@ public final class PocketGlobes {
 	/** The room's frame: its posts and rails, the globe's wood, as blocks (since the move to 1/16, Dec 11). */
 	public static final Ref<Block> ROOM_FRAME = new Ref<>();
 	public static final Ref<Item> GLOBE_ITEM = new Ref<>();
+	/** Portal globes (Dec 11, first slice): made in linked pairs; each shows the place round the other and leads there. */
+	public static final Ref<Block> PORTAL_GLOBE = new Ref<>();
+	public static final Ref<Item> PORTAL_GLOBE_ITEM = new Ref<>();
+	public static final Ref<BlockEntityType<com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity>> PORTAL_GLOBE_ENTITY = new Ref<>();
+	/** Which end of which pair a portal globe is. */
+	public static final Ref<DataComponentType<com.goldskinmc.pocketglobes.common.portal.PortalLink>> PORTAL = new Ref<>();
+	/** Keeps a live portal view's partner loaded and ticking while someone stands near the globe showing it ({@code PortalWatch}). */
+	public static final Ref<TicketType> PORTAL_TICKET = new Ref<>();
 	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
 	/** The room a globe item opens: only an id, never the room's contents. */
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
@@ -102,6 +110,11 @@ public final class PocketGlobes {
 		// block entities after 300 ticks (ServerLevel.emptyTime), and rooms reached only by globes would stand still
 		registrar.register(Registries.TICKET_TYPE, id("room"), () -> ROOM_TICKET.set(new TicketType(0L,
 				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("portal"), () -> PORTAL.set(DataComponentType.<com.goldskinmc.pocketglobes.common.portal.PortalLink>builder()
+				.persistent(com.goldskinmc.pocketglobes.common.portal.PortalLink.CODEC)
+				.networkSynchronized(com.goldskinmc.pocketglobes.common.portal.PortalLink.STREAM_CODEC).build()));
+		registrar.register(Registries.TICKET_TYPE, id("portal"), () -> PORTAL_TICKET.set(new TicketType(0L,
+				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
 		registrar.register(Registries.TICKET_TYPE, id("outside"), () -> OUTSIDE_TICKET.set(new TicketType(0L, TicketType.FLAG_LOADING)));
 		registrar.register(Registries.TICKET_TYPE, id("outside_simulation"), () -> OUTSIDE_SIM_TICKET.set(new TicketType(0L,
 				TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE)));
@@ -121,6 +134,13 @@ public final class PocketGlobes {
 		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new GlobeItem(GLOBE.get(),
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe"))).useBlockDescriptionPrefix().stacksTo(1))));
 		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("globe"), () -> GLOBE_ENTITY.set(new BlockEntityType<>(GlobeBlockEntity::new, Set.of(GLOBE.get()))));
+
+		block(registrar, "portal_globe", PORTAL_GLOBE, com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlock::new, BlockBehaviour.Properties.of()
+				.mapColor(MapColor.NONE).strength(0.4F, 1200.0F).sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
+		registrar.register(Registries.ITEM, id("portal_globe"), () -> PORTAL_GLOBE_ITEM.set(new net.minecraft.world.item.BlockItem(PORTAL_GLOBE.get(),
+				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("portal_globe"))).useBlockDescriptionPrefix().stacksTo(1))));
+		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("portal_globe"), () -> PORTAL_GLOBE_ENTITY.set(new BlockEntityType<>(
+				com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity::new, Set.of(PORTAL_GLOBE.get()))));
 	}
 
 	private static void block(Registrar registrar, String name, Ref<Block> ref, Function<BlockBehaviour.Properties, Block> factory,

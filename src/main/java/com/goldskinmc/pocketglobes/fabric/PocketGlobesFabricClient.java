@@ -28,6 +28,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		BlockEntityRenderers.register(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
+		BlockEntityRenderers.register(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.PortalGlobeRenderer::new);
 		// Fabric API has no event for this; its transitive access widener opens vanilla's map
 		SpecialModelRenderers.ID_MAPPER.put(RoomHolderItemRenderer.ID, RoomHolderItemRenderer.Unbaked.MAP_CODEC);
 		Payloads.onSnapshot = ClientRooms::onSnapshot;

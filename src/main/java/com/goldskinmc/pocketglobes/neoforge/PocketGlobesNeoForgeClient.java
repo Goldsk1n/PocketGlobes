@@ -54,7 +54,10 @@ public final class PocketGlobesNeoForgeClient {
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
-				event -> event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new));
+				event -> {
+					event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
+					event.registerBlockEntityRenderer(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.PortalGlobeRenderer::new);
+				});
 		modBus.addListener(RegisterSpecialModelRendererEvent.class,
 				event -> event.register(RoomHolderItemRenderer.ID, RoomHolderItemRenderer.Unbaked.MAP_CODEC));
 		NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> ClientRooms.tick());

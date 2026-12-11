@@ -215,16 +215,28 @@ public final class Payloads {
 	 * in the room ({@code arrival}, the feet, in the room's blocks from its corner) facing {@code yaw}; the server moves them in
 	 * as it ends. {@code ticks} 0 calls a flight off (the player walked away, the globe went).
 	 */
-	public record Zoom(int room, BlockPos globe, double ax, double ay, double az, float yaw, int ticks) implements CustomPacketPayload {
+	public record Zoom(int room, BlockPos globe, double ax, double ay, double az, float yaw, int ticks, java.util.Optional<Dest> dest)
+			implements CustomPacketPayload {
 		public static final Type<Zoom> TYPE = new Type<>(PocketGlobes.id("zoom"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, Zoom> CODEC = StreamCodec.composite(
 				ByteBufCodecs.VAR_INT, Zoom::room, BlockPos.STREAM_CODEC, Zoom::globe, ByteBufCodecs.DOUBLE, Zoom::ax, ByteBufCodecs.DOUBLE, Zoom::ay,
-				ByteBufCodecs.DOUBLE, Zoom::az, ByteBufCodecs.FLOAT, Zoom::yaw, ByteBufCodecs.VAR_INT, Zoom::ticks, Zoom::new);
+				ByteBufCodecs.DOUBLE, Zoom::az, ByteBufCodecs.FLOAT, Zoom::yaw, ByteBufCodecs.VAR_INT, Zoom::ticks,
+				ByteBufCodecs.optional(Dest.CODEC), Zoom::dest, Zoom::new);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {
 			return TYPE;
 		}
+	}
+
+	/**
+	 * Where a flight into a portal globe lands (Dec 11): the partner's level, and the lowest corner of the cube its miniature
+	 * shows there ({@code ax, ay, az} of the {@link Zoom} are from it). A room's flight has none: its room is the place.
+	 */
+	public record Dest(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, BlockPos origin) {
+		public static final StreamCodec<io.netty.buffer.ByteBuf, Dest> CODEC = StreamCodec.composite(
+				net.minecraft.resources.ResourceKey.streamCodec(net.minecraft.core.registries.Registries.DIMENSION), Dest::dimension,
+				BlockPos.STREAM_CODEC, Dest::origin, Dest::new);
 	}
 
 	/**

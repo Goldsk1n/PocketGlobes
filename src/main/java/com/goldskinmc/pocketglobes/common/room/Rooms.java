@@ -163,7 +163,7 @@ public final class Rooms {
 		int ticks = Transitions.of(player).inTicks;   // the player's own choice of transition
 		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ticks));
 		PocketGlobes.platform.send(player, new Payloads.Zoom(roomId, globe.pos(), arrival.x - o.getX(), arrival.y - o.getY(), arrival.z - o.getZ(),
-				side.getOpposite().toYRot(), ticks));
+				side.getOpposite().toYRot(), ticks, Optional.empty()));
 		return true;
 	}
 
@@ -184,12 +184,12 @@ public final class Rooms {
 			if (gone) {
 				flights.remove(e.getKey());
 				if (player != null) {
-					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0));
+					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0, Optional.empty()));
 				}
 			} else if (tickCount >= f.due()) {
 				flights.remove(e.getKey());
 				if (!enter(player, GlobeRef.placed(f.globe()), f.room(), f.side())) {
-					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0));
+					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0, Optional.empty()));
 				}
 			}
 		}
@@ -418,13 +418,13 @@ public final class Rooms {
 				&& level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty();
 	}
 
-	private static void teleport(ServerPlayer player, TeleportTransition transition) {
+	public static void teleport(ServerPlayer player, TeleportTransition transition) {
 		lastMove.put(player.getUUID(), player.level().getServer().getTickCount());
 		player.teleport(transition);
 		transition.newLevel().playSound(null, BlockPos.containing(transition.position()), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.4F);
 	}
 
-	private static boolean settled(ServerPlayer player) {
+	public static boolean settled(ServerPlayer player) {
 		Integer last = lastMove.get(player.getUUID());
 		return last == null || player.level().getServer().getTickCount() - last >= SETTLE_TICKS;
 	}

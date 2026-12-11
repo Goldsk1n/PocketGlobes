@@ -184,6 +184,35 @@ public final class RoomEnvServer {
 	}
 
 	/**
+	 * The look of a place, as a room's state under {@code id}, with a sky of its own so the miniature draws it: a portal globe's
+	 * view of the place round its partner (Dec 11). That world's clock and the weather where the partner stands, its biome,
+	 * its fixed sky where it has no night; inside a room, that room's.
+	 */
+	public static RoomEnvSync.State placeState(MinecraftServer server, int id, int size, ServerLevel level, BlockPos at) {
+		boolean advance = server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
+		RoomEnvData.Entry scratch = new RoomEnvData.Entry(id, new RoomClock(0, 1.0F, false), new RoomWeather());
+		RoomEnv.FixedSky fixed;
+		ResourceKey<Biome> biome = net.minecraft.world.level.biome.Biomes.PLAINS;
+		RoomEnv parent = level.dimension() == PocketGlobes.POCKET ? RoomEnvs.SERVER.at(at.getX(), at.getZ()) : null;
+		if (parent != null) {
+			scratch.clock().set(parent.clock.totalTicks());
+			scratch.clock().setRate(parent.clock.rate());
+			scratch.clock().setPaused(parent.clock.isPaused());
+			scratch.weather().follow(parent.weather.rainLevel(1.0F), parent.weather.ticksLeft() != 0, parent.weather.precipitation(),
+					parent.weather.thunder(), parent.weather.storm());
+			fixed = parent.fixed;
+			biome = parent.biome;
+		} else {
+			fixed = followWorld(server, level, at, scratch);
+			biome = level.getBiome(at).unwrapKey().orElse(biome);
+		}
+		RoomClock c = scratch.clock();
+		RoomWeather w = scratch.weather();
+		return new RoomEnvSync.State(id, size, c.totalTicks(), c.rate(), c.isPaused() || !advance, w.rainLevel(1.0F), w.precipitation(),
+				w.ticksLeft(), w.ramp(), w.thunder(), w.storm(), biome, true, fixed);
+	}
+
+	/**
 	 * A room without a sky of its own takes the time and weather of the world round its globe: that world's clock, the rain
 	 * where the globe stands, or, for a globe inside another room, that room's. Gives the fixed sky the room takes when that
 	 * world has no night (its beds never sleep: the Nether, the End), or null.
@@ -218,6 +247,14 @@ public final class RoomEnvServer {
 			level = server.overworld();
 			at = null;
 		}
+		return followWorld(server, level, at, entry);
+	}
+
+	/**
+	 * The time and weather of a place in a real world, into {@code entry}; the fixed sky that world gives (no night there),
+	 * or null.
+	 */
+	private static RoomEnv.@Nullable FixedSky followWorld(MinecraftServer server, ServerLevel level, @Nullable BlockPos at, RoomEnvData.Entry entry) {
 		// the clock of the world round the globe (the End has one of its own; a world with none, the Nether, has the
 		// overworld's), as it runs: paused or at another rate (/time pause, /time rate), so clients step the room alike
 		var clock = server.clockManager().getInstance(RoomTime.clockOf(level));

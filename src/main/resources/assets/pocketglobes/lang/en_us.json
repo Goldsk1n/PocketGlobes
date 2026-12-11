@@ -101,5 +101,9 @@
   "options.pocketglobes.transitions.full": "Full",
   "options.pocketglobes.transitions.short": "Short",
   "options.pocketglobes.transitions.none": "None",
-  "options.pocketglobes.transitions.tooltip": "How going into and out of a globe looks. Full: the camera flies in and out slowly. Short: quicker flights. None: a cut, with no flight."
+  "options.pocketglobes.transitions.tooltip": "How going into and out of a globe looks. Full: the camera flies in and out slowly. Short: quicker flights. None: a cut, with no flight.",
+  "block.pocketglobes.portal_globe": "Portal Globe",
+  "item.pocketglobes.portal_globe.end": "Portal Globe %s%s",
+  "pocketglobes.portal.no_partner": "Its partner globe is not set down anywhere",
+  "pocketglobes.portal.protected": "You may not use blocks where its partner stands"
 }

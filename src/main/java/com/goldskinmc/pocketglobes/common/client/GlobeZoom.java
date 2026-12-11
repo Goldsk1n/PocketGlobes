@@ -75,6 +75,17 @@ public final class GlobeZoom {
 
 	private static @Nullable Phase phase;
 	private static int room = -1;
+	/**
+	 * Flying into a portal globe (Dec 11): the partner's level and the corner of the cube its miniature shows, which stands
+	 * where a room's corner would. Null for a room.
+	 */
+	private static Payloads.@Nullable Dest dest;
+
+	/** The lowest corner of the place flown into: a room's, or a portal's cube. */
+	private static BlockPos placeOrigin() {
+		Payloads.Dest d = dest;
+		return d != null ? d.origin() : new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room));
+	}
 	private static BlockPos globe = BlockPos.ZERO;
 	private static @Nullable MiniatureFrame frame;
 	/** In: where the flight starts (the player's eyes) and ends (in the miniature). Out: the other way round. */
@@ -202,6 +213,9 @@ public final class GlobeZoom {
 		if (ClientOptions.transitions() == Transitions.NONE) {
 			// no flight: the player's own view until the move, crossfaded into the room, its blocks covered till built
 			begin(Phase.CUT_IN, z.room(), z.globe(), f, m, 0);
+			dest = z.dest().orElse(null);
+			BlockPos o = placeOrigin();
+			arrivalEye = new Vec3(o.getX() + z.ax(), o.getY() + z.ay() + player.getEyeHeight(), o.getZ() + z.az());
 			lastFlight = "cut";
 			flightNanos = System.nanoTime();
 			return;
@@ -209,8 +223,10 @@ public final class GlobeZoom {
 		double eye = player.getEyeHeight();
 		Camera camera = mc.gameRenderer.mainCamera();
 		begin(Phase.FLY, z.room(), z.globe(), f, m, z.ticks());
+		dest = z.dest().orElse(null);
 		smallEye = miniature(new Vec3(z.ax(), z.ay() + eye, z.az()));
-		arrivalEye = new Vec3(RoomLayout.originX(z.room()) + z.ax(), RoomLayout.FLOOR_Y + z.ay() + eye, RoomLayout.originZ(z.room()) + z.az());
+		BlockPos o = placeOrigin();
+		arrivalEye = new Vec3(o.getX() + z.ax(), o.getY() + z.ay() + eye, o.getZ() + z.az());
 		bigEye = camera.position();
 		startYaw = camera.yRot();
 		startPitch = camera.xRot();
@@ -233,6 +249,7 @@ public final class GlobeZoom {
 		}
 		phase = Phase.THROUGH;
 		room = aim.room();
+		dest = null;
 		throughAim = aim;
 		throughFrom = eye;
 		Vec3 along = glass.subtract(eye);
@@ -347,6 +364,7 @@ public final class GlobeZoom {
 		}
 		phase = p;
 		room = r;
+		dest = null;
 		globe = g;
 		frame = f;
 		miniScale = m;
@@ -382,6 +400,11 @@ public final class GlobeZoom {
 	 */
 	private static boolean inRoom(Minecraft mc) {
 		LocalPlayer player = mc.player;
+		Payloads.Dest d = dest;
+		if (d != null) {
+			// through a portal: set down beside its partner, which may be in this very level, even near
+			return mc.level != null && player != null && mc.level.dimension() == d.dimension() && player.getEyePosition().distanceTo(arrivalEye) < 1.5;
+		}
 		return mc.level != null && mc.level.dimension() == PocketGlobes.POCKET && player != null
 				&& RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room;
 	}
@@ -619,11 +642,12 @@ public final class GlobeZoom {
 		if (p == Phase.COVER) {
 			RoomSnapshot snapshot = ClientRooms.snapshot(room);
 			int size = snapshot == null ? RoomLayout.SIZE : snapshot.size();
-			if (!chunkSeen && mc.level.getChunkSource().hasChunk(RoomLayout.originX(room) >> 4, RoomLayout.originZ(room) >> 4)) {
+			BlockPos o = placeOrigin();
+			if (!chunkSeen && mc.level.getChunkSource().hasChunk(o.getX() >> 4, o.getZ() >> 4)) {
 				chunkSeen = true;
 				lastFlight += " chunk@" + (now - flightNanos) / 1_000_000;
 			}
-			if (readyNanos == 0 && drawn(new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)), size, fade)) {
+			if (readyNanos == 0 && drawn(o, size, fade)) {
 				readyNanos = now;
 				lastFlight += " built@" + (now - flightNanos) / 1_000_000;
 			}
@@ -741,6 +765,7 @@ public final class GlobeZoom {
 		}
 		phase = null;
 		room = -1;
+		dest = null;
 		throughAim = null;
 		heldOut = null;
 		outPending = false;
@@ -767,7 +792,8 @@ public final class GlobeZoom {
 			if ((p == Phase.ARRIVE || p == Phase.COVER) && inRoom) {
 				RoomMesh mesh = ClientRooms.mesh(room);
 				if (mesh != null) {
-					at(pose, RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
+					BlockPos o = placeOrigin();
+					at(pose, o.getX() - cam.x, o.getY() - cam.y, o.getZ() - cam.z);
 					MiniatureRenderer.submitBlocks(mesh, pose, collector, true);
 					pose.popPose();
 				}

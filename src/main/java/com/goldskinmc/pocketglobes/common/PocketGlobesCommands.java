@@ -36,6 +36,7 @@ public final class PocketGlobesCommands {
 		dispatcher.register(Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(1, 64)).executes(PocketGlobesCommands::give))
 						.executes(c -> give(c, RoomLayout.SIZE)))
+				.then(Commands.literal("portal").executes(PocketGlobesCommands::portal))
 				.then(RoomEnvCommands.room()).then(RoomEnvCommands.shake())
 				.then(Commands.literal("leave").executes(c -> {
 					ServerPlayer player = c.getSource().getPlayerOrException();
@@ -191,6 +192,23 @@ public final class PocketGlobesCommands {
 		player.getInventory().add(stack);
 		c.getSource().sendSuccess(() -> Component.literal("globe for room " + room.id() + " (" + size + "³)"), false);
 		return room.id();
+	}
+
+	/** A linked pair of portal globes (no recipe yet, Dec 11): each shows the place round the other once both are set down. */
+	private static int portal(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		ServerPlayer player = c.getSource().getPlayerOrException();
+		int pair = com.goldskinmc.pocketglobes.common.portal.PortalData.get(c.getSource().getServer()).create(player.getUUID());
+		for (int side = 0; side < 2; side++) {
+			ItemStack stack = new ItemStack(PocketGlobes.PORTAL_GLOBE_ITEM.get());
+			stack.set(PocketGlobes.PORTAL.get(), new com.goldskinmc.pocketglobes.common.portal.PortalLink(pair, side));
+			stack.set(net.minecraft.core.component.DataComponents.ITEM_NAME,
+					Component.translatable("item.pocketglobes.portal_globe.end", pair, side == 0 ? "A" : "B"));
+			if (!player.getInventory().add(stack)) {
+				player.spawnAtLocation(c.getSource().getLevel(), stack);
+			}
+		}
+		c.getSource().sendSuccess(() -> Component.literal("portal pair " + pair), false);
+		return pair;
 	}
 
 	private PocketGlobesCommands() {

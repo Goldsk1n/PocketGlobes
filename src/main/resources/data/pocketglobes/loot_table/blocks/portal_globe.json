@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "modifier": {
+            "type": "minecraft:copy_components",
+            "include": [
+              "pocketglobes:portal",
+              "minecraft:item_name"
+            ],
+            "source": "block_entity"
+          },
+          "name": "pocketglobes:portal_globe"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "pocketglobes:blocks/portal_globe"
+}
