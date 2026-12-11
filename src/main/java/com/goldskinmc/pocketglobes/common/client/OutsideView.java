@@ -324,6 +324,7 @@ public final class OutsideView {
 				pose.rotateDegrees(Axis.YP, turn);
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
+			MiniatureGpu.deferTranslucent();
 			MiniatureRenderer.submitBlocks(mesh, pose, collector, false, true);
 			submitGlobes(v, pose, collector, camera);
 			Payloads.Outside outer = beyond(v.room());
@@ -341,7 +342,9 @@ public final class OutsideView {
 			submitEntities(v, pose, collector, camera);
 			SnapshotBlockEntities.submit(v.area(), standIn(v.room()), pose, collector, camera);
 			pose.popPose();
+			MiniatureGpu.flushDeferred(collector);
 		} catch (Throwable e) {
+			MiniatureGpu.flushDeferred(collector);
 			PocketGlobes.LOG.error("drawing the outside of room {} failed; dropped", v.room(), e);
 			clear();
 			MiniatureRenderer.restore(pose, mark);

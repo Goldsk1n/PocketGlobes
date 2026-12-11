@@ -60,7 +60,12 @@ public final class MiniatureGpu {
 				for (int i = 0; i < sections.length; i++) {
 					RoomMesh.Layer data = sections[i].layer(layer);
 					if (data != null && data.vertices() > 0) {
-						out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer), !early && layer == ChunkSectionLayer.TRANSLUCENT);
+						var node = new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer);
+						if (deferred != null && layer == ChunkSectionLayer.TRANSLUCENT) {
+							deferred.add(node);
+						} else {
+							out.submit(collector, node, !early && layer == ChunkSectionLayer.TRANSLUCENT);
+						}
 					}
 				}
 			}
@@ -68,6 +73,34 @@ public final class MiniatureGpu {
 		} catch (Throwable e) {
 			fail("Submitting", e);
 			return false;
+		}
+	}
+
+	/** While the outside view is submitted: the translucent layers held back, in the order they came. */
+	private static java.util.@Nullable List<MiniatureFeatureRenderer.Submit> deferred;
+
+	/**
+	 * Holds back every translucent layer submitted from now on (the world round a globe seen from inside its room, and the
+	 * rooms in the globes standing in it) until {@link #flushDeferred}: drawn with the solid ones as they came, a giant globe's
+	 * glass, written before the room drawn inside it, hid that room (owner, Dec 11: other globes showed empty glass).
+	 */
+	static void deferTranslucent() {
+		deferred = new java.util.ArrayList<>();
+	}
+
+	/**
+	 * Submits the held-back translucent layers after everything solid, before the level's own translucent blocks (the room's
+	 * glass walls, which would cut them away), innermost first: a room's water before the glass of the globe it is in.
+	 */
+	static void flushDeferred(SubmitNodeCollector collector) {
+		var held = deferred;
+		deferred = null;
+		Submitter out = submitter;
+		if (held == null || out == null) {
+			return;
+		}
+		for (int i = held.size() - 1; i >= 0; i--) {
+			out.submit(collector, held.get(i), false);
 		}
 	}
 
