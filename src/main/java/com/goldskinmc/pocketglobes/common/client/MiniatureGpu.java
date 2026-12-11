@@ -39,6 +39,16 @@ public final class MiniatureGpu {
 
 	/** Submits the room's blocks under the pose (room-local blocks); false when the old way must draw them. */
 	static boolean submit(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector) {
+		return submit(mesh, pose, collector, false);
+	}
+
+	/**
+	 * As {@link #submit(RoomMesh, PoseStack, SubmitNodeCollector)}; with {@code early} the translucent layer goes with the
+	 * solid ones, drawn before the level's own translucent blocks: the world round a globe seen from inside its room is all
+	 * behind the room's glass walls, which write depth as translucent blocks do, and drawn after them its glass, panes and
+	 * water were cut away (owner, Dec 11). Every solid and cutout layer is submitted before any translucent one.
+	 */
+	static boolean submit(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean early) {
 		Submitter out = submitter;
 		if (!active() || out == null) {
 			return false;
@@ -46,11 +56,11 @@ public final class MiniatureGpu {
 		try {
 			Matrix4f matrix = new Matrix4f(pose.last().pose());
 			RoomMesh.Section[] sections = mesh.sections();
-			for (int i = 0; i < sections.length; i++) {
-				for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+				for (int i = 0; i < sections.length; i++) {
 					RoomMesh.Layer data = sections[i].layer(layer);
 					if (data != null && data.vertices() > 0) {
-						out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer), layer == ChunkSectionLayer.TRANSLUCENT);
+						out.submit(collector, new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer), !early && layer == ChunkSectionLayer.TRANSLUCENT);
 					}
 				}
 			}

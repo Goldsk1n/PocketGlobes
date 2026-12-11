@@ -177,7 +177,12 @@ public final class MiniatureRenderer {
 	 * mesh's corner in its own blocks, which shows once the fog is near: flying into a globe).
 	 */
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact) {
-		if (exact || !MiniatureGpu.submit(mesh, pose, collector)) {
+		submitBlocks(mesh, pose, collector, exact, false);
+	}
+
+	/** As above; {@code early}: translucent faces drawn before the level's own (see {@link MiniatureGpu#submit}). */
+	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact, boolean early) {
+		if (exact || !MiniatureGpu.submit(mesh, pose, collector, early)) {
 			// the old way: every vertex written again this frame
 			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);

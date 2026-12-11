@@ -32,7 +32,15 @@ public final class OutsideView {
 	/** The outside {@link #mesh} was baked from, drawn until the next bake is done. */
 	private static Payloads.@Nullable Outside drawn;
 	private static @Nullable RoomMesh mesh;
-	private static @Nullable CompletableFuture<@Nullable RoomMesh> baking;
+	/**
+	 * The globe's own block alone, in the area's blocks, or null (a held globe): {@link #mesh} leaves it out, since from inside
+	 * the room its model drawn giant falls exactly on the room's own frame and glass and fought them (owner, Dec 11); flying
+	 * out, it stands in for the globe until its chunk is drawn.
+	 */
+	private static @Nullable RoomMesh globeMesh;
+	private record Baked(RoomMesh world, @Nullable RoomMesh globe) {
+	}
+	private static @Nullable CompletableFuture<@Nullable Baked> baking;
 	private static Payloads.@Nullable Outside bakingFor;
 	/** A held globe's corner: where it was drawn when the latest move came, that move, and when it came; its turn likewise. */
 	private static @Nullable Vec3 moveFrom, moveTo;
@@ -112,15 +120,21 @@ public final class OutsideView {
 		view = payload;
 		if (before != null && before.room() != payload.room()) {
 			mesh = null;
+			globeMesh = null;
 			drawn = null;
 			moveFrom = moveTo = null;
 			ClientRooms.dropEntities(standIn(before.room()));
 			entityOrigin = null;
 		}
-		RoomMesh keep = drawn != null && drawn.min().equals(payload.min()) ? mesh : null;
-		var bake = RoomMesh.prepare(payload.area().withRoom(standIn(payload.room())), keep, payload.min());
+		boolean same = drawn != null && drawn.min().equals(payload.min());
+		var area = payload.area().withRoom(standIn(payload.room()));
+		int c = area.size() / 2;
+		boolean placed = !payload.held() && RoomHolderBlock.frameOf(area.state(c, c, c)) != null;
+		int cell = area.index(c, c, c);
+		var world = RoomMesh.prepare(placed ? area.split(cell, false) : area, same ? mesh : null, payload.min());
+		var globe = placed ? RoomMesh.prepare(area.split(cell, true), same ? globeMesh : null, payload.min()) : null;
 		bakingFor = payload;
-		baking = CompletableFuture.supplyAsync(bake, Util.backgroundExecutor()).exceptionally(e -> {
+		baking = CompletableFuture.supplyAsync(() -> new Baked(world.get(), globe == null ? null : globe.get()), Util.backgroundExecutor()).exceptionally(e -> {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
 			return null;
 		});
@@ -210,7 +224,18 @@ public final class OutsideView {
 			}
 		}
 		Vec3 c = corner();
-		return "room " + v.room() + " size " + area.size() + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
+		StringBuilder layers = new StringBuilder();
+		if (m != null) {
+			for (var layer : net.minecraft.client.renderer.chunk.ChunkSectionLayer.values()) {
+				int q = 0;
+				for (RoomMesh.Section section : m.sections()) {
+					RoomMesh.Layer data = section.layer(layer);
+					q += data == null ? 0 : data.vertices() / 4;
+				}
+				layers.append(' ').append(layer.name().toLowerCase(java.util.Locale.ROOT)).append('=').append(q);
+			}
+		}
+		return "room " + v.room() + " size " + area.size() + " layers" + layers + " quads " + (m == null ? -1 : m.quads()) + " cells " + n + (v.held() ? " held "
 				+ (c == null ? "-" : String.format(java.util.Locale.ROOT, "%.2f,%.2f,%.2f", c.x, c.y, c.z)) + " min " + v.min().toShortString()
 				+ String.format(java.util.Locale.ROOT, " yaw %.1f to %.1f", c == null ? 0 : yaw(), yawTo) : "");
 	}
@@ -225,6 +250,7 @@ public final class OutsideView {
 		beyondFor = -1;
 		drawn = null;
 		mesh = null;
+		globeMesh = null;
 		baking = null;
 		bakingFor = null;
 		moveFrom = moveTo = null;
@@ -242,6 +268,11 @@ public final class OutsideView {
 		return drawnFor(room) == null ? null : mesh;
 	}
 
+	/** The globe's own block alone, baked as {@link #meshFor} is (it leaves it out), or null. */
+	static @Nullable RoomMesh globeMeshFor(int room) {
+		return drawnFor(room) == null ? null : globeMesh;
+	}
+
 	/** Draws the outside while the camera is in the room it belongs to. The pose stack is the world's. */
 	/** For tests: the outside left undrawn. */
 	public static boolean off;
@@ -252,12 +283,13 @@ public final class OutsideView {
 			return;
 		}
 		if (baking != null && baking.isDone()) {
-			RoomMesh baked = baking.getNow(null);
+			Baked baked = baking.getNow(null);
 			if (baked != null && bakingFor != null && view != null && bakingFor.room() == view.room()) {
 				int c = bakingFor.area().size() / 2;
 				MiniatureFrame f = bakingFor.held() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(bakingFor.area().state(c, c, c));
-				baked.worldScale = bakingFor.size() / (f == null ? MiniatureFrame.GLOBE : f).roomWidth();   // drawn giant, fogged as the world
-				mesh = baked;
+				baked.world().worldScale = bakingFor.size() / (f == null ? MiniatureFrame.GLOBE : f).roomWidth();   // drawn giant, fogged as the world
+				mesh = baked.world();
+				globeMesh = baked.globe();
 				drawn = bakingFor;
 			}
 			baking = null;
@@ -292,7 +324,7 @@ public final class OutsideView {
 				pose.rotateDegrees(Axis.YP, turn);
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
-			MiniatureRenderer.submitBlocks(mesh, pose, collector);
+			MiniatureRenderer.submitBlocks(mesh, pose, collector, false, true);
 			submitGlobes(v, pose, collector, camera);
 			Payloads.Outside outer = beyond(v.room());
 			if (outer != null) {

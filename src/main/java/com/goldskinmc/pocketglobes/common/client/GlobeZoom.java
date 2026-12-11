@@ -843,6 +843,13 @@ public final class GlobeZoom {
 					MiniatureRenderer.submitBlocks(world, pose, collector, true);
 					pose.popPose();
 				}
+				RoomMesh globeAlone = OutsideView.globeMeshFor(room);
+				if (!globeBack && around != null && globeAlone != null) {
+					// the outside leaves the globe's own block out (see OutsideView); its frame and glass until its chunk is drawn
+					at(pose, around.min().getX() - cam.x, around.min().getY() - cam.y, around.min().getZ() - cam.z);
+					MiniatureRenderer.submitBlocks(globeAlone, pose, collector, true);
+					pose.popPose();
+				}
 				if (!globeBack && frame != null) {
 					at(pose, globe.getX() - cam.x, globe.getY() - cam.y, globe.getZ() - cam.z);
 					MiniatureRenderer.submit(room, frame, pose, collector, camera);

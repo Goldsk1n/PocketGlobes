@@ -76,6 +76,25 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		return true;
 	}
 
+	/**
+	 * The same blocks with one cell made air, or ({@code only}) with every other cell made air; light and the rest kept. The
+	 * world round a globe is baked without the globe's own block for the view from inside its room, whose real frame and
+	 * glass stand exactly where that block's model is drawn giant (owner, Dec 11: they fought), and that block alone apart.
+	 */
+	public RoomSnapshot split(int cell, boolean only) {
+		List<BlockState> p = new ArrayList<>(palette);
+		int air = p.indexOf(net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+		if (air < 0) {
+			air = p.size();
+			p.add(net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+		}
+		int[] c = new int[cells.length];
+		for (int i = 0; i < c.length; i++) {
+			c[i] = (i == cell) != only ? air : cells[i];
+		}
+		return new RoomSnapshot(room, size, version, p, c, light, holderCells, holderRooms, dataCells, data);
+	}
+
 	public RoomSnapshot withVersion(int version) {
 		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
 	}
