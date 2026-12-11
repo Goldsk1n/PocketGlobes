@@ -66,6 +66,12 @@ public final class MiniatureSky {
 	 * How much of a room's own sky shows: 1 with one, 0 following the world's; easing between over a second when it
 	 * changes. A room first seen starts where it is. Render thread.
 	 */
+	/** Whether the room keeps a sky of its own now, without moving its fade on. */
+	public static boolean ownSkyNow(int room) {
+		RoomEnv env = ClientRoomEnvs.get(room);
+		return env != null && env.ownSky;
+	}
+
 	public static float ownSky(int room) {
 		RoomEnv env = ClientRoomEnvs.get(room);
 		float target = env != null && env.ownSky ? 1 : 0;
@@ -123,14 +129,73 @@ public final class MiniatureSky {
 		});
 	}
 
+	/**
+	 * Behind an inventory icon of a room that follows the world's sky (owner, Dec 11): the sky the viewer stands under now, so
+	 * the icon reads as the globe does in the hand, where the world shows through its clear glass; the slot's dark background
+	 * showed through instead. {@code amount} is how far the room does not keep a sky of its own (1 - {@link #ownSky}).
+	 */
+	public static void submitViewerSky(MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float amount) {
+		Minecraft mc = Minecraft.getInstance();
+		if (amount <= 0 || mc.level == null) {
+			return;
+		}
+		Vec3 at = mc.gameRenderer.mainCamera().position();
+		var system = mc.level.environmentAttributes();
+		Vector3fc sky = system.getValue(EnvironmentAttributes.SKY_COLOR, at, null);
+		Vector4fc sunrise = system.getValue(EnvironmentAttributes.SUNRISE_SUNSET_COLOR, at, null);
+		float sunAngle = system.getValue(EnvironmentAttributes.SUN_ANGLE, at, null) * Mth.DEG_TO_RAD;
+		float moonAngle = system.getValue(EnvironmentAttributes.MOON_ANGLE, at, null) * Mth.DEG_TO_RAD;
+		float stars = system.getValue(EnvironmentAttributes.STAR_BRIGHTNESS, at, null);
+		float rain = mc.level.getRainLevel(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+		collector.submitCustomGeometry(pose, amount < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
+			alpha = amount;
+			backdrop(f, p, out, sky, sunrise, sunAngle, true);
+			if (stars > 0) {
+				stars(f, p, out, sky, stars * (1 - rain));
+			}
+			body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
+			body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+		});
+	}
+
+	/** Whether a face with this normal (holder space) turns towards the viewer once drawn: its normal's z on screen. */
+	private static boolean facesViewer(PoseStack.Pose p, float nx, float ny, float nz) {
+		return p.transformNormal(nx, ny, nz, new Vector3f()).z() > 0;
+	}
+
+	/** The viewer's sky colour, coarsely, so a cached inventory icon is drawn again as the day goes on. */
+	public static int viewerSkyKey() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) {
+			return 0;
+		}
+		Vector3fc sky = mc.level.environmentAttributes().getValue(EnvironmentAttributes.SKY_COLOR, mc.gameRenderer.mainCamera().position(), null);
+		return (int) (sky.x() * 15) << 8 | (int) (sky.y() * 15) << 4 | (int) (sky.z() * 15);
+	}
+
 	/** The five inner faces of the sky box, each turned inward, so from outside only the far ones draw (culled). */
 	private static void backdrop(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle) {
+		backdrop(f, p, out, sky, sunrise, sunAngle, false);
+	}
+
+	/** As above; {@code allWalls} writes all five and leaves the turned-away ones to the GPU (an inventory icon has no eye). */
+	private static void backdrop(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector4fc sunrise, float sunAngle,
+			boolean allWalls) {
 		float minX = f.skyMinX(), maxX = f.skyMaxX(), minZ = f.skyMinZ(), maxZ = f.skyMaxZ(), bottom = f.skyBottom(), top = f.skyTop();
 		float side = Mth.sin(sunAngle) > 0 ? -1 : 1;   // the sun's direction is (-sin, cos, 0): it sets in the west
 		// The walls turned away from the camera are culled by the GPU: not written at all (poses are camera-relative, so
 		// the camera is the pose's origin). From outside, two or three of the five are left.
 		Vector3f eye = new Matrix4f(p.pose()).invert().transformPosition(new Vector3f());
 		boolean north = eye.z > minZ, south = eye.z < maxZ, west = eye.x > minX, east = eye.x < maxX, up = eye.y < top;
+		if (allWalls) {
+			// an inventory icon is drawn flat (orthographic) and may be mirrored: a wall shows when its inward face turns to the
+			// viewer on screen, whatever the eye's place
+			north = facesViewer(p, 0, 0, 1);
+			south = facesViewer(p, 0, 0, -1);
+			west = facesViewer(p, 1, 0, 0);
+			east = facesViewer(p, -1, 0, 0);
+			up = facesViewer(p, 0, -1, 0);
+		}
 		for (int i = 0; i < GRID; i++) {
 			for (int j = 0; j < GRID; j++) {
 				float a0 = (float) i / GRID, a1 = (float) (i + 1) / GRID, b0 = (float) j / GRID, b1 = (float) (j + 1) / GRID;

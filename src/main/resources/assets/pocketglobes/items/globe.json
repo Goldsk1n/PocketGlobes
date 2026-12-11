@@ -1,18 +1,44 @@
 {
   "model": {
-    "type": "minecraft:composite",
-    "models": [
+    "type": "minecraft:select",
+    "property": "minecraft:display_context",
+    "cases": [
       {
-        "type": "minecraft:model",
-        "model": "pocketglobes:block/globe"
-      },
-      {
-        "type": "minecraft:special",
-        "base": "pocketglobes:block/globe",
+        "when": "gui",
         "model": {
-          "type": "pocketglobes:globe"
+          "type": "minecraft:composite",
+          "models": [
+            {
+              "type": "minecraft:model",
+              "model": "pocketglobes:block/globe"
+            },
+            {
+              "type": "minecraft:special",
+              "base": "pocketglobes:block/globe",
+              "model": {
+                "type": "pocketglobes:globe",
+                "backdrop": true
+              }
+            }
+          ]
         }
       }
-    ]
+    ],
+    "fallback": {
+      "type": "minecraft:composite",
+      "models": [
+        {
+          "type": "minecraft:model",
+          "model": "pocketglobes:block/globe"
+        },
+        {
+          "type": "minecraft:special",
+          "base": "pocketglobes:block/globe",
+          "model": {
+            "type": "pocketglobes:globe"
+          }
+        }
+      ]
+    }
   }
 }

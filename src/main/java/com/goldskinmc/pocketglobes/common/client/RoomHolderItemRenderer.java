@@ -26,15 +26,23 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHolderItemRenderer.Room> {
 	private final MiniatureFrame frame;
+	/** Set for inventory icons: the viewer's sky behind a room that has none of its own ({@link MiniatureSky#submitViewerSky}). */
+	private final boolean backdrop;
+	/** For comparisons: {@code -Dpocketglobes.iconBackdrop=false} leaves the backdrop out. */
+	private static final boolean BACKDROP_ON = !"false".equals(System.getProperty("pocketglobes.iconBackdrop"));
 
-	RoomHolderItemRenderer(MiniatureFrame frame) {
+	RoomHolderItemRenderer(MiniatureFrame frame, boolean backdrop) {
 		this.frame = frame;
+		this.backdrop = backdrop;
 	}
 
 	public static final Identifier ID = PocketGlobes.id("globe");
 
-	/** The room to draw, and its snapshot's version, so the inventory's cached icon is drawn again when the room changes. */
-	public record Room(int id, int version) {
+	/**
+	 * The room to draw, and its snapshot's version, so the inventory's cached icon is drawn again when the room changes; for
+	 * an icon with a backdrop also whether the room keeps its own sky and the viewer's sky colour, coarsely.
+	 */
+	public record Room(int id, int version, int sky) {
 	}
 
 	@Override
@@ -44,7 +52,8 @@ public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHo
 			return null;
 		}
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
-		return new Room(room, snapshot == null ? -1 : snapshot.version());
+		int sky = !backdrop ? 0 : MiniatureSky.ownSkyNow(room) ? -1 : MiniatureSky.viewerSkyKey();
+		return new Room(room, snapshot == null ? -1 : snapshot.version(), sky);
 	}
 
 	@Override
@@ -52,6 +61,9 @@ public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHo
 			boolean hasFoil, int outlineColor) {
 		if (room != null) {
 			var camera = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+			if (backdrop && BACKDROP_ON && !MiniatureSky.ownSkyNow(room.id())) {
+				MiniatureSky.submitViewerSky(frame, pose, collector, 1);
+			}
 			MiniatureRenderer.submit(room.id(), frame, pose, collector, camera);
 		}
 	}
@@ -73,15 +85,16 @@ public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHo
 	 * The renderer's type in item definitions: {@code "type": "pocketglobes:globe"}, with {@code "block"} naming the holder
 	 * block whose frame it draws in (the globe when left out).
 	 */
-	public record Unbaked(Block block) implements SpecialModelRenderer.Unbaked<Room> {
+	public record Unbaked(Block block, boolean backdrop) implements SpecialModelRenderer.Unbaked<Room> {
 		public static final MapCodec<Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
-				BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("block").forGetter(u -> java.util.Optional.of(u.block)))
-				.apply(i, block -> new Unbaked(block.orElseGet(PocketGlobes.GLOBE::get))));
+				BuiltInRegistries.BLOCK.byNameCodec().optionalFieldOf("block").forGetter(u -> java.util.Optional.of(u.block)),
+				com.mojang.serialization.Codec.BOOL.optionalFieldOf("backdrop", false).forGetter(Unbaked::backdrop))
+				.apply(i, (block, backdrop) -> new Unbaked(block.orElseGet(PocketGlobes.GLOBE::get), backdrop)));
 
 		@Override
 		public SpecialModelRenderer<Room> bake(SpecialModelRenderer.BakingContext context) {
 			MiniatureFrame frame = RoomHolderBlock.frameOf(block.defaultBlockState());
-			return new RoomHolderItemRenderer(frame != null ? frame : MiniatureFrame.GLOBE);
+			return new RoomHolderItemRenderer(frame != null ? frame : MiniatureFrame.GLOBE, backdrop);
 		}
 
 		@Override
