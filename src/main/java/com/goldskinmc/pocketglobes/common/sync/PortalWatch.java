@@ -109,7 +109,6 @@ public final class PortalWatch {
 		}
 		// what each player sees (with the owner's rule), the views inside those as deep as miniatures draw, and the ends near
 		// enough to be live
-		boolean ownerOnly = ServerConfig.portalViewsOwnerOnly();
 		Map<Integer, Double> wanted = new HashMap<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			Set<Integer> sees = new HashSet<>();
@@ -117,7 +116,7 @@ public final class PortalWatch {
 			for (PortalGlobeBlockEntity end : PortalGlobeBlockEntity.LOADED) {
 				PortalLink link = end.link();
 				if (end.isRemoved() || link == null || end.getLevel() != player.level() || !cubeOf.containsKey(link.view())
-						|| ownerOnly && !mayView(data, link, player)) {
+						|| !Portals.mayAccess(server, link, player)) {
 					continue;
 				}
 				double d = Math.sqrt(end.getBlockPos().distToCenterSqr(player.position()));
@@ -138,7 +137,7 @@ public final class PortalWatch {
 					continue;
 				}
 				for (int inner : snap.holderRooms()) {
-					if (!PortalLink.isView(inner) || sees.contains(inner) || ownerOnly && !mayView(data, PortalLink.ofView(inner), player)) {
+					if (!PortalLink.isView(inner) || sees.contains(inner) || !Portals.mayAccess(server, PortalLink.ofView(inner), player)) {
 						continue;
 					}
 					if (resolve(server, inner, cubeOf, partnerOf).place() != null && cubeOf.containsKey(inner)) {
@@ -258,11 +257,6 @@ public final class PortalWatch {
 			centres.remove(view);
 		}
 		return w;
-	}
-
-	/** Whether a player may see through this end: with {@code portal_views=owner}, only the pair's owner. */
-	private static boolean mayView(PortalData data, PortalLink link, ServerPlayer player) {
-		return data.owner(link.pair()).map(player.getUUID()::equals).orElse(false);
 	}
 
 	/**

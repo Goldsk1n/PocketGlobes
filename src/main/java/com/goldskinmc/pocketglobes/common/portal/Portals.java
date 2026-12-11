@@ -1,7 +1,10 @@
 package com.goldskinmc.pocketglobes.common.portal;
 
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.settings.ServerConfig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * The cube of world a portal globe shows: a room's size (14), at the same 1/16, round its partner. The partner sits a little
@@ -22,5 +25,15 @@ public final class Portals {
 	}
 
 	private Portals() {
+	}
+
+	/**
+	 * Whether a player may use a pair at all, seeing through its globes and going through them: with
+	 * {@code portal_views=owner}, only the player who made the pair (Dec 11: one access rule, so an empty glass never takes
+	 * anyone anywhere).
+	 */
+	public static boolean mayAccess(MinecraftServer server, PortalLink link, ServerPlayer player) {
+		return !ServerConfig.portalViewsOwnerOnly()
+				|| PortalData.get(server).owner(link.pair()).map(player.getUUID()::equals).orElse(false);
 	}
 }

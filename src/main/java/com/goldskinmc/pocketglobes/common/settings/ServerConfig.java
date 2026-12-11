@@ -61,7 +61,7 @@ public final class ServerConfig {
 		return roomsRunFromInside;
 	}
 
-	/** Whether only a portal pair's owner sees through its globes (Dec 11; off by default: everyone sees). */
+	/** Whether only a portal pair's owner sees through its globes and goes through them (Dec 11; off by default: everyone). */
 	public static boolean portalViewsOwnerOnly() {
 		refresh();
 		return portalViewsOwnerOnly;
@@ -183,8 +183,8 @@ public final class ServerConfig {
 					# nearest first. Their own room always runs; the rooms inside those globes' rooms do not. 0: none.
 					rooms_run_from_inside=8
 
-					# Who sees the place round a portal globe's partner through it: everyone, or owner (only the player who made
-					# the pair). Others see empty glass. Going through is not limited by it: that needs leave to use blocks there.
+					# Who may use portal globes: everyone, or owner (only the player who made the pair). Others see empty glass
+					# and cannot go through. Going through also needs leave to use blocks where the partner is.
 					portal_views=everyone
 
 					# Whether a portal globe's view keeps the place round its partner running while someone stands within 16

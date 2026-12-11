@@ -46,6 +46,11 @@ public final class PortalTravel {
 		if (link == null || flights.containsKey(player.getUUID()) || !Rooms.settled(player)) {
 			return;
 		}
+		if (!Portals.mayAccess(server, link, player)) {
+			// an empty glass to this player: it takes them nowhere
+			refuse(player, "pocketglobes.portal.owner_only");
+			return;
+		}
 		PortalFinder.Where where = PortalFinder.locate(server, link.partner());
 		if (where.state() == PortalGlobeBlockEntity.AWAY) {
 			refuse(player, "pocketglobes.portal.away");
@@ -181,6 +186,9 @@ public final class PortalTravel {
 			} else {
 				still = !gone && there != null && PortalData.get(server).end(f.link().partner()).filter(f.partner()::equals).isPresent()
 						&& mayUse(player, there, f.partner().pos());
+			}
+			if (still && player != null && !Portals.mayAccess(server, f.link(), player)) {
+				still = false;   // the rule changed during the flight
 			}
 			if (!still) {
 				if (player != null) {
