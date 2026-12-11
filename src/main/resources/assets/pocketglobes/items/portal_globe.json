@@ -1,6 +1,46 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "pocketglobes:block/portal_globe"
+    "type": "minecraft:select",
+    "property": "minecraft:display_context",
+    "cases": [
+      {
+        "when": "gui",
+        "model": {
+          "type": "minecraft:composite",
+          "models": [
+            {
+              "type": "minecraft:model",
+              "model": "pocketglobes:block/portal_globe"
+            },
+            {
+              "type": "minecraft:special",
+              "base": "pocketglobes:block/portal_globe",
+              "model": {
+                "type": "pocketglobes:globe",
+                "block": "pocketglobes:portal_globe",
+                "backdrop": true
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:composite",
+      "models": [
+        {
+          "type": "minecraft:model",
+          "model": "pocketglobes:block/portal_globe"
+        },
+        {
+          "type": "minecraft:special",
+          "base": "pocketglobes:block/portal_globe",
+          "model": {
+            "type": "pocketglobes:globe",
+            "block": "pocketglobes:portal_globe"
+          }
+        }
+      ]
+    }
   }
 }

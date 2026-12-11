@@ -93,6 +93,28 @@ public final class PortalWatch {
 		}
 	}
 
+	/** The portal ends carried within sight of the player, by their nearest distance: hands, armour stands, item frames. */
+	private static Map<PortalLink, Double> carried(ServerPlayer player) {
+		Map<PortalLink, Double> out = new HashMap<>();
+		var box = player.getBoundingBox().inflate(RoomWatch.RANGE);
+		for (Entity e : player.level().getEntities((Entity) null, box,
+				e -> e instanceof net.minecraft.world.entity.LivingEntity || e instanceof net.minecraft.world.entity.decoration.ItemFrame)) {
+			double d = e.distanceTo(player);
+			if (d > RoomWatch.RANGE) {
+				continue;
+			}
+			List<net.minecraft.world.item.ItemStack> stacks = e instanceof net.minecraft.world.entity.decoration.ItemFrame frame ? List.of(frame.getItem())
+					: List.of(((net.minecraft.world.entity.LivingEntity) e).getMainHandItem(), ((net.minecraft.world.entity.LivingEntity) e).getOffhandItem());
+			for (var stack : stacks) {
+				PortalLink link = stack.get(PocketGlobes.PORTAL.get());
+				if (link != null) {
+					out.merge(link, d, Math::min);
+				}
+			}
+		}
+		return out;
+	}
+
 	private static void watch(MinecraftServer server, int now) {
 		PortalData data = PortalData.get(server);
 		// where every loaded end stands, and where its partner is: set down, carried, put away or not found
@@ -126,6 +148,22 @@ public final class PortalWatch {
 				sees.add(link.view());
 				if (d <= Portals.LIVE_RANGE) {
 					near.add(Map.entry(link.view(), d));
+				}
+			}
+			// ends carried near the player (in a hand, a creature's or an armour stand's, or hung in an item frame), drawn by
+			// the item as a placed end draws its view (owner, Dec 11: the held 2B showed clear glass)
+			for (var e : carried(player).entrySet()) {
+				PortalLink link = e.getKey();
+				if (sees.contains(link.view()) || !Portals.mayAccess(server, link, player)) {
+					continue;
+				}
+				resolve(server, link.view(), cubeOf, partnerOf);
+				if (!cubeOf.containsKey(link.view())) {
+					continue;
+				}
+				sees.add(link.view());
+				if (e.getValue() <= Portals.LIVE_RANGE) {
+					near.add(Map.entry(link.view(), e.getValue()));
 				}
 			}
 			java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();

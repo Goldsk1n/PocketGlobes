@@ -48,7 +48,12 @@ public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHo
 	@Override
 	public @Nullable Room extractArgument(ItemStack stack) {
 		Integer room = stack.get(PocketGlobes.ROOM.get());
-		if (room == null || room <= 0) {
+		if (room == null) {
+			// a portal globe: the view of the place round its partner (owner, Dec 11: held, it showed clear glass)
+			var link = stack.get(PocketGlobes.PORTAL.get());
+			room = link == null ? null : link.view();
+		}
+		if (room == null || room == 0) {
 			return null;
 		}
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
