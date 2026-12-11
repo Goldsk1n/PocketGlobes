@@ -392,6 +392,7 @@ public final class GlobeZoom {
 		if (phase != null) {
 			stop();
 		}
+		lingerRoom = -1;
 		phase = p;
 		room = r;
 		dest = null;
@@ -664,11 +665,48 @@ public final class GlobeZoom {
 		return p == null ? 1 : p.scale();
 	}
 
+	/**
+	 * A room whose cover timed out before its chunk was drawn (a busy machine: 3 of 5 filmed entries, Dec 11): its stand-in
+	 * stays, with no cover, until the room's own section has faded in fully. Without it the room faded in over the giant
+	 * world outside, seen through it as stripes and see-through squares for a second (owner, Dec 11). -1 when none.
+	 */
+	private static int lingerRoom = -1;
+	private static @Nullable BlockPos lingerOrigin;
+	private static long lingerStart, lingerReady;
+	/** The longest a stand-in lingers, whatever happens. */
+	private static final long LINGER_NANOS = 20_000_000_000L;
+
+	/** For tests: how the last lingering stand-in ended ("none" if none came). */
+	public static String lastLinger = "none";
+
+	private static void tickLinger(Minecraft mc, long now, long fade) {
+		BlockPos o = lingerOrigin;
+		var cam = mc.gameRenderer.mainCamera().position();
+		boolean here = mc.level != null && o != null && mc.level.dimension() == PocketGlobes.POCKET
+				&& RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z)) == lingerRoom;
+		if (!here || now - lingerStart > LINGER_NANOS) {
+			lastLinger = (here ? "timed out@" : "left@") + (now - lingerStart) / 1_000_000;
+			lingerRoom = -1;
+			return;
+		}
+		RoomSnapshot snapshot = ClientRooms.snapshot(lingerRoom);
+		if (lingerReady == 0 && drawn(o, snapshot == null ? RoomLayout.SIZE : snapshot.size(), fade)) {
+			lingerReady = now;
+		}
+		if (lingerReady != 0 && now - lingerReady > fade * 1_000_000L + 100_000_000L) {
+			lastLinger = "drawn@" + Math.max(0, (lingerReady - lingerStart) / 1_000_000) + " gone@" + (now - lingerStart) / 1_000_000;
+			lingerRoom = -1;
+		}
+	}
+
 	/** Ends the covers once the chunks are drawn (and faded in), or after a while. */
 	public static void tick() {
 		Minecraft mc = Minecraft.getInstance();
 		Phase p = phase;
 		if (p == null) {
+			if (lingerRoom >= 0) {
+				tickLinger(mc, System.nanoTime(), (long) (mc.options.chunkSectionFadeInTime().get() * 1000));
+			}
 			return;
 		}
 		if (mc.level == null) {
@@ -706,7 +744,20 @@ public final class GlobeZoom {
 				coverMillis = (now - phaseNanos) / 1_000_000;
 				lastFlight += (readyNanos == 0 ? " cover timed out@" : " covered@") + (now - flightNanos) / 1_000_000
 						+ (readyNanos == 0 && p == Phase.OUT_COVER ? "(world " + worldDrawn + " globe " + globeBack + ")" : "");
+				// timed out before the room had faded in fully (not built yet, or built only just: the same tick, Dec 11)
+				boolean faded = readyNanos != 0 && now - readyNanos > fade * 1_000_000L + 100_000_000L;
+				boolean linger = p == Phase.COVER && !faded && room > 0;
+				int r = room;
+				long ready = readyNanos;
+				BlockPos o = linger ? placeOrigin() : null;
 				stop();
+				if (linger) {
+					lingerRoom = r;
+					lingerOrigin = o;
+					lingerStart = now;
+					lingerReady = ready;
+					lastLinger = "lingering";
+				}
 			}
 		}
 	}
@@ -821,6 +872,21 @@ public final class GlobeZoom {
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		Phase p = phase;
 		Minecraft mc = Minecraft.getInstance();
+		if (p == null && lingerRoom >= 0 && mc.level != null && !standInsOff && lingerOrigin != null) {
+			RoomMesh mesh = ClientRooms.mesh(lingerRoom);
+			if (mesh != null && mc.level.dimension() == PocketGlobes.POCKET) {
+				Vec3 c = camera.pos;
+				try {
+					at(pose, lingerOrigin.getX() - c.x, lingerOrigin.getY() - c.y, lingerOrigin.getZ() - c.z);
+					MiniatureRenderer.submitBlocks(mesh, pose, collector, true);
+					pose.popPose();
+				} catch (Throwable e) {
+					PocketGlobes.LOG.error("drawing the lingering stand-in of room {} failed; dropped", lingerRoom, e);
+					lingerRoom = -1;
+				}
+			}
+			return;
+		}
 		if (p == null || mc.level == null || standInsOff) {
 			return;
 		}
@@ -862,8 +928,17 @@ public final class GlobeZoom {
 		}
 	}
 
+	/**
+	 * How much farther from the camera the stand-ins are drawn: a hair, so where the real chunk is already drawn (fading in
+	 * while the cover lasts) its faces win the depth test instead of fighting the stand-in's on the very same planes (owner,
+	 * Dec 11: hatched stripes along the room's floor for a second after entering).
+	 */
+	private static final float PUSH = Float.parseFloat(System.getProperty("pocketglobes.standInPush", "1.002"));
+
+	/** Places a stand-in: the pose's origin is the camera, so scaling there moves everything straight away from it. */
 	private static void at(PoseStack pose, double x, double y, double z) {
 		pose.pushPose();
+		pose.scale(PUSH, PUSH, PUSH);
 		pose.translate(x, y, z);
 	}
 
