@@ -8,11 +8,12 @@ package com.goldskinmc.pocketglobes.common.holder;
 public record MiniatureFrame(float roomX, float roomY, float roomZ, float roomWidth,
 		float skyMinX, float skyMinZ, float skyMaxX, float skyMaxZ, float skyBottom, float skyTop) {
 	/**
-	 * The globe: the room 11 pixels wide on the base's top (3.5 pixels up); the sky just inside the glass (at 2 and 14
-	 * pixels), from the base's top at 3 to under the lid at 13.5.
+	 * The globe at exactly 1/16 (owner, Dec 11): the globe block is its room's chunk section seen from outside, so the
+	 * interior is 14 pixels wide one pixel in from every side, inside the shell (base, posts, rails and glass, one pixel
+	 * each); the sky just inside the glass (whose middle is at 0.5 and 15.5 pixels), from the base's top to under the lid.
 	 */
-	public static final MiniatureFrame GLOBE = new MiniatureFrame(2.5F / 16, 3.5F / 16, 2.5F / 16, 11F / 16,
-			2.2F / 16, 2.2F / 16, 13.8F / 16, 13.8F / 16, 3.0F / 16, 13.35F / 16);
+	public static final MiniatureFrame GLOBE = new MiniatureFrame(1F / 16, 1F / 16, 1F / 16, 14F / 16,
+			0.7F / 16, 0.7F / 16, 15.3F / 16, 15.3F / 16, 1.0F / 16, 15.35F / 16);
 
 	/** How big the miniature is against a globe's: 1 for a globe. The sun, moon, stars and snowflakes are sized by it. */
 	public float scale() {

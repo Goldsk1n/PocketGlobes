@@ -12,7 +12,9 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * A room's shell. The floor is solid and unbreakable. The walls and roof are the globe's glass, "Globe Glass", drawn from
+ * A room's shell. The floor is solid and unbreakable. The frame (since Dec 11, the move to 1/16) is the globe's posts and
+ * rails as real blocks, one block thick: a post up each corner and a rail round the roof's edge, drawn as wood, solid as
+ * the walls are and walked through as they are (it is part of the wall the player leaves by). The walls and roof are the globe's glass, "Globe Glass", drawn from
  * inside by {@code RoomGlass}: real blocks since Dec 10 (owner), aimed at, built against and hung on like any block (a block,
  * a torch or an item frame placed on them goes into the room), but invisible, unbreakable (creative players too:
  * {@code ShellBreaking}), immune to withers and the dragon, and they hold in everything, players too (owner, Dec 7: walking
@@ -29,16 +31,25 @@ public final class RoomShellBlock extends Block {
 	 */
 	public static volatile boolean serverWalkOut, clientWalkOut;
 
-	private final boolean floor;
+	/** What part of the shell a block is. */
+	public enum Kind { FLOOR, GLASS, FRAME }
 
-	public RoomShellBlock(Properties properties, boolean floor) {
+	private final boolean floor;
+	private final Kind kind;
+
+	public RoomShellBlock(Properties properties, Kind kind) {
 		super(properties);
-		this.floor = floor;
+		this.kind = kind;
+		this.floor = kind == Kind.FLOOR;
+	}
+
+	public Kind kind() {
+		return kind;
 	}
 
 	@Override
 	protected RenderShape getRenderShape(BlockState state) {
-		return floor ? RenderShape.MODEL : RenderShape.INVISIBLE;
+		return kind == Kind.GLASS ? RenderShape.INVISIBLE : RenderShape.MODEL;
 	}
 
 	/** Whether this is the floor (drawn) rather than the glass of the walls and roof. */
@@ -62,6 +73,6 @@ public final class RoomShellBlock extends Block {
 
 	@Override
 	protected boolean propagatesSkylightDown(BlockState state) {
-		return !floor;
+		return kind == Kind.GLASS;
 	}
 }

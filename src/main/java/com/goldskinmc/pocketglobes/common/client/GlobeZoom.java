@@ -618,7 +618,7 @@ public final class GlobeZoom {
 		long fade = (long) (mc.options.chunkSectionFadeInTime().get() * 1000);
 		if (p == Phase.COVER) {
 			RoomSnapshot snapshot = ClientRooms.snapshot(room);
-			int size = snapshot == null ? 16 : snapshot.size();
+			int size = snapshot == null ? RoomLayout.SIZE : snapshot.size();
 			if (!chunkSeen && mc.level.getChunkSource().hasChunk(RoomLayout.originX(room) >> 4, RoomLayout.originZ(room) >> 4)) {
 				chunkSeen = true;
 				lastFlight += " chunk@" + (now - flightNanos) / 1_000_000;

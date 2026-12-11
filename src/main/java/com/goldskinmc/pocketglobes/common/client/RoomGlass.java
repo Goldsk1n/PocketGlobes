@@ -171,12 +171,7 @@ public final class RoomGlass {
 				}
 			}
 		});
-		if (l == Look.FRAME) {
-			// solid, apart from the glass: in one see-through batch the game sorts glass and frame by distance as one, and
-			// glass drawn before the post behind it hid the post, a square at its foot that came and went as the player moved
-			// (owner, Dec 10)
-			collector.submitCustomGeometry(pose, RenderTypes.entityCutout(SHEET), (p, out) -> frame(p, out, s, light));
-		}
+		// the room's own posts and rails are blocks since the move to 1/16 (Dec 11): the game draws them
 		// the outside's light in the opening when it looks unlike the room (another time, sky or weather): solid, on a plain
 		// white texture (drawn see-through, the giant view drawn after it showed through)
 		LeaveHold.Aim hold = LeaveHold.holdAim();
@@ -397,9 +392,12 @@ public final class RoomGlass {
 		return ARGB.color(l == Look.TINT ? 255 : 110, 255, 255, 255);
 	}
 
-	/** The frame's posts and rails round a room of size {@code s}, in the room's blocks from its corner. */
+	/**
+	 * Another room's posts and rails round a room of size {@code s}, in the room's blocks from its corner: one block thick,
+	 * where its frame blocks stand (the room's own are blocks the game draws).
+	 */
 	private static void frame(PoseStack.Pose p, VertexConsumer out, int s, int light) {
-		float w = s / 10.0F;   // one texel of the globe's glass, at the room's scale
+		float w = 1;
 		int wood = 0xFFFFFFFF;
 		for (int corner = 0; corner < 4; corner++) {
 			float x = (corner & 1) == 0 ? -w : s, z = (corner & 2) == 0 ? -w : s;

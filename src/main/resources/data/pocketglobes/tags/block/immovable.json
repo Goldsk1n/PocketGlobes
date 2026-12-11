@@ -17,6 +17,7 @@
     "minecraft:chain_command_block",
     "minecraft:repeating_command_block",
     "pocketglobes:room_wall",
-    "pocketglobes:room_floor"
+    "pocketglobes:room_floor",
+    "pocketglobes:room_frame"
   ]
 }

@@ -60,6 +60,9 @@ public final class Rooms {
 
 	/** Makes a room: a grass floor inside an unbreakable floor, and the walls and roof the player leaves through. */
 	public static RoomData.Room create(MinecraftServer server, int size) {
+		if (!RoomLayout.validSize(size)) {
+			throw new IllegalArgumentException("a room is whole chunk sections less its shell: sizes " + java.util.Arrays.toString(RoomLayout.SIZES) + ", not " + size);
+		}
 		RoomData.Room room = RoomData.get(server).create(size);
 		build(pocket(server), origin(room.id()), size, Blocks.GRASS_BLOCK.defaultBlockState());
 		PocketGlobes.LOG.info("made room {} ({}³) at {}", room.id(), size, origin(room.id()).toShortString());
@@ -69,17 +72,20 @@ public final class Rooms {
 	private static void build(ServerLevel level, BlockPos o, int size, BlockState ground) {
 		BlockState floor = PocketGlobes.ROOM_FLOOR.get().defaultBlockState();
 		BlockState wall = PocketGlobes.ROOM_WALL.get().defaultBlockState();
+		BlockState frame = PocketGlobes.ROOM_FRAME.get().defaultBlockState();
 		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int x = -1; x <= size; x++) {
 			for (int z = -1; z <= size; z++) {
 				level.setBlock(p.set(o.getX() + x, o.getY() - 1, o.getZ() + z), floor, flags);
-				boolean edge = x < 0 || z < 0 || x == size || z == size;
+				boolean edgeX = x < 0 || x == size, edgeZ = z < 0 || z == size, edge = edgeX || edgeZ;
 				for (int y = 0; y < size; y++) {
-					BlockState state = edge ? wall : y == 0 ? ground : Blocks.AIR.defaultBlockState();
+					// a post up each corner, glass between
+					BlockState state = edgeX && edgeZ ? frame : edge ? wall : y == 0 ? ground : Blocks.AIR.defaultBlockState();
 					level.setBlock(p.set(o.getX() + x, o.getY() + y, o.getZ() + z), state, flags);
 				}
-				level.setBlock(p.set(o.getX() + x, o.getY() + size, o.getZ() + z), wall, flags);
+				// the roof: a rail round its edge, glass inside it
+				level.setBlock(p.set(o.getX() + x, o.getY() + size, o.getZ() + z), edge ? frame : wall, flags);
 			}
 		}
 	}
@@ -339,7 +345,7 @@ public final class Rooms {
 	}
 
 	/** The infinity room's size: where paradoxes lead. Built the first time someone lands there. */
-	public static final int INFINITY_SIZE = 16;
+	public static final int INFINITY_SIZE = RoomLayout.SIZE;
 
 	/** Builds the infinity room if it is not there yet, and gives where someone lands in it: the middle of its floor. */
 	private static Vec3 infinity(MinecraftServer server) {
@@ -436,6 +442,25 @@ public final class Rooms {
 			if (!Boolean.valueOf(walkOut).equals(toldWalkOut.get(player))) {
 				toldWalkOut.put(player, walkOut);
 				PocketGlobes.platform.send(player, new Payloads.Rules(walkOut));
+			}
+		}
+		// A player in no known room (saved inside a room of an older layout, refused since: RoomData.LAYOUT, Dec 11) would fall
+		// through the empty pocket: sent where they last stood in a real dimension, else their spawn
+		if (tickCount % 10 == 0) {
+			RoomData data = RoomData.get(server);
+			for (ServerPlayer player : List.copyOf(pocket.players())) {
+				int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+				int size = id == ParaboxRules.INFINITY_ROOM ? INFINITY_SIZE : id < 0 ? 0 : data.room(id).map(RoomData.Room::size).orElse(0);
+				// within the room's section, give or take its shell: a room of the new layout may stand where an old one did,
+				// and a player saved in the old one is then far below its floor
+				double ly = player.getY() - RoomLayout.FLOOR_Y;
+				if (player.isSpectator() || flights.containsKey(player.getUUID()) || size > 0 && ly > -3 && ly < size + 3) {
+					continue;
+				}
+				PocketGlobes.LOG.info("{} stood in the pocket dimension outside any room (at {}): sent out", player.getScoreboardName(),
+						player.blockPosition().toShortString());
+				data.setChain(player.getUUID(), List.of());
+				teleport(player, fallback(server, player));
 			}
 		}
 		// Walking out of a room, where the world allows it; otherwise the glass holds players in too (leaveBy)

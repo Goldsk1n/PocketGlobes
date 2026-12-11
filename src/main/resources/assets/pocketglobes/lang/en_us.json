@@ -2,6 +2,7 @@
   "block.pocketglobes.globe": "Pocket Globe",
   "block.pocketglobes.room_wall": "Globe Glass",
   "block.pocketglobes.room_floor": "Room Floor",
+  "block.pocketglobes.room_frame": "Globe Frame",
   "pocketglobes.swap.confirm": "Sneak + use the same block again to swap the globe's room with this box",
   "pocketglobes.swap.done": "Swapped",
   "pocketglobes.globe.moved": "This room moved to another globe",

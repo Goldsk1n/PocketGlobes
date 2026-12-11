@@ -34,11 +34,11 @@ import org.jspecify.annotations.Nullable;
  * A globe placed as a block. Its room is shown live inside the glass (the client's {@code MiniatureRenderer}). Use goes in,
  * whatever is in the hand (owner, Dec 7); sneak + use with an item does what the item does (a block is placed against the
  * globe, a globe swaps), and sneak + use with an empty hand opens the room's settings screen. A globe placed without a room (a
- * fresh one) makes a 16³ room at once.
+ * fresh one) makes a 14³ room at once.
  */
 public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock {
-	private static final VoxelShape SHAPE = Shapes.box(1 / 16.0, 0, 1 / 16.0, 15 / 16.0, 15 / 16.0, 15 / 16.0);
-	public static final int DEFAULT_SIZE = 16;
+	private static final VoxelShape SHAPE = Shapes.block();   // the room's whole section at 1/16
+	public static final int DEFAULT_SIZE = com.goldskinmc.pocketglobes.common.room.RoomLayout.SIZE;
 
 	public GlobeBlock(Properties properties) {
 		super(properties);
@@ -84,7 +84,7 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 		}
 	}
 
-	/** A 16³ room for a placed globe holding none, in the biome where it stands. */
+	/** A 14³ room for a placed globe holding none, in the biome where it stands. */
 	private static void makeRoom(ServerLevel level, BlockPos pos, GlobeBlockEntity globe) {
 		globe.setRoom(Rooms.create(level.getServer(), DEFAULT_SIZE).id(), 0);
 		RoomEnvServer.biomeFrom(level.getServer(), globe.room(), level, pos);   // first set down: the biome here

@@ -67,8 +67,18 @@ public final class RoomData extends SavedData {
 			Room.CODEC.listOf().fieldOf("rooms").forGetter(d -> List.copyOf(d.rooms.values())),
 			Chain.CODEC.listOf().fieldOf("chains").forGetter(d -> d.chains.entrySet().stream().map(e -> new Chain(e.getKey(), e.getValue())).toList()),
 			Outside.CODEC.listOf().optionalFieldOf("outside", List.of()).forGetter(d -> d.outside.entrySet().stream().map(e -> new Outside(e.getKey(), e.getValue())).toList()),
-			Seen.CODEC.listOf().optionalFieldOf("seen", List.of()).forGetter(d -> d.seen.entrySet().stream().map(e -> new Seen(e.getKey(), e.getValue())).toList())
+			Seen.CODEC.listOf().optionalFieldOf("seen", List.of()).forGetter(d -> d.seen.entrySet().stream().map(e -> new Seen(e.getKey(), e.getValue())).toList()),
+			Codec.INT.optionalFieldOf("layout", 1).forGetter(d -> RoomData.LAYOUT)
 	).apply(i, RoomData::new));
+
+	/**
+	 * How rooms are laid out: 2 since the move to exactly 1/16 (Dec 11: a room with its shell is one chunk section, 14
+	 * blocks inside, one block in from the section's corner). Rooms saved under 1 (16³ and other sizes, the shell outside
+	 * the section) are refused when loaded, with a log line: their globes open nothing. Ids go on from the old ones, so no
+	 * new room is built where an old one's blocks still stand, and where players last stood outside is kept, so anyone left
+	 * in an old room still gets out.
+	 */
+	public static final int LAYOUT = 2;
 
 	private record Seen(int room, GlobalPos pos) {
 		static final Codec<Seen> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -90,11 +100,17 @@ public final class RoomData extends SavedData {
 		nextId = 1;   // room 0's grid cell is round the dimension's origin; left empty
 	}
 
-	private RoomData(int nextId, List<Room> rooms, List<Chain> chains, List<Outside> outside, List<Seen> seen) {
+	private RoomData(int nextId, List<Room> rooms, List<Chain> chains, List<Outside> outside, List<Seen> seen, int layout) {
 		this.nextId = nextId;
+		outside.forEach(o -> this.outside.put(o.player, o.pos));
+		if (layout < LAYOUT && !rooms.isEmpty()) {
+			PocketGlobes.LOG.warn("Pocket Globes: {} rooms saved before rooms became one chunk section (layout {}, now {}) are not loaded; "
+					+ "their globes open nothing", rooms.size(), layout, LAYOUT);
+			setDirty();
+			return;
+		}
 		rooms.forEach(r -> this.rooms.put(r.id, r));
 		chains.forEach(c -> this.chains.put(c.player, new ArrayList<>(c.steps)));
-		outside.forEach(o -> this.outside.put(o.player, o.pos));
 		seen.forEach(o -> this.seen.put(o.room, o.pos));
 	}
 

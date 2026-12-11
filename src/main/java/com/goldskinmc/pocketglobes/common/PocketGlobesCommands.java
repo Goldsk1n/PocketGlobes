@@ -34,7 +34,8 @@ import net.minecraft.world.phys.HitResult;
 public final class PocketGlobesCommands {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(8, 32)).executes(PocketGlobesCommands::give)))
+				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(1, 64)).executes(PocketGlobesCommands::give))
+						.executes(c -> give(c, RoomLayout.SIZE)))
 				.then(RoomEnvCommands.room()).then(RoomEnvCommands.shake())
 				.then(Commands.literal("leave").executes(c -> {
 					ServerPlayer player = c.getSource().getPlayerOrException();
@@ -174,9 +175,12 @@ public final class PocketGlobesCommands {
 	}
 
 	private static int give(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-		int size = IntegerArgumentType.getInteger(c, "size");
+		return give(c, IntegerArgumentType.getInteger(c, "size"));
+	}
+
+	private static int give(CommandContext<CommandSourceStack> c, int size) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
 		if (!RoomLayout.validSize(size)) {
-			c.getSource().sendFailure(Component.literal("sizes: 8, 16, 32"));
+			c.getSource().sendFailure(Component.literal("sizes: " + java.util.Arrays.toString(RoomLayout.SIZES) + " (whole chunk sections, less the shell)"));
 			return 0;
 		}
 		ServerPlayer player = c.getSource().getPlayerOrException();

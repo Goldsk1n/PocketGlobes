@@ -38,6 +38,8 @@ public final class PocketGlobes {
 	public static final Ref<Block> GLOBE = new Ref<>();
 	public static final Ref<Block> ROOM_WALL = new Ref<>();
 	public static final Ref<Block> ROOM_FLOOR = new Ref<>();
+	/** The room's frame: its posts and rails, the globe's wood, as blocks (since the move to 1/16, Dec 11). */
+	public static final Ref<Block> ROOM_FRAME = new Ref<>();
 	public static final Ref<Item> GLOBE_ITEM = new Ref<>();
 	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
 	/** The room a globe item opens: only an id, never the room's contents. */
@@ -108,10 +110,13 @@ public final class PocketGlobes {
 		block(registrar, "globe", GLOBE, GlobeBlock::new, BlockBehaviour.Properties.of().mapColor(MapColor.NONE).strength(0.4F, 1200.0F)
 				.sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
 		// The shell: walls and roof of invisible glass (solid: attachments hang on it), an unbreakable floor under the room
-		block(registrar, "room_wall", ROOM_WALL, p -> new RoomShellBlock(p, false), BlockBehaviour.Properties.of().mapColor(MapColor.NONE)
+		block(registrar, "room_wall", ROOM_WALL, p -> new RoomShellBlock(p, RoomShellBlock.Kind.GLASS), BlockBehaviour.Properties.of().mapColor(MapColor.NONE)
 				.strength(-1.0F, 3_600_000.0F).noLootTable().noOcclusion().forceSolidOn().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
-		block(registrar, "room_floor", ROOM_FLOOR, p -> new RoomShellBlock(p, true), BlockBehaviour.Properties.of().mapColor(MapColor.STONE)
+		block(registrar, "room_floor", ROOM_FLOOR, p -> new RoomShellBlock(p, RoomShellBlock.Kind.FLOOR), BlockBehaviour.Properties.of().mapColor(MapColor.WOOD)
 				.strength(-1.0F, 3_600_000.0F).noLootTable().pushReaction(PushReaction.IMMOVEABLE).isValidSpawn((s, l, p, e) -> false));
+		block(registrar, "room_frame", ROOM_FRAME, p -> new RoomShellBlock(p, RoomShellBlock.Kind.FRAME), BlockBehaviour.Properties.of().mapColor(MapColor.WOOD)
+				.strength(-1.0F, 3_600_000.0F).noLootTable().forceSolidOn().sound(SoundType.WOOD).pushReaction(PushReaction.IMMOVEABLE)
+				.isValidSpawn((s, l, p, e) -> false));
 
 		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new GlobeItem(GLOBE.get(),
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe"))).useBlockDescriptionPrefix().stacksTo(1))));
