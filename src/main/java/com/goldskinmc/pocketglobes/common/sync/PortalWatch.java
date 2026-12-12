@@ -188,7 +188,6 @@ public final class PortalWatch {
 			near.stream().limit(Portals.PER_PLAYER).forEach(e -> wanted.merge(e.getKey(), e.getValue(), Math::min));
 			watching.put(player.getUUID(), sees);
 		}
-		glint(server, now, wanted.keySet(), partnerOf);
 		watching.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
 		sentVersions.keySet().removeIf(id -> !watching.containsKey(id));
 		DATA.retainPlayers(watching.keySet());
@@ -268,9 +267,6 @@ public final class PortalWatch {
 	private static final int FOLLOW_SLACK = 2;
 	/** The middle of the cube each view shows while its partner is carried. */
 	private static final Map<Integer, GlobalPos> centres = new HashMap<>();
-	/** For tests: the partners glinting last second (someone stands near the globe showing their place), and how often. */
-	public static Set<PortalLink> glinting = Set.of();
-	public static long glints;
 
 	/** Where the partner of the end whose view this is stands, and the middle of the cube the view shows (if any) into {@code cubeOf}. */
 	private static PortalFinder.Where resolve(MinecraftServer server, int view, Map<Integer, GlobalPos> cubeOf, Map<Integer, PortalFinder.Where> partnerOf) {
@@ -295,42 +291,6 @@ public final class PortalWatch {
 			centres.remove(view);
 		}
 		return w;
-	}
-
-	/**
-	 * The "watched" glint (Dec 11): the partner of an end someone stands near (within 16 blocks, the owner's rule applied)
-	 * gives off a few faint sparks once a second, where it stands or in its carrier's hand, seen by anyone there.
-	 */
-	private static void glint(MinecraftServer server, int now, Set<Integer> watched, Map<Integer, PortalFinder.Where> partnerOf) {
-		if (now % 20 != 0) {
-			return;
-		}
-		Set<PortalLink> shown = new HashSet<>();
-		for (int view : watched) {
-			PortalFinder.Where w = partnerOf.get(view);
-			if (w == null) {
-				continue;
-			}
-			ServerLevel level;
-			net.minecraft.world.phys.Vec3 at;
-			if (w.state() == PortalGlobeBlockEntity.PLACED && w.place() != null) {
-				level = server.getLevel(w.place().dimension());
-				at = net.minecraft.world.phys.Vec3.atCenterOf(w.place().pos()).add(0, 0.25, 0);
-			} else if (w.state() == PortalGlobeBlockEntity.HELD && w.holder() != null) {
-				level = (ServerLevel) w.holder().level();
-				net.minecraft.world.phys.Vec3 look = w.holder().getLookAngle();
-				at = w.holder().getEyePosition().add(look.scale(0.5)).add(0, -0.45, 0);
-			} else {
-				continue;
-			}
-			if (level == null) {
-				continue;
-			}
-			level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, at.x, at.y, at.z, 2, 0.3, 0.25, 0.3, 0.0);
-			shown.add(PortalLink.ofView(view).partner());
-			glints++;
-		}
-		glinting = shown;
 	}
 
 	private static void capture(MinecraftServer server, int view, GlobalPos at) {
@@ -462,8 +422,6 @@ public final class PortalWatch {
 		DATA.clear();
 		PortalGlobeBlockEntity.LOADED.clear();
 		centres.clear();
-		glinting = Set.of();
-		glints = 0;
 		com.goldskinmc.pocketglobes.common.portal.PortalFinder.serverStopped();
 		liveCount = 0;
 		snapshotsSent = 0;
