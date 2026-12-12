@@ -47,7 +47,7 @@ public final class ViewTracker {
 	private static final class Sent {
 		float x, y, z;
 		byte yRot, xRot, head, body, flags;
-		int lastMove, equipment, data;
+		int lastMove, equipment, data, leash;
 		boolean hasData;
 	}
 
@@ -112,6 +112,10 @@ public final class ViewTracker {
 					valuesSent += values.size();
 				}
 			}
+			// who holds its lead
+			int leash = e instanceof net.minecraft.world.entity.Leashable l && l.getLeashHolder() != null ? l.getLeashHolder().getId() : 0;
+			boolean leashChanged = fresh || leash != s.leash;
+			s.leash = leash;
 			// its place and facing
 			byte yRot = Mth.packDegrees(snap.yRot()), xRot = Mth.packDegrees(snap.xRot()), head = Mth.packDegrees(snap.headYaw()),
 					body = Mth.packDegrees(snap.bodyYaw());
@@ -120,7 +124,7 @@ public final class ViewTracker {
 			int interval = Math.max(1, e.getType().updateInterval());
 			byte flags = (byte) (snap.flags() & ~EntitySnap.FULL);   // whole or not is not part of its state
 			boolean move = fresh || sendAll || flags != s.flags || moved && now - s.lastMove >= interval;
-			if (!move && stacks == null && values == null) {
+			if (!move && stacks == null && values == null && !leashChanged) {
 				return;
 			}
 			if (move) {
@@ -143,6 +147,9 @@ public final class ViewTracker {
 			}
 			if (values != null) {
 				snap = snap.withData(values);
+			}
+			if (leashChanged) {
+				snap = snap.withLeash(leash);
 			}
 			snaps.add(snap);
 		}

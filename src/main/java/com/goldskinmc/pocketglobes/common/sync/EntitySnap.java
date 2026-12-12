@@ -19,7 +19,9 @@ import org.jspecify.annotations.Nullable;
  */
 public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw,
 		byte flags, @Nullable UUID player, @Nullable String name, @Nullable List<ItemStack> equipment,
-		@Nullable List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data) {
+		@Nullable List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> data, int leash) {
+	/** {@link #leash}: not sent (the last one stands); otherwise the id of the entity holding its lead, 0 for none. */
+	public static final int LEASH_KEPT = -1;
 	/** The slots equipment is sent for, in order. */
 	public static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS,
 			EquipmentSlot.CHEST, EquipmentSlot.HEAD, EquipmentSlot.BODY, EquipmentSlot.SADDLE};
@@ -57,21 +59,21 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 		net.minecraft.world.entity.player.Player player = full && e instanceof net.minecraft.world.entity.player.Player p ? p : null;
 		return new EntitySnap(e.getId(), e.getType(), (float) (e.getX() - origin.getX()), (float) (e.getY() - origin.getY()),
 				(float) (e.getZ() - origin.getZ()), e.getYRot(), e.getXRot(), e.getYHeadRot(), body, flags, player == null ? null : player.getUUID(),
-				player == null ? null : player.getGameProfile().name(), null, null);
+				player == null ? null : player.getGameProfile().name(), null, null, LEASH_KEPT);
 	}
 
 	/** The same creature at another pose (its flags without {@link #FULL} kept as this snap's). */
 	public EntitySnap at(float x, float y, float z, float yRot, float xRot, float headYaw, float bodyYaw, byte poseFlags) {
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (poseFlags & ~FULL | flags & FULL), player, name, equipment, data);
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (poseFlags & ~FULL | flags & FULL), player, name, equipment, data, leash);
 	}
 
 	/** Marked whole again, with who a player is (two lists in one client tick: the first was whole). */
 	public EntitySnap asFull(@Nullable EntityType<?> type, @Nullable UUID player, @Nullable String name) {
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (flags | FULL), player, name, equipment, data);
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, (byte) (flags | FULL), player, name, equipment, data, leash);
 	}
 
 	public EntitySnap withEquipment(List<ItemStack> stacks) {
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, stacks, data);
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, stacks, data, leash);
 	}
 
 	/**
@@ -79,11 +81,16 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 	 * sheep's colour, being a baby, a cat's or wolf's variant, a pose, a mod's own values), the values not at their defaults.
 	 */
 	public EntitySnap withData(List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> values) {
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, values);
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, values, leash);
+	}
+
+	/** With who holds its lead (Dec 11, owner: leads were not drawn in miniatures): an entity id, 0 for none. */
+	public EntitySnap withLeash(int holder) {
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, data, holder);
 	}
 
 	// what follows the id on the wire, one bit each (the codec's own: not the snap's flags)
-	private static final int W_TYPE = 1, W_PLAYER = 2, W_EQUIPMENT = 4, W_DATA = 8, W_WIDE = 16;
+	private static final int W_TYPE = 1, W_PLAYER = 2, W_EQUIPMENT = 4, W_DATA = 8, W_WIDE = 16, W_LEASH = 32;
 	/** Places are sent in 256ths of a block as shorts (as the game sends moves, if coarser), floats past 127 blocks. */
 	private static final float STEP = 256.0F, NARROW = 127.0F;
 
@@ -94,7 +101,7 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 	public static final StreamCodec<RegistryFriendlyByteBuf, EntitySnap> CODEC = StreamCodec.of((buf, s) -> {
 		boolean wide = Math.abs(s.x) >= NARROW || Math.abs(s.y) >= NARROW || Math.abs(s.z) >= NARROW;
 		int wire = (s.has(FULL) && s.type != null ? W_TYPE : 0) | (s.player != null ? W_PLAYER : 0) | (s.equipment != null ? W_EQUIPMENT : 0)
-				| (s.data != null ? W_DATA : 0) | (wide ? W_WIDE : 0);
+				| (s.data != null ? W_DATA : 0) | (wide ? W_WIDE : 0) | (s.leash != LEASH_KEPT ? W_LEASH : 0);
 		ByteBufCodecs.VAR_INT.encode(buf, s.id);
 		buf.writeByte(wire);
 		if ((wire & W_TYPE) != 0) {
@@ -128,6 +135,9 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 				value.write(buf);
 			}
 			buf.writeByte(255);
+		}
+		if (s.leash != LEASH_KEPT) {
+			ByteBufCodecs.VAR_INT.encode(buf, s.leash);
 		}
 	}, buf -> {
 		int id = ByteBufCodecs.VAR_INT.decode(buf);
@@ -167,7 +177,8 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 				data.add(net.minecraft.network.syncher.SynchedEntityData.DataValue.read(buf, key));
 			}
 		}
-		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, data);
+		int leash = (wire & W_LEASH) != 0 ? ByteBufCodecs.VAR_INT.decode(buf) : LEASH_KEPT;
+		return new EntitySnap(id, type, x, y, z, yRot, xRot, headYaw, bodyYaw, flags, player, name, equipment, data, leash);
 	});
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, List<EntitySnap>> LIST = CODEC.apply(ByteBufCodecs.list(256));

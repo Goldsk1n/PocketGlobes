@@ -55,6 +55,8 @@ public final class ClientRooms {
 		/** The server tick of the last move, and how many client ticks are left to glide to it (the game's 3 for a creature). */
 		int movedAt;
 		int glide;
+		/** The id of the entity holding its lead, 0 for none. */
+		int leash;
 		/** Whether the creature's synced data has come (its pose then comes with it), and which values it set. */
 		boolean hasData;
 		Set<Integer> dataIds = Set.of();
@@ -93,6 +95,9 @@ public final class ClientRooms {
 				}
 				if (snap.data() == null && old.data() != null) {
 					snap = snap.withData(old.data());
+				}
+				if (snap.leash() == EntitySnap.LEASH_KEPT && old.leash() != EntitySnap.LEASH_KEPT) {
+					snap = snap.withLeash(old.leash());
 				}
 				if (old.has(EntitySnap.FULL) && !snap.has(EntitySnap.FULL)) {
 					snap = snap.asFull(old.type(), old.player(), old.name());
@@ -195,12 +200,37 @@ public final class ClientRooms {
 				if (snap.data() != null) {
 					applyData(mc, stand, snap);
 				}
+				if (snap.leash() != EntitySnap.LEASH_KEPT) {
+					stand.leash = snap.leash();
+				}
 			}
+			tieLeads(room);
 		}
 		PENDING.clear();
 		for (Map<Integer, Stand> room : ENTITIES.values()) {
 			for (Stand stand : room.values()) {
 				step(stand);
+			}
+		}
+	}
+
+	/**
+	 * Ties each stand-in to the stand-in holding its lead (a fence knot, a player, another creature), so the game's own
+	 * renderer draws the rope (owner, Dec 11). A holder outside the view leaves it untied.
+	 */
+	private static void tieLeads(Map<Integer, Stand> room) {
+		for (Stand stand : room.values()) {
+			if (!(stand.entity instanceof net.minecraft.world.entity.Leashable leashable)) {
+				continue;
+			}
+			Stand holder = stand.leash > 0 ? room.get(stand.leash) : null;
+			Entity now = leashable.getLeashData() == null ? null : leashable.getLeashHolder();
+			if (holder == null || holder == stand) {
+				if (leashable.getLeashData() != null) {
+					leashable.setLeashData(null);
+				}
+			} else if (now != holder.entity) {
+				leashable.setLeashedTo(holder.entity, false);
 			}
 		}
 	}

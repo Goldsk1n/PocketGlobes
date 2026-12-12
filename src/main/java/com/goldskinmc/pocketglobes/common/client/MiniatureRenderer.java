@@ -235,6 +235,14 @@ public final class MiniatureRenderer {
 				double z = Mth.lerp(partial, entity.zOld, entity.getZ());
 				int cx = Mth.clamp(Mth.floor(x), 0, s - 1), cy = Mth.clamp(Mth.floor(y + 0.5), 0, s - 1), cz = Mth.clamp(Mth.floor(z), 0, s - 1);
 				state.lightCoords = MiniatureSky.entityLight(room, snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
+				if (state.leashStates != null) {
+					// the rope lit as the creature is (the game read the light where the stand-in's room-local place falls)
+					int block = state.lightCoords >> 4 & 15, sky = state.lightCoords >> 20 & 15;
+					for (var leash : state.leashStates) {
+						leash.startBlockLight = leash.endBlockLight = block;
+						leash.startSkyLight = leash.endSkyLight = sky;
+					}
+				}
 				state.shadowPieces.clear();
 				state.shadowRadius = 0;
 				state.nameTag = null;
