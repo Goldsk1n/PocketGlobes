@@ -666,11 +666,18 @@ public final class Rooms {
 			List<ChunkPos> chunks = interiorChunks(id, data.room(id).orElseThrow().shape());
 			List<ChunkPos> had = ticketed.get(id);
 			if (!chunks.equals(had)) {   // newly reached, or its shape changed
+				// only the difference: the same ticket twice is one ticket, so taking away a chunk both lists share took the
+				// room's own chunk off (Dec 13, owner: after an extension joined, lit TNT froze once the player left)
+				List<ChunkPos> old = had == null ? List.of() : had;
 				for (ChunkPos chunk : chunks) {
-					pocket.getChunkSource().addTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
+					if (!old.contains(chunk)) {
+						pocket.getChunkSource().addTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
+					}
 				}
-				for (ChunkPos chunk : had == null ? List.<ChunkPos>of() : had) {
-					pocket.getChunkSource().removeTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
+				for (ChunkPos chunk : old) {
+					if (!chunks.contains(chunk)) {
+						pocket.getChunkSource().removeTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
+					}
 				}
 				ticketed.put(id, chunks);
 			}
