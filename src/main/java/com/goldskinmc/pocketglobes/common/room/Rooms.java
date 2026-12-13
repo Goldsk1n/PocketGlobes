@@ -421,6 +421,12 @@ public final class Rooms {
 					}
 				}
 				if (fits(level, feet)) {
+					// down onto the ground beside a globe standing on something, up to 4 blocks: set down at the globe's
+					// height the player dropped during the flight out (Dec 13, owner: like falling through the world)
+					for (int i = 0; i < 4 && d != Direction.UP && level.getBlockState(feet.below()).getCollisionShape(level, feet.below()).isEmpty()
+							&& fits(level, feet.below()); i++) {
+						feet = feet.below();
+					}
 					float yaw = d.getAxis().isHorizontal() ? d.toYRot() : who.getYRot();
 					return Optional.of(new TeleportTransition(level, Vec3.atBottomCenterOf(feet), Vec3.ZERO, yaw, who.getXRot(), TeleportTransition.DO_NOTHING));
 				}
