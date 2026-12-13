@@ -45,6 +45,16 @@ public final class RoomSnapshot {
 	private final int[] shape;
 	/** Cells along each axis, and the room-local block of cell 0 (0 for a cube). */
 	private final int sx, sy, sz, bx, by, bz;
+	/**
+	 * A room of several sections keeps only its sections' cubes (Dec 13, owner: an L or a long line must cost by its
+	 * sections, not the box round them): {@code slotOf} gives each 16-cube of the box its slot in {@link #cells} (-1 for a
+	 * cube no section is in, all air), {@code slotCube} each slot's cube; slots in the order of {@link #shape}. Cell {@code i}
+	 * is slot {@code i >> 12}, cell {@code i & 4095} of its cube, x fastest. Null for a cube.
+	 */
+	private final int @Nullable [] slotOf, slotCube;
+	private final int gx, gz;
+	/** Cells in one section's cube. */
+	public static final int CUBE_CELLS = 16 * 16 * 16;
 
 	public RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
 			int[] dataCells, List<CompoundTag> data, int[] shape) {
@@ -62,6 +72,8 @@ public final class RoomSnapshot {
 		if (shape.length <= 1) {
 			sx = sy = sz = size;
 			bx = by = bz = 0;
+			slotOf = slotCube = null;
+			gx = gz = 0;
 		} else {
 			RoomShape s = RoomShape.of(shape);
 			sx = RoomShape.SECTION * s.spanX();
@@ -70,7 +82,25 @@ public final class RoomSnapshot {
 			bx = RoomShape.SECTION * s.minX - 1;
 			by = RoomShape.SECTION * s.minY - 1;
 			bz = RoomShape.SECTION * s.minZ - 1;
+			gx = s.spanX();
+			gz = s.spanZ();
+			slotOf = new int[gx * s.spanY() * gz];
+			Arrays.fill(slotOf, -1);
+			slotCube = new int[shape.length];
+			for (int k = 0; k < shape.length; k++) {
+				int g = ((RoomShape.y(shape[k]) - s.minY) * gz + RoomShape.z(shape[k]) - s.minZ) * gx + RoomShape.x(shape[k]) - s.minX;
+				slotOf[g] = k;
+				slotCube[k] = g;
+			}
 		}
+	}
+
+	/** Whether box cube (cx, cy, cz) holds cells: always for a cube's one, for a shaped room only its sections' cubes. */
+	public boolean hasCube(int cx, int cy, int cz) {
+		if (slotOf == null) {
+			return true;
+		}
+		return cx >= 0 && cy >= 0 && cz >= 0 && cx < gx && cz < gz && cy < sy / RoomShape.SECTION && slotOf[(cy * gz + cz) * gx + cx] >= 0;
 	}
 
 	public RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
@@ -155,14 +185,23 @@ public final class RoomSnapshot {
 	}
 
 	public int cellX(int i) {
+		if (slotCube != null) {
+			return slotCube[i >> 12] % gx * 16 + (i & 15);
+		}
 		return i % sx;
 	}
 
 	public int cellZ(int i) {
+		if (slotCube != null) {
+			return slotCube[i >> 12] / gx % gz * 16 + (i >> 4 & 15);
+		}
 		return i / sx % sz;
 	}
 
 	public int cellY(int i) {
+		if (slotCube != null) {
+			return slotCube[i >> 12] / (gx * gz) * 16 + (i >> 8 & 15);
+		}
 		return i / (sx * sz);
 	}
 
@@ -185,20 +224,30 @@ public final class RoomSnapshot {
 	public static final int MAX_SIZE = 128;
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 
+	/** The cell at box place (x, y, z); -1 for a place in a shaped room's box that no section's cube holds (air, unlit). */
 	public int index(int x, int y, int z) {
+		if (slotOf != null) {
+			int slot = slotOf[((y >> 4) * gz + (z >> 4)) * gx + (x >> 4)];
+			return slot < 0 ? -1 : slot << 12 | ((y & 15) * 16 + (z & 15)) * 16 + (x & 15);
+		}
 		return (y * sz + z) * sx + x;
 	}
 
+	private static final BlockState AIR = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+
 	public BlockState state(int x, int y, int z) {
-		return palette.get(cells[index(x, y, z)]);
+		int i = index(x, y, z);
+		return i < 0 ? AIR : palette.get(cells[i]);
 	}
 
 	public int blockLight(int x, int y, int z) {
-		return light[index(x, y, z)] >> 4 & 15;
+		int i = index(x, y, z);
+		return i < 0 ? 0 : light[i] >> 4 & 15;
 	}
 
 	public int skyLight(int x, int y, int z) {
-		return light[index(x, y, z)] & 15;
+		int i = index(x, y, z);
+		return i < 0 ? 0 : light[i] & 15;
 	}
 
 	public boolean sameContent(RoomSnapshot other) {
@@ -272,8 +321,6 @@ public final class RoomSnapshot {
 		return capture(pocket, Rooms.origin(room), room, size);
 	}
 
-	/** The most cells a room's box may have: {@code Assemblies.MAX_BOX} sections. */
-	public static final int MAX_BOX_CELLS = 64 * 16 * 16 * 16;
 
 	/**
 	 * Reads a loaded room of any shape: one section as above; several as the box round their cubes, every block that is not
@@ -286,7 +333,7 @@ public final class RoomSnapshot {
 		int[] packed = shape.sections();
 		RoomSnapshot box = new RoomSnapshot(room, size, 0, List.of(), new int[0], new byte[0], new int[0], new int[0], new int[0], List.of(), packed);
 		BlockPos o = Rooms.origin(room).offset(box.bx, box.by, box.bz);
-		int n = box.sx * box.sy * box.sz;
+		int n = packed.length * CUBE_CELLS;
 		int[] cells = new int[n];
 		byte[] light = new byte[n];
 		List<BlockState> palette = new ArrayList<>();
@@ -299,39 +346,38 @@ public final class RoomSnapshot {
 		List<Integer> dataCells = new ArrayList<>();
 		List<CompoundTag> data = new ArrayList<>();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		int i = 0;
-		for (int y = 0; y < box.sy; y++) {
-			for (int z = 0; z < box.sz; z++) {
-				for (int x = 0; x < box.sx; x++, i++) {
-					p.set(o.getX() + x, o.getY() + y, o.getZ() + z);
-					light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
-					RoomShape.Kind kind = shape.kind(box.bx + x, box.by + y, box.bz + z);
-					// the floor's edge under the walls is drawn as the globe's base is (AssemblyShell); the rest as it is
-					boolean inner = kind == RoomShape.Kind.FLOOR && shape.room(box.bx + x, box.by + y + 1, box.bz + z);
-					if (kind != RoomShape.Kind.ROOM && !inner) {
-						continue;   // cell 0 of the palette: air (the shell's frame and glass are drawn from the shape)
-					}
-					// the floor blocks as they are, so the miniature's floor is the room's (Dec 13: the base's art showed)
-					BlockState state = pocket.getBlockState(p);
-					Integer id = ids.get(state);
-					if (id == null) {
-						id = palette.size();
-						palette.add(state);
-						ids.put(state, id);
-					}
-					cells[i] = id;
-					if (state.hasBlockEntity()) {
-						BlockEntity be = pocket.getBlockEntity(p);
-						if (be instanceof RoomHolder holder && holder.room() > 0) {
-							holderCells.add(i);
-							holderRooms.add(holder.room());
-						} else if (be != null && data.size() < MAX_DATA) {
-							CompoundTag tag = dataOf(be, pocket.registryAccess());
-							if (tag != null) {
-								dataCells.add(i);
-								data.add(tag);
-							}
-						}
+		boolean[] known = new boolean[n];
+		// only the sections' own cubes: a cell's place in the box from its index, the same order the client reads
+		for (int i = 0; i < n; i++) {
+			int x = box.cellX(i), y = box.cellY(i), z = box.cellZ(i);
+			p.set(o.getX() + x, o.getY() + y, o.getZ() + z);
+			RoomShape.Kind kind = shape.kind(box.bx + x, box.by + y, box.bz + z);
+			known[i] = kind == RoomShape.Kind.ROOM;
+			// the floor's edge under the walls is drawn as the globe's base is (AssemblyShell); the rest as it is
+			boolean inner = kind == RoomShape.Kind.FLOOR && shape.room(box.bx + x, box.by + y + 1, box.bz + z);
+			if (kind != RoomShape.Kind.ROOM && !inner) {
+				continue;   // cell 0 of the palette: air (the shell's frame and glass are drawn from the shape); lit below
+			}
+			light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
+			// the floor blocks as they are, so the miniature's floor is the room's (Dec 13: the base's art showed)
+			BlockState state = pocket.getBlockState(p);
+			Integer id = ids.get(state);
+			if (id == null) {
+				id = palette.size();
+				palette.add(state);
+				ids.put(state, id);
+			}
+			cells[i] = id;
+			if (state.hasBlockEntity()) {
+				BlockEntity be = pocket.getBlockEntity(p);
+				if (be instanceof RoomHolder holder && holder.room() > 0) {
+					holderCells.add(i);
+					holderRooms.add(holder.room());
+				} else if (be != null && data.size() < MAX_DATA) {
+					CompoundTag tag = dataOf(be, pocket.registryAccess());
+					if (tag != null) {
+						dataCells.add(i);
+						data.add(tag);
 					}
 				}
 			}
@@ -339,47 +385,34 @@ public final class RoomSnapshot {
 		// the shell's cells take the light of the room beside them (dark, the faces of what stands at the room's edge drew
 		// black), twice over: the floor's edge under a wall is two blocks from the room
 		byte[] lit = light.clone();
-		boolean[] known = new boolean[n];
-		i = 0;
-		for (int y = 0; y < box.sy; y++) {
-			for (int z = 0; z < box.sz; z++) {
-				for (int x = 0; x < box.sx; x++, i++) {
-					known[i] = shape.room(box.bx + x, box.by + y, box.bz + z);
-				}
-			}
-		}
 		int[][] steps = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 		for (int pass = 0; pass < 2; pass++) {
 			boolean[] was = known.clone();
 			byte[] from = lit.clone();
-			i = 0;
-			for (int y = 0; y < box.sy; y++) {
-				for (int z = 0; z < box.sz; z++) {
-					for (int x = 0; x < box.sx; x++, i++) {
-						if (was[i]) {
-							continue;
-						}
-						int block = 0, sky = 0;
-						boolean any = false;
-						for (int[] d : steps) {
-							int nx = x + d[0], ny = y + d[1], nz = z + d[2];
-							if (nx < 0 || ny < 0 || nz < 0 || nx >= box.sx || ny >= box.sy || nz >= box.sz) {
-								continue;
-							}
-							int ni = (ny * box.sz + nz) * box.sx + nx;
-							if (!was[ni]) {
-								continue;
-							}
-							int l = from[ni] & 0xFF;
-							block = Math.max(block, l >> 4);
-							sky = Math.max(sky, l & 15);
-							any = true;
-						}
-						if (any) {
-							lit[i] = (byte) (block << 4 | sky);
-							known[i] = true;
-						}
+			for (int i = 0; i < n; i++) {
+				if (was[i]) {
+					continue;
+				}
+				int x = box.cellX(i), y = box.cellY(i), z = box.cellZ(i);
+				int block = 0, sky = 0;
+				boolean any = false;
+				for (int[] d : steps) {
+					int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+					if (nx < 0 || ny < 0 || nz < 0 || nx >= box.sx || ny >= box.sy || nz >= box.sz) {
+						continue;
 					}
+					int ni = box.index(nx, ny, nz);
+					if (ni < 0 || !was[ni]) {
+						continue;
+					}
+					int l = from[ni] & 0xFF;
+					block = Math.max(block, l >> 4);
+					sky = Math.max(sky, l & 15);
+					any = true;
+				}
+				if (any) {
+					lit[i] = (byte) (block << 4 | sky);
+					known[i] = true;
 				}
 			}
 		}
@@ -553,7 +586,7 @@ public final class RoomSnapshot {
 		int room = VarInt.read(buf);
 		int size = VarInt.read(buf);
 		int sections = VarInt.read(buf);
-		if (sections < 0 || sections > 64) {
+		if (sections < 0 || sections > com.goldskinmc.pocketglobes.common.globe.Assemblies.MAX_REACHABLE) {
 			throw new IllegalArgumentException("bad room snapshot");
 		}
 		int[] shape = new int[sections];
@@ -569,14 +602,11 @@ public final class RoomSnapshot {
 			throw new IllegalArgumentException("bad room snapshot");
 		}
 		RoomSnapshot box = new RoomSnapshot(room, size, version, List.of(), new int[0], new byte[0], new int[0], new int[0], new int[0], List.of(), shape);
-		if ((long) box.sx * box.sy * box.sz > MAX_BOX_CELLS) {
-			throw new IllegalArgumentException("bad room snapshot");
-		}
 		List<BlockState> palette = new ArrayList<>(count);
 		for (int i = 0; i < count; i++) {
 			palette.add(STATE.decode(buf));
 		}
-		int n = box.sx * box.sy * box.sz;
+		int n = box.shaped() ? shape.length * CUBE_CELLS : box.sx * box.sy * box.sz;
 		int[] cells = readRuns(buf, n);
 		int[] lightInts = readRuns(buf, n);
 		byte[] light = new byte[n];

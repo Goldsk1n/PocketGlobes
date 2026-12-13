@@ -59,8 +59,8 @@ public final class Assemblies {
 
 	/** How far sections may reach from the globe's: across, below and above (the pocket dimension's height). */
 	public static final int REACH = 6, BELOW = 4, ABOVE = 11;
-	/** The most sections the box round a room's shape may hold: its snapshot spans the whole box. */
-	public static final int MAX_BOX = 64;
+	/** The most sections a room can have within that reach (its snapshot holds only its sections since Dec 13). */
+	public static final int MAX_REACHABLE = (2 * REACH + 1) * (2 * REACH + 1) * (BELOW + ABOVE + 1);
 
 	/** The globe of the assembly a block is part of (itself for a globe), or null when it is not joined to one. */
 	public static @Nullable GlobeBlockEntity globeOf(Level level, BlockPos pos) {
@@ -100,9 +100,6 @@ public final class Assemblies {
 			return Component.translatable("pocketglobes.extension.refused.taken");
 		}
 		RoomShape next = shape.with(section);
-		if (next.boxSections() > MAX_BOX) {
-			return Component.translatable("pocketglobes.extension.refused.too_far");
-		}
 		if (level instanceof ServerLevel && next.count() > ServerConfig.sectionsPerRoom()) {
 			return Component.translatable("pocketglobes.extension.refused.limit", ServerConfig.sectionsPerRoom());
 		}

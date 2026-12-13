@@ -250,7 +250,7 @@ public final class RoomMesh {
 			if (la[i] == lb[i] && pa.get(ca[i]) == pb.get(cb[i])) {
 				continue;
 			}
-			int x = i % sx, z = i / sx % sz, y = i / (sx * sz);
+			int x = after.cellX(i), z = after.cellZ(i), y = after.cellY(i);
 			for (int dy = -1; dy <= 1; dy++) {
 				for (int dz = -1; dz <= 1; dz++) {
 					for (int dx = -1; dx <= 1; dx++) {
@@ -336,6 +336,11 @@ public final class RoomMesh {
 					int index = (sy * pz + sz) * px + sx;
 					if (dirty != null && !dirty[index]) {
 						sections[index] = before.sections[index];
+						continue;
+					}
+					if (!snapshot.hasCube(sx, sy, sz)) {
+						// a shaped room's box cube no section is in: nothing to bake (Dec 13: rooms cost by their sections)
+						sections[index] = new Section(sx * span, sy * span, sz * span, span, new EnumMap<>(ChunkSectionLayer.class));
 						continue;
 					}
 					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span,

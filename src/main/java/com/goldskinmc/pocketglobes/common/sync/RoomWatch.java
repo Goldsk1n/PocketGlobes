@@ -42,10 +42,14 @@ public final class RoomWatch {
 	private static final Map<UUID, Set<Integer>> watching = new HashMap<>();
 	/** What each player was last sent of the rooms' creatures (only changes go out). */
 	static final ViewTracker DATA = new ViewTracker();
-	/** The most creatures sent from one room. */
+	/** The most creatures or gone ids in one packet (the codec's list limit). */
+	private static final int PER_PACKET = 256;
+	/** The most creatures sent from one room, for each of its sections. */
 	public static final int MAX_ENTITIES = 64;
 	/** Bytes sent per kind, for the tests' G4 (data only to players who can see it). */
 	public static long snapshotBytes, entityBytes, entityPackets, snapshotsSent;
+	/** Time spent reading rooms since the counters were last zeroed (the tests' cost measurements). */
+	public static long captureNanos, captures, captureMaxNanos;
 
 	public static void tick(MinecraftServer server) {
 		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
@@ -91,7 +95,15 @@ public final class RoomWatch {
 					}
 					ViewTracker.Update u = pass.end();
 					if (!u.empty()) {
-						send(player, new Payloads.Entities(room, now, u.snaps(), u.gone(), u.full()), false);
+						// at most 256 of each to a packet (the codec's limit): a room's cap grows with its sections, so a big
+						// room's list goes in several, the first whole if this one is (Dec 13: 125 sections of cows crashed)
+						int n = Math.max(u.snaps().size(), u.gone().size());
+						for (int from = 0; from == 0 || from < n; from += PER_PACKET) {
+							List<com.goldskinmc.pocketglobes.common.sync.EntitySnap> snaps = u.snaps().subList(Math.min(from, u.snaps().size()),
+									Math.min(from + PER_PACKET, u.snaps().size()));
+							List<Integer> gone = u.gone().subList(Math.min(from, u.gone().size()), Math.min(from + PER_PACKET, u.gone().size()));
+							send(player, new Payloads.Entities(room, now, snaps, gone, u.full() && from == 0), false);
+						}
 					}
 				}
 			}
@@ -225,7 +237,12 @@ public final class RoomWatch {
 			return;
 		}
 		capturedAt.put(room, now);
+		long t0 = System.nanoTime();
 		RoomSnapshot fresh = RoomSnapshot.capture(pocket, room, info.get().size(), info.get().shape());
+		long took = System.nanoTime() - t0;
+		captureNanos += took;
+		captures++;
+		captureMaxNanos = Math.max(captureMaxNanos, took);
 		RoomSnapshot old = latest.get(room);
 		if (old == null) {
 			latest.put(room, fresh.withVersion(1));
@@ -286,23 +303,44 @@ public final class RoomWatch {
 		return true;
 	}
 
-	/** The room's entities, at most {@link #MAX_ENTITIES}, or null while the room is not loaded. */
+	/**
+	 * The room's entities, at most {@link #MAX_ENTITIES} for each of its sections (Dec 13, owner: the cap grows with the
+	 * room), looked for in each section's cube rather than the box round them; null while the room is not loaded.
+	 */
 	private static List<Entity> entitiesIn(ServerLevel pocket, int room) {
 		RoomSnapshot snapshot = latest.get(room);
-		if (snapshot == null || !loaded(pocket, room, snapshot.size(), com.goldskinmc.pocketglobes.common.room.RoomShape.of(snapshot.shape()))) {
+		com.goldskinmc.pocketglobes.common.room.RoomShape shape = snapshot == null ? null : com.goldskinmc.pocketglobes.common.room.RoomShape.of(snapshot.shape());
+		if (snapshot == null || !loaded(pocket, room, snapshot.size(), shape)) {
 			return null;
 		}
-		BlockPos o = Rooms.origin(room).offset(snapshot.boxX(), snapshot.boxY(), snapshot.boxZ());
-		AABB box = new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + snapshot.sx(), o.getY() + snapshot.sy(), o.getZ() + snapshot.sz());
+		int cap = MAX_ENTITIES * shape.count();
+		List<AABB> boxes = new ArrayList<>();
+		BlockPos o = Rooms.origin(room);
+		if (!snapshot.shaped()) {
+			boxes.add(new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + snapshot.sx(), o.getY() + snapshot.sy(), o.getZ() + snapshot.sz()));
+		} else {
+			for (int p : shape.sections()) {
+				double x = o.getX() + 16 * com.goldskinmc.pocketglobes.common.room.RoomShape.x(p) - 1;
+				double y = o.getY() + 16 * com.goldskinmc.pocketglobes.common.room.RoomShape.y(p) - 1;
+				double z = o.getZ() + 16 * com.goldskinmc.pocketglobes.common.room.RoomShape.z(p) - 1;
+				boxes.add(new AABB(x, y, z, x + 16, y + 16, z + 16));
+			}
+		}
 		List<Entity> out = new ArrayList<>();
-		for (Entity e : pocket.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible())) {
-			out.add(e);
-			if (out.size() >= MAX_ENTITIES) {
-				break;
+		java.util.Set<Entity> seen = new java.util.HashSet<>();
+		for (AABB box : boxes) {
+			for (Entity e : pocket.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible())) {
+				if (seen.add(e)) {
+					out.add(e);
+					if (out.size() >= cap) {
+						return out;
+					}
+				}
 			}
 		}
 		return out;
 	}
+
 
 	/** The latest snapshot of a room on the server (for tests and commands). */
 	public static RoomSnapshot latest(int room) {
