@@ -546,6 +546,7 @@ public final class Rooms {
 
 	public static void tick(MinecraftServer server) {
 		tickCount++;
+		com.goldskinmc.pocketglobes.common.globe.Assemblies.tickResends();
 		flights(server);
 		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
 		if (pocket == null) {

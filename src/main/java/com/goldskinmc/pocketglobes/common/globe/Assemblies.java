@@ -20,6 +20,43 @@ import org.jspecify.annotations.Nullable;
  * shape lives in {@link RoomData}; every block of the assembly keeps a copy for drawing ({@link AssemblyPart}).
  */
 public final class Assemblies {
+	/** Refused breaks whose block entity goes back to the breaker next tick: {player, level, pos}. */
+	private static final java.util.List<Object[]> RESEND = new java.util.ArrayList<>();
+
+	/**
+	 * After a refused break the client holds the server's block for that place until the server acknowledges the break, at
+	 * the end of the tick; data for a block entity it has not got back yet is dropped. So it goes the tick after (Dec 13,
+	 * owner: a refused extension drew nothing afterwards, its room and section lost on the client).
+	 */
+	public static void resendLater(net.minecraft.server.level.ServerPlayer player, ServerLevel level, BlockPos pos) {
+		RESEND.add(new Object[] {player, level, pos.immutable(), new int[1]});
+	}
+
+	/** Sends what {@link #resendLater} queued last tick; called once a server tick. */
+	public static void tickResends() {
+		if (RESEND.isEmpty()) {
+			return;
+		}
+		java.util.List<Object[]> due = new java.util.ArrayList<>();
+		RESEND.removeIf(r -> {
+			// two ticks on, whichever side of the tick the acknowledgement goes out
+			if (++((int[]) r[3])[0] >= 2) {
+				due.add(r);
+				return true;
+			}
+			return false;
+		});
+		for (Object[] r : due) {
+			var player = (net.minecraft.server.level.ServerPlayer) r[0];
+			var level = (ServerLevel) r[1];
+			var pos = (BlockPos) r[2];
+			var be = level.getBlockEntity(pos);
+			if (!player.hasDisconnected() && be != null && be.getUpdatePacket() != null) {
+				player.connection.send(be.getUpdatePacket());
+			}
+		}
+	}
+
 	/** How far sections may reach from the globe's: across, below and above (the pocket dimension's height). */
 	public static final int REACH = 6, BELOW = 4, ABOVE = 11;
 	/** The most sections the box round a room's shape may hold: its snapshot spans the whole box. */

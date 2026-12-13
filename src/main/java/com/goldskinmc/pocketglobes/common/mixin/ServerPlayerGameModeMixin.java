@@ -34,6 +34,9 @@ abstract class ServerPlayerGameModeMixin {
 		if (why != null) {
 			player.sendOverlayMessage(why);
 			cir.setReturnValue(false);
+			// the game sends the block back, but not its block entity's data, which the client dropped with its own break:
+			// without its room and section the extension drew nothing (Dec 13, owner)
+			com.goldskinmc.pocketglobes.common.globe.Assemblies.resendLater(player, level, pos);
 		}
 	}
 }
