@@ -59,7 +59,7 @@ public final class MiniatureRenderer {
 			// are, so a room's own globe lying in it ends at MAX_DEPTH (owner, Dec 10: thrown in its room, it drew itself in
 			// itself until the stack ran out, and the game stopped on the pushes left behind)
 			if (depthNow < MAX_DEPTH) {
-				submitRoom(room, frame, pose, collector, camera, depthNow + 1);
+				submitRoom(room, frame, pose, collector, camera, depthNow + 1, true);
 			}
 			return;
 		}
@@ -68,7 +68,7 @@ public final class MiniatureRenderer {
 			if (!SKIP.contains("all")) {
 				tops++;
 				nearestTop = Math.min(nearestTop, distance(pose));
-				submitRoom(room, frame, pose, collector, camera, 1);
+				submitRoom(room, frame, pose, collector, camera, 1, true);
 			}
 		} finally {
 			frameNanos += System.nanoTime() - t0;
@@ -157,8 +157,10 @@ public final class MiniatureRenderer {
 		pose.pushPose();
 		pose.scale(1F / 16, 1F / 16, 1F / 16);
 		pose.translate(1 - 16 * sx, 1 - 16 * sy, 1 - 16 * sz);   // room-local blocks from here
-		AssemblyShell.submit(shape, section, pose, collector, light);
 		RoomMesh mesh = ClientRooms.mesh(room);
+		if (mesh == null || !mesh.hasShell) {
+			AssemblyShell.submit(shape, section, pose, collector, light);   // not baked yet (or for comparisons): written now
+		}
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
 		if (mesh != null && snapshot != null && snapshot.shaped()) {
 			int cx = sx - (snapshot.boxX() + 1) / 16, cy = sy - (snapshot.boxY() + 1) / 16, cz = sz - (snapshot.boxZ() + 1) / 16;
@@ -221,24 +223,49 @@ public final class MiniatureRenderer {
 	}
 
 	private static void submitRoom(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
+		submitRoom(room, frame, pose, collector, camera, depth, false);
+	}
+
+	/**
+	 * {@code fit}: a room of several sections drawn whole inside one block, scaled down (a folded globe in a hand, a frame,
+	 * on the ground, as an icon); otherwise each section at its place beside the globe, where a placed assembly's blocks are.
+	 */
+	private static void submitRoom(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth,
+			boolean fit) {
 		int was = depthNow;
 		depthNow = depth;
 		try {
-			submitRoomAt(room, frame, pose, collector, camera, depth);
+			submitRoomAt(room, frame, pose, collector, camera, depth, fit);
 		} finally {
 			depthNow = was;
 		}
 	}
 
-	private static void submitRoomAt(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
+	private static void submitRoomAt(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth,
+			boolean fit) {
 		RoomMesh mesh = ClientRooms.mesh(room);
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
 		if (mesh == null || snapshot == null) {
 			return;
 		}
 		if (snapshot.shaped()) {
-			// a room of several sections seen where only its globe is known (inside another room, in a hand): its globe's section
-			submitShapedAt(room, RoomShape.CORE, RoomShape.of(snapshot.shape()), pose, collector, camera, depth, SHELL_LIGHT);
+			// a room of several sections seen where only its globe is known (owner, Dec 13: the whole assembly, not its globe's
+			// section alone): inside another room each section where its block stands; folded, the whole of it in one block
+			RoomShape shape = RoomShape.of(snapshot.shape());
+			pose.pushPose();
+			if (fit) {
+				float k = 1F / Math.max(shape.spanX(), Math.max(shape.spanY(), shape.spanZ()));
+				pose.translate(0.5F, 0, 0.5F);
+				pose.scale(k, k, k);
+				pose.translate(-(shape.minX + shape.spanX() / 2F), -shape.minY, -(shape.minZ + shape.spanZ() / 2F));
+			}
+			for (int s : shape.sections()) {
+				pose.pushPose();
+				pose.translate(RoomShape.x(s), RoomShape.y(s), RoomShape.z(s));
+				submitShapedAt(room, s, shape, pose, collector, camera, depth, SHELL_LIGHT);
+				pose.popPose();
+			}
+			pose.popPose();
 			return;
 		}
 		globesDrawn++;
@@ -364,6 +391,9 @@ public final class MiniatureRenderer {
 	/** As above, only those in one 16-block cube of a room's box ({@code cx < 0}: all); the pose maps room-local blocks. */
 	private static void submitEntities(int room, RoomSnapshot snapshot, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
 			int ccx, int ccy, int ccz) {
+		if (SKIP.contains("entities")) {
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
 		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
@@ -372,16 +402,18 @@ public final class MiniatureRenderer {
 			if (entity.getId() == self) {
 				continue;   // flying out of a room: its last list still has the player where the camera starts
 			}
+			double x = Mth.lerp(partial, entity.xOld, entity.getX());
+			double y = Mth.lerp(partial, entity.yOld, entity.getY());
+			double z = Mth.lerp(partial, entity.zOld, entity.getZ());
+			int ex = Mth.floor(x) - snapshot.boxX(), ey = Mth.floor(y + 0.5) - snapshot.boxY(), ez = Mth.floor(z) - snapshot.boxZ();
+			// each block of an assembly draws only the creatures in its own section: asked before anything costly (Dec 13:
+			// every creature was got ready for drawing once for each section, 5.4 of 5.5 ms a frame at 64 sections)
+			if (ccx >= 0 && (Math.floorDiv(ex, 16) != ccx || Math.floorDiv(Mth.floor(y) - snapshot.boxY(), 16) != ccy || Math.floorDiv(ez, 16) != ccz)) {
+				continue;
+			}
 			PoseStack.Pose mark = pose.last();
 			try {
 				EntityRenderState state = dispatcher.extractEntity(entity, partial);
-				double x = Mth.lerp(partial, entity.xOld, entity.getX());
-				double y = Mth.lerp(partial, entity.yOld, entity.getY());
-				double z = Mth.lerp(partial, entity.zOld, entity.getZ());
-				int ex = Mth.floor(x) - snapshot.boxX(), ey = Mth.floor(y + 0.5) - snapshot.boxY(), ez = Mth.floor(z) - snapshot.boxZ();
-				if (ccx >= 0 && (Math.floorDiv(ex, 16) != ccx || Math.floorDiv(Mth.floor(y) - snapshot.boxY(), 16) != ccy || Math.floorDiv(ez, 16) != ccz)) {
-					continue;
-				}
 				int cx = Mth.clamp(ex, 0, snapshot.sx() - 1), cy = Mth.clamp(ey, 0, snapshot.sy() - 1), cz = Mth.clamp(ez, 0, snapshot.sz() - 1);
 				state.lightCoords = MiniatureSky.entityLight(room, snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
 				if (state.leashStates != null) {

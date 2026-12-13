@@ -28,6 +28,9 @@ final class AssemblyShell {
 	private static final boolean DRAW_FLOOR = Boolean.getBoolean("pocketglobes.assemblyBaseFloor");
 	private static final float[] GLASS_OUT = {7, 0, 9.5F, 2.5F}, GLASS_IN = {9.5F, 0, 12, 2.5F}, ROOF_OUT = {12, 0, 14.5F, 2.5F}, ROOF_IN = {0, 3.5F, 2.5F, 6};
 
+	/** Dev only, for measuring: {@code -Dpocketglobes.debug.skip=shell} leaves the shell out. */
+	private static final boolean SKIP_SHELL = java.util.Arrays.asList(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("shell");
+
 	/** One block's shell: solid quads (frame and floor) and see-through ones (glass), 9 floats a corner: x y z u v nx ny nz. */
 	private record Shell(float[] solid, float[] glass) {
 	}
@@ -41,7 +44,13 @@ final class AssemblyShell {
 
 	/** Draws the shell of section {@code section} of {@code shape}; the pose maps room-local blocks, {@code light} lights it. */
 	static void submit(RoomShape shape, int section, PoseStack pose, SubmitNodeCollector collector, int light) {
-		Shell shell = CACHE.computeIfAbsent(java.util.List.of(shape, section), k -> build(shape, section));
+		if (SKIP_SHELL) {
+			return;
+		}
+		Shell shell;
+		synchronized (CACHE) {
+			shell = CACHE.computeIfAbsent(java.util.List.of(shape, section), k -> build(shape, section));
+		}
 		if (shell.solid.length > 0) {
 			collector.submitCustomGeometry(pose, RenderTypes.entityCutout(SHEET), (p, out) -> write(p, out, shell.solid, light));
 		}
@@ -49,6 +58,22 @@ final class AssemblyShell {
 			collector.submitCustomGeometry(pose, glass(), (p, out) -> write(p, out, shell.glass, light));
 		}
 	}
+
+	/**
+	 * A section's shell as quads for the room's mesh (Dec 13: written each frame it cost a 64-section room 8 ms a frame;
+	 * baked into the mesh it draws from the graphics card, as the rooms' blocks do): {solid, glass}, 8 floats a corner, x y z
+	 * room-local, u v in pixels of the globe's sheet, the normal.
+	 */
+	static float[][] quads(RoomShape shape, int section) {
+		Shell shell;
+		synchronized (CACHE) {
+			shell = CACHE.computeIfAbsent(java.util.List.of(shape, section), k -> build(shape, section));
+		}
+		return new float[][] {shell.solid, shell.glass};
+	}
+
+	/** The sheet's place on the block atlas, as the mesh's quads point at it. */
+	static final Identifier SPRITE = PocketGlobes.id("block/globe");
 
 	private static void write(PoseStack.Pose p, VertexConsumer out, float[] v, int light) {
 		for (int i = 0; i < v.length; i += 8) {

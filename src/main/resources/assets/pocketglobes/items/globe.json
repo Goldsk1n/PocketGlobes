@@ -1,44 +1,56 @@
 {
   "model": {
-    "type": "minecraft:select",
-    "property": "minecraft:display_context",
-    "cases": [
-      {
-        "when": "gui",
-        "model": {
-          "type": "minecraft:composite",
-          "models": [
-            {
-              "type": "minecraft:model",
-              "model": "pocketglobes:block/globe"
-            },
-            {
-              "type": "minecraft:special",
-              "base": "pocketglobes:block/globe",
-              "model": {
-                "type": "pocketglobes:globe",
-                "backdrop": true
-              }
-            }
-          ]
-        }
+    "type": "minecraft:condition",
+    "property": "minecraft:has_component",
+    "component": "pocketglobes:shape",
+    "on_true": {
+      "type": "minecraft:special",
+      "base": "pocketglobes:block/globe",
+      "model": {
+        "type": "pocketglobes:globe"
       }
-    ],
-    "fallback": {
-      "type": "minecraft:composite",
-      "models": [
+    },
+    "on_false": {
+      "type": "minecraft:select",
+      "property": "minecraft:display_context",
+      "cases": [
         {
-          "type": "minecraft:model",
-          "model": "pocketglobes:block/globe"
-        },
-        {
-          "type": "minecraft:special",
-          "base": "pocketglobes:block/globe",
+          "when": "gui",
           "model": {
-            "type": "pocketglobes:globe"
+            "type": "minecraft:composite",
+            "models": [
+              {
+                "type": "minecraft:model",
+                "model": "pocketglobes:block/globe"
+              },
+              {
+                "type": "minecraft:special",
+                "base": "pocketglobes:block/globe",
+                "model": {
+                  "type": "pocketglobes:globe",
+                  "backdrop": true
+                }
+              }
+            ]
           }
         }
-      ]
+      ],
+      "fallback": {
+        "type": "minecraft:composite",
+        "models": [
+          {
+            "type": "minecraft:model",
+            "model": "pocketglobes:block/globe"
+          },
+          {
+            "type": "minecraft:special",
+            "base": "pocketglobes:block/globe",
+            "model": {
+              "type": "pocketglobes:globe"
+            }
+          }
+        ]
+      }
     }
   }
 }

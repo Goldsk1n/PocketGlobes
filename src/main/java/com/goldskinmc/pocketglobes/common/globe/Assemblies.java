@@ -165,14 +165,15 @@ public final class Assemblies {
 	}
 
 	/**
-	 * Why a player may not break this block, or null: a globe with extensions joined keeps them (no folding yet), and an
+	 * Why a player may not break this block, or null: a globe always goes (its extensions fold into it), and an
 	 * extension goes only while taking its section off leaves the room in one piece and loses nothing: every block that
-	 * stops being room (its section, and the open shell between it and its neighbours) holds air, and nothing at all is there.
+	 * stops being room (its section, and the open shell between it and its neighbours) holds air, or the grass or dirt of the
+	 * ground layer a section starts with, and nothing at all is there.
 	 */
 	public static @Nullable Component refusal(ServerLevel level, BlockPos pos) {
 		var be = level.getBlockEntity(pos);
-		if (be instanceof GlobeBlockEntity globe) {
-			return globe.shape().single() ? null : Component.translatable("pocketglobes.extension.refused.globe_joined");
+		if (be instanceof GlobeBlockEntity) {
+			return null;   // a globe with extensions folds them into its item ({@link #fold})
 		}
 		if (!(be instanceof GlobeExtensionBlockEntity extension) || extension.room() <= 0) {
 			return null;
@@ -197,13 +198,83 @@ public final class Assemblies {
 		for (int y = y0; y < y0 + 18; y++) {
 			for (int z = z0; z < z0 + 18; z++) {
 				for (int x = x0; x < x0 + 18; x++) {
-					if (before.room(x, y, z) && !after.room(x, y, z) && !pocket.getBlockState(p.set(o.getX() + x, o.getY() + y, o.getZ() + z)).isAir()) {
+					if (before.room(x, y, z) && !after.room(x, y, z) && !pocket.getBlockState(p.set(o.getX() + x, o.getY() + y, o.getZ() + z)).isAir()
+							&& !Rooms.startingGround(before, x, y, z, pocket.getBlockState(p))) {
 						return Component.translatable("pocketglobes.extension.refused.blocks");
 					}
 				}
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * A globe of a room of several sections taken away: its extensions go with it, dropping nothing, and the room keeps its
+	 * shape, so the globe's item carries the whole assembly ({@code pocketglobes:shape}) and sets it all down again.
+	 */
+	static void fold(ServerLevel level, BlockPos core, int room, RoomShape shape) {
+		if (shape.single()) {
+			return;
+		}
+		int folded = 0;
+		for (int s : shape.sections()) {
+			if (s == RoomShape.CORE) {
+				continue;
+			}
+			BlockPos p = core.offset(RoomShape.x(s), RoomShape.y(s), RoomShape.z(s));
+			if (level.getBlockEntity(p) instanceof GlobeExtensionBlockEntity extension && extension.room() == room && extension.section() == s) {
+				extension.join(0, RoomShape.CORE, RoomShape.SINGLE);   // let go first: nothing of the room goes with the block
+				level.setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+				folded++;
+			}
+		}
+		com.goldskinmc.pocketglobes.common.PocketGlobes.LOG.info("room {} folded into its globe: {} extensions taken up, shape {}", room, folded, shape);
+	}
+
+	/**
+	 * The places a folded room's sections would take that are not free, its globe set down at {@code core}: outside the
+	 * world, not replaceable, a creature in the way, or where the player may not build. Empty: it can be set down.
+	 */
+	public static java.util.List<BlockPos> blocked(Level level, BlockPos core, RoomShape shape, net.minecraft.world.entity.player.@Nullable Player player) {
+		java.util.List<BlockPos> out = new java.util.ArrayList<>();
+		BlockState extension = com.goldskinmc.pocketglobes.common.PocketGlobes.GLOBE_EXTENSION.get().defaultBlockState();
+		for (int s : shape.sections()) {
+			if (s == RoomShape.CORE) {
+				continue;
+			}
+			BlockPos p = core.offset(RoomShape.x(s), RoomShape.y(s), RoomShape.z(s));
+			if (!level.isInWorldBounds(p) || !level.getBlockState(p).canBeReplaced()
+					|| !level.isUnobstructed(extension, p, net.minecraft.world.phys.shapes.CollisionContext.empty())
+					|| player != null && !level.mayInteract(player, p)) {
+				out.add(p);
+			}
+		}
+		return out;
+	}
+
+	/** Sets a folded room's extensions down round its globe just placed at {@code core} (checked free before: {@link #blocked}). */
+	public static void unfold(ServerLevel level, BlockPos core, int room, RoomShape shape) {
+		if (shape.single()) {
+			return;
+		}
+		BlockState extensionState = com.goldskinmc.pocketglobes.common.PocketGlobes.GLOBE_EXTENSION.get().defaultBlockState();
+		int placed = 0;
+		for (int s : shape.sections()) {
+			if (s == RoomShape.CORE) {
+				continue;
+			}
+			BlockPos p = core.offset(RoomShape.x(s), RoomShape.y(s), RoomShape.z(s));
+			if (!level.getBlockState(p).canBeReplaced()) {
+				continue;   // set down some way that skipped the check (a command): that section has no block until it is free
+			}
+			level.setBlock(p, extensionState, 3);
+			if (level.getBlockEntity(p) instanceof GlobeExtensionBlockEntity extension) {
+				extension.join(room, s, shape);
+				placed++;
+			}
+		}
+		sync(level, core, shape);
+		com.goldskinmc.pocketglobes.common.PocketGlobes.LOG.info("room {} unfolded at {}: {} of {} extensions set down", room, core.toShortString(), placed, shape.count() - 1);
 	}
 
 	private Assemblies() {

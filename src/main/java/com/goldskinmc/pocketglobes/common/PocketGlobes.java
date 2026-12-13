@@ -55,6 +55,8 @@ public final class PocketGlobes {
 	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
 	/** The room a globe item opens: only an id, never the room's contents. */
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
+	/** A folded globe's room shape (its sections, packed), for the client's ghost outline and placing check. */
+	public static final Ref<DataComponentType<java.util.List<Integer>>> SHAPE = new Ref<>();
 	/** Which copy of its room's globe a globe item is (0 when never recovered): only the latest opens the room. */
 	public static final Ref<DataComponentType<Integer>> COPY = new Ref<>();
 	/**
@@ -105,6 +107,8 @@ public final class PocketGlobes {
 	public static void register(Registrar registrar) {
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("room"), () -> ROOM.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("shape"), () -> SHAPE.set(DataComponentType.<java.util.List<Integer>>builder()
+				.persistent(Codec.INT.listOf()).networkSynchronized(ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(com.goldskinmc.pocketglobes.common.globe.Assemblies.MAX_REACHABLE))).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("copy"), () -> COPY.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("globe_id"), () -> GLOBE_ID.set(DataComponentType.<java.util.UUID>builder()

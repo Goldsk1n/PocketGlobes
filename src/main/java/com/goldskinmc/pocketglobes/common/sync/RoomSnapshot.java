@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.VarInt;
@@ -321,6 +322,194 @@ public final class RoomSnapshot {
 		return capture(pocket, Rooms.origin(room), room, size);
 	}
 
+
+	/** Per shape: each cell's kind as room, floor under room (read too), or neither, in slot order. */
+	private static final Map<RoomShape, byte[]> KINDS = new java.util.LinkedHashMap<>(16, 0.75F, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<RoomShape, byte[]> eldest) {
+			return size() > 64;
+		}
+	};
+
+	private static byte[] kinds(RoomSnapshot box, RoomShape shape, int n) {
+		synchronized (KINDS) {
+			return KINDS.computeIfAbsent(shape, k -> {
+				byte[] out = new byte[n];
+				for (int i = 0; i < n; i++) {
+					int x = box.bx + box.cellX(i), y = box.by + box.cellY(i), z = box.bz + box.cellZ(i);
+					RoomShape.Kind kind = shape.kind(x, y, z);
+					out[i] = (byte) (kind == RoomShape.Kind.ROOM ? 1 : kind == RoomShape.Kind.FLOOR && shape.room(x, y + 1, z) ? 2 : 0);
+				}
+				return out;
+			});
+		}
+	}
+
+	/**
+	 * Reads again only the sections of a room of several sections marked in {@code reread} (Dec 13, owner: a room nobody
+	 * builds in should cost next to nothing), the rest kept from {@code old}, which must have the same shape. Gives
+	 * {@code old} itself when what was read again is as it was.
+	 */
+	public static RoomSnapshot recapture(ServerLevel pocket, RoomSnapshot old, int room, int size, RoomShape shape, boolean[] reread) {
+		int[] packed = shape.sections();
+		int n = packed.length * CUBE_CELLS;
+		BlockPos o = Rooms.origin(room).offset(old.bx, old.by, old.bz);
+		byte[] kinds = kinds(old, shape, n);
+		int[] cells = old.cells.clone();
+		byte[] light = old.light.clone();
+		List<BlockState> palette = new ArrayList<>(old.palette);
+		Map<BlockState, Integer> ids = new HashMap<>();
+		for (int i = palette.size() - 1; i >= 0; i--) {
+			ids.put(palette.get(i), i);
+		}
+		// what the other sections hold, kept
+		List<Integer> holderCells = new ArrayList<>(), holderRooms = new ArrayList<>(), dataCells = new ArrayList<>();
+		List<CompoundTag> data = new ArrayList<>();
+		for (int k = 0; k < old.holderCells.length; k++) {
+			if (!reread[old.holderCells[k] >> 12]) {
+				holderCells.add(old.holderCells[k]);
+				holderRooms.add(old.holderRooms[k]);
+			}
+		}
+		for (int k = 0; k < old.dataCells.length; k++) {
+			if (!reread[old.dataCells[k] >> 12]) {
+				dataCells.add(old.dataCells[k]);
+				data.add(old.data.get(k));
+			}
+		}
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		boolean changed = false;
+		for (int slot = 0; slot < packed.length; slot++) {
+			if (!reread[slot]) {
+				continue;
+			}
+			for (int i = slot * CUBE_CELLS, end = i + CUBE_CELLS; i < end; i++) {
+				int cell = 0;
+				byte l = 0;
+				if (kinds[i] != 0) {
+					p.set(o.getX() + old.cellX(i), o.getY() + old.cellY(i), o.getZ() + old.cellZ(i));
+					l = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
+					BlockState state = pocket.getBlockState(p);
+					Integer id = ids.get(state);
+					if (id == null) {
+						id = palette.size();
+						palette.add(state);
+						ids.put(state, id);
+					}
+					cell = id;
+					if (state.hasBlockEntity()) {
+						BlockEntity be = pocket.getBlockEntity(p);
+						if (be instanceof RoomHolder holder && holder.room() > 0) {
+							holderCells.add(i);
+							holderRooms.add(holder.room());
+						} else if (be != null && data.size() < MAX_DATA) {
+							CompoundTag tag = dataOf(be, pocket.registryAccess());
+							if (tag != null) {
+								dataCells.add(i);
+								data.add(tag);
+							}
+						}
+					}
+				}
+				changed |= cells[i] != cell || kinds[i] == 1 && light[i] != l;
+				cells[i] = cell;
+				if (kinds[i] == 1) {
+					light[i] = l;
+				}
+			}
+		}
+		// block entities' data and the globes standing in the room, compared as lists (cheap: few of them)
+		changed |= !holderRooms.equals(boxed(old.holderRooms)) || !holderCells.equals(boxed(old.holderCells)) || !dataCells.equals(boxed(old.dataCells))
+				|| !data.equals(old.data);
+		if (!changed) {
+			return old;
+		}
+		// the shell's cells take the light of the room beside them: again in the sections read and the ones beside them
+		boolean[] refill = new boolean[packed.length];
+		for (int slot = 0; slot < packed.length; slot++) {
+			if (reread[slot]) {
+				refill[slot] = true;
+				for (Direction d : Direction.values()) {
+					int k = old.slotAt(RoomShape.x(packed[slot]) + d.getStepX(), RoomShape.y(packed[slot]) + d.getStepY(), RoomShape.z(packed[slot]) + d.getStepZ());
+					if (k >= 0) {
+						refill[k] = true;
+					}
+				}
+			}
+		}
+		fill(old, kinds, light, refill);
+		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms), toArray(dataCells), data, packed);
+	}
+
+	private static List<Integer> boxed(int[] a) {
+		List<Integer> out = new ArrayList<>(a.length);
+		for (int v : a) {
+			out.add(v);
+		}
+		return out;
+	}
+
+	/** The slot of room section (x, y, z), or -1. */
+	private int slotAt(int x, int y, int z) {
+		RoomShape s = RoomShape.of(shape);
+		int cx = x - s.minX, cy = y - s.minY, cz = z - s.minZ;
+		if (slotOf == null || cx < 0 || cy < 0 || cz < 0 || cx >= gx || cz >= gz || cy >= sy / RoomShape.SECTION) {
+			return -1;
+		}
+		return slotOf[(cy * gz + cz) * gx + cx];
+	}
+
+	/**
+	 * The shell's cells (and the floor under the room, kind 2) of the slots marked take the light of the room's cells beside
+	 * them, twice over, as {@link #capture(ServerLevel, int, int, RoomShape)} does for all. Shell cells of slots not marked
+	 * keep their light and are not used as a source (a difference only at a shell's corner where two sections meet).
+	 */
+	private static void fill(RoomSnapshot box, byte[] kinds, byte[] light, boolean[] slots) {
+		int[][] steps = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+		java.util.BitSet known = new java.util.BitSet(light.length);
+		for (int i = 0; i < light.length; i++) {
+			if (kinds[i] == 1) {
+				known.set(i);
+			} else if (slots[i >> 12]) {
+				light[i] = 0;
+			}
+		}
+		for (int pass = 0; pass < 2; pass++) {
+			java.util.BitSet was = (java.util.BitSet) known.clone();
+			byte[] from = light.clone();
+			for (int slot = 0; slot < slots.length; slot++) {
+				if (!slots[slot]) {
+					continue;
+				}
+				for (int i = slot * CUBE_CELLS, end = i + CUBE_CELLS; i < end; i++) {
+					if (was.get(i)) {
+						continue;
+					}
+					int x = box.cellX(i), y = box.cellY(i), z = box.cellZ(i);
+					int block = 0, sky = 0;
+					boolean any = false;
+					for (int[] d : steps) {
+						int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+						if (nx < 0 || ny < 0 || nz < 0 || nx >= box.sx || ny >= box.sy || nz >= box.sz) {
+							continue;
+						}
+						int ni = box.index(nx, ny, nz);
+						if (ni < 0 || !was.get(ni)) {
+							continue;
+						}
+						int l = from[ni] & 0xFF;
+						block = Math.max(block, l >> 4);
+						sky = Math.max(sky, l & 15);
+						any = true;
+					}
+					if (any) {
+						light[i] = (byte) (block << 4 | sky);
+						known.set(i);
+					}
+				}
+			}
+		}
+	}
 
 	/**
 	 * Reads a loaded room of any shape: one section as above; several as the box round their cubes, every block that is not

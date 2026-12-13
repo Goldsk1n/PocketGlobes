@@ -3,6 +3,8 @@ package com.goldskinmc.pocketglobes.common.globe;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.room.GlobeCopies;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
+import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.swap.SwapGesture;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,6 +39,62 @@ public final class GlobeItem extends BlockItem {
 		super.inventoryTick(stack, level, owner, slot);
 		if (owner.tickCount % 20 == 0) {
 			GlobeCopies.check(level.getServer(), stack);
+			shapeOn(level.getServer(), stack);
+		}
+	}
+
+	/** Keeps a carried globe's shape component the room's own: the client draws the ghost outline and checks placing by it. */
+	public static void shapeOn(net.minecraft.server.MinecraftServer server, ItemStack stack) {
+		Integer room = stack.get(PocketGlobes.ROOM.get());
+		RoomShape shape = room == null || room <= 0 ? RoomShape.SINGLE : Rooms.shapeOf(server, room);
+		java.util.List<Integer> want = shape.single() ? null : java.util.Arrays.stream(shape.sections()).boxed().toList();
+		if (!java.util.Objects.equals(want, stack.get(PocketGlobes.SHAPE.get()))) {
+			if (want == null) {
+				stack.remove(PocketGlobes.SHAPE.get());
+			} else {
+				stack.set(PocketGlobes.SHAPE.get(), want);
+			}
+		}
+	}
+
+	/** A globe item's room shape: the room's own on the server, the item's component on the client. */
+	public static RoomShape shapeOf(Level level, ItemStack stack) {
+		Integer room = stack.get(PocketGlobes.ROOM.get());
+		if (room == null || room <= 0) {
+			return RoomShape.SINGLE;
+		}
+		if (level instanceof ServerLevel server) {
+			return Rooms.shapeOf(server.getServer(), room);
+		}
+		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
+		return sections == null || sections.isEmpty() ? RoomShape.SINGLE : RoomShape.of(sections.stream().mapToInt(Integer::intValue).toArray());
+	}
+
+	/** A folded room is set down whole or not at all: every section's place must be free. */
+	@Override
+	protected boolean canPlace(net.minecraft.world.item.context.BlockPlaceContext context, net.minecraft.world.level.block.state.BlockState state) {
+		if (!super.canPlace(context, state)) {
+			return false;
+		}
+		RoomShape shape = shapeOf(context.getLevel(), context.getItemInHand());
+		if (shape.single()) {
+			return true;
+		}
+		java.util.List<net.minecraft.core.BlockPos> blocked = Assemblies.blocked(context.getLevel(), context.getClickedPos(), shape, context.getPlayer());
+		if (!blocked.isEmpty() && context.getPlayer() instanceof ServerPlayer player) {
+			player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("pocketglobes.globe.refused.no_room", shape.count()));
+		}
+		return blocked.isEmpty();
+	}
+
+	@Override
+	public void appendHoverText(ItemStack stack, TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display,
+			java.util.function.Consumer<net.minecraft.network.chat.Component> out, net.minecraft.world.item.TooltipFlag flag) {
+		super.appendHoverText(stack, context, display, out, flag);
+		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
+		if (sections != null && sections.size() > 1) {
+			out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.folded", sections.size())
+					.withStyle(net.minecraft.ChatFormatting.GRAY));
 		}
 	}
 

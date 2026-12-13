@@ -50,6 +50,7 @@ public final class PocketGlobesNeoForgeClient {
 			OutsideView.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 			com.goldskinmc.pocketglobes.common.client.RoomGlass.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 			GlobeZoom.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
+			com.goldskinmc.pocketglobes.common.client.GhostOutline.submit(event.getPoseStack(), event.getSubmitNodeCollector(), event.getLevelRenderState().cameraRenderState);
 		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;

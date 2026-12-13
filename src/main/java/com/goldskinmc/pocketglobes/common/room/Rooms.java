@@ -489,6 +489,7 @@ public final class Rooms {
 		BlockState wall = PocketGlobes.ROOM_WALL.get().defaultBlockState();
 		BlockState frame = PocketGlobes.ROOM_FRAME.get().defaultBlockState();
 		BlockState air = Blocks.AIR.defaultBlockState();
+		BlockState ground = Blocks.GRASS_BLOCK.defaultBlockState();
 		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 		BlockPos o = origin(room);
 		int x0 = 16 * Math.min(before.minX, after.minX) - 1, x1 = 16 * Math.max(before.maxX, after.maxX) + 14;
@@ -509,7 +510,13 @@ public final class Rooms {
 						case FLOOR -> floor;
 						case FRAME -> frame;
 						case GLASS -> wall;
-						case ROOM, NONE -> current.getBlock() instanceof RoomShellBlock ? air : current;
+						// a newly opened cell on the floor of a section with nothing below it starts as ground, as a new
+						// globe's room does (owner, Dec 13: sections stacked on others start bare)
+						case ROOM -> now == RoomShape.Kind.ROOM && after.kind(x, y - 1, z) == RoomShape.Kind.FLOOR
+								&& (current.isAir() || current.getBlock() instanceof RoomShellBlock) ? ground
+								: current.getBlock() instanceof RoomShellBlock ? air : current;
+						// a section taken off (only ever empty): its ground layer goes with it
+						case NONE -> current.getBlock() instanceof RoomShellBlock || startingGround(before, x, y, z, current) ? air : current;
 					};
 					if (target != current) {
 						level.setBlock(p, target, flags);
@@ -519,6 +526,14 @@ public final class Rooms {
 			}
 		}
 		PocketGlobes.LOG.info("room {} reshaped from {} to {}: {} blocks changed", room, before, after, changed);
+	}
+
+	/**
+	 * Whether a block is the ground layer a section starts with: grass (or the dirt it turns to under something) on the
+	 * floor of a section with nothing below it. It does not count as something in the room when a section is taken off.
+	 */
+	public static boolean startingGround(RoomShape shape, int x, int y, int z, BlockState state) {
+		return shape.room(x, y, z) && shape.kind(x, y - 1, z) == RoomShape.Kind.FLOOR && (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT));
 	}
 
 	/** The block just past the middle of the box's side {@code d}, at its bottom (on top for UP): {@code pos.relative(d)} for one block. */

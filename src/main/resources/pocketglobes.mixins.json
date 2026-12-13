@@ -11,6 +11,7 @@
 		"ItemStackMixin",
 		"LevelMixin",
 		"MobMixin",
+		"ServerChunkCacheMixin",
 		"ServerLevelMixin",
 		"ServerPlayerGameModeMixin",
 		"ServerPlayerMixin",

@@ -91,6 +91,7 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 				RoomEnvServer.biomeFrom(server.getServer(), room, level, pos);
 			}
 			RoomData.get(server.getServer()).setHome(globe.room(), GlobeRef.placed(GlobalPos.of(level.dimension(), pos)));
+			Assemblies.unfold(server, pos, globe.room(), Rooms.shapeOf(server.getServer(), globe.room()));
 			if (by instanceof Player player) {
 				RoomData.get(server.getServer()).claim(globe.room(), player.getUUID());   // the first to set it down owns it
 			}

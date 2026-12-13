@@ -32,7 +32,7 @@ public final class ServerConfig {
 	public static final int ROOMS_RUN_FROM_INSIDE = 8;
 	private static volatile int roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
 	/** The default for {@link #sectionsPerRoom}, and the most it may be set to. */
-	public static final int SECTIONS_PER_ROOM = 8, MAX_SECTIONS_PER_ROOM = 64;
+	public static final int SECTIONS_PER_ROOM = 8, MAX_SECTIONS_PER_ROOM = 27;
 	private static volatile int sectionsPerRoom = SECTIONS_PER_ROOM;
 	private static volatile boolean portalViewsOwnerOnly;
 	private static volatile boolean portalViewsRun = true;
@@ -208,7 +208,7 @@ public final class ServerConfig {
 					rooms_run_from_inside=8
 
 					# The most chunk sections one room may have: its globe's and one for each Globe Extension joined to it,
-					# 1 to 64 (1 allows no extensions).
+					# 1 to 27 (1 allows no extensions).
 					sections_per_room=8
 
 					# Who may use portal globes: everyone, or owner (only the player who made the pair). Others see empty glass

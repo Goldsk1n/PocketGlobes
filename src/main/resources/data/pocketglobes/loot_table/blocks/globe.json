@@ -10,7 +10,8 @@
             "include": [
               "pocketglobes:room",
               "pocketglobes:copy",
-              "minecraft:item_name"
+              "minecraft:item_name",
+              "pocketglobes:shape"
             ],
             "source": "block_entity"
           },

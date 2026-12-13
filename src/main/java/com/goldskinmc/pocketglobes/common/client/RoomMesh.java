@@ -305,8 +305,10 @@ public final class RoomMesh {
 		RoomMesh keep = before != null && before.models == models && before.ao == ao && before.cutoutLeaves == cutoutLeaves
 				&& before.seedOrigin.equals(seedOrigin) && before.biomeKey.equals(biomeKey) ? before : null;
 		BlockPos origin = seedOrigin.immutable();
+		net.minecraft.client.renderer.texture.TextureAtlasSprite shell = !snapshot.shaped() || NO_SHELL ? null
+				: mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(AssemblyShell.SPRITE);
 		return () -> {
-			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin);
+			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin, shell);
 			mesh.biomeKey = biomeKey;
 			return mesh;
 		};
@@ -319,8 +321,15 @@ public final class RoomMesh {
 	/** Where the snapshot's corner is in the world, for the blocks' random variants. */
 	private BlockPos seedOrigin = BlockPos.ZERO;
 
+	/** For comparisons: {@code -Dpocketglobes.shellEachFrame=true} writes a shaped room's frame and glass every frame, as before. */
+	static final boolean NO_SHELL = Boolean.getBoolean("pocketglobes.shellEachFrame");
+
+	/** Whether this mesh holds its room's frame and glass (a shaped room's, baked with the blocks). */
+	public boolean hasShell;
+
 	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, FluidStateModelSet fluids,
-			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors, BlockPos seedOrigin) {
+			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors, BlockPos seedOrigin,
+			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
@@ -344,7 +353,7 @@ public final class RoomMesh {
 						continue;
 					}
 					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span,
-							seedOrigin);
+							seedOrigin, shell);
 					baked++;
 				}
 			}
@@ -353,11 +362,13 @@ public final class RoomMesh {
 		mesh.ao = ao;
 		mesh.cutoutLeaves = cutoutLeaves;
 		mesh.seedOrigin = seedOrigin;
+		mesh.hasShell = shell != null;
 		return mesh;
 	}
 
 	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, FluidRenderer fluidRenderer,
-			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span, BlockPos seedOrigin) {
+			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span, BlockPos seedOrigin,
+			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell) {
 		BlockPos.MutableBlockPos world = new BlockPos.MutableBlockPos();
 		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
@@ -386,6 +397,9 @@ public final class RoomMesh {
 				}
 			}
 		}
+		if (shell != null) {
+			addShell(parts, snapshot, x0, y0, z0, shell);
+		}
 		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
 		parts.forEach((layer, buckets) -> {
 			Layer joined = new Layer();
@@ -399,6 +413,49 @@ public final class RoomMesh {
 			layers.put(layer, joined);
 		});
 		return new Section(x0, y0, z0, span, layers);
+	}
+
+	/**
+	 * A shaped room's frame and glass round the cube at box (x0, y0, z0): frame and floor in the cutout layer, glass in the
+	 * translucent one, shaded by direction as the game shades blocks, lit by the room's light in the shell's own cell.
+	 */
+	private static void addShell(Map<ChunkSectionLayer, Layer[]> parts, RoomSnapshot snapshot, int x0, int y0, int z0,
+			net.minecraft.client.renderer.texture.TextureAtlasSprite sprite) {
+		int bx = snapshot.boxX(), by = snapshot.boxY(), bz = snapshot.boxZ();
+		int section = com.goldskinmc.pocketglobes.common.room.RoomShape.pack((x0 + bx + 1) >> 4, (y0 + by + 1) >> 4, (z0 + bz + 1) >> 4);
+		float[][] quads = AssemblyShell.quads(com.goldskinmc.pocketglobes.common.room.RoomShape.of(snapshot.shape()), section);
+		// the whole shell of a section lit by the brightest light in it: the floor's edge and the posts' ends have no room
+		// beside them and the ground layer holds no light of its own (they drew black); a search round each face doubled the
+		// first bake of a big room
+		int bl = 0, sl = 0;
+		for (int y = y0; y < Math.min(y0 + 16, snapshot.sy()); y++) {
+			for (int z = z0; z < Math.min(z0 + 16, snapshot.sz()); z++) {
+				for (int x = x0; x < Math.min(x0 + 16, snapshot.sx()); x++) {
+					bl = Math.max(bl, snapshot.blockLight(x, y, z));
+					sl = Math.max(sl, snapshot.skyLight(x, y, z));
+				}
+			}
+		}
+		int light = bl << 4 | sl << 20;
+		for (int part = 0; part < 2; part++) {
+			float[] v = quads[part];
+			ChunkSectionLayer layer = part == 0 ? ChunkSectionLayer.CUTOUT : ChunkSectionLayer.TRANSLUCENT;
+			for (int q = 0; q + 32 <= v.length; q += 32) {
+				float nx = v[q + 5], ny = v[q + 6], nz = v[q + 7];
+				int b = Math.abs(nx) > 0.99F ? (nx > 0 ? 5 : 4) : Math.abs(ny) > 0.99F ? (ny > 0 ? 1 : 0) : Math.abs(nz) > 0.99F ? (nz > 0 ? 3 : 2) : Layer.BUCKETS - 1;
+				float shade = b == 1 ? 1F : b == 0 ? 0.5F : b == 2 || b == 3 ? 0.8F : b == 4 || b == 5 ? 0.6F : 1F;
+				int c = Math.round(255 * shade);
+				int colour = 0xFF000000 | c << 16 | c << 8 | c;
+
+				int packedNormal = ((byte) Math.round(nx * 127) & 0xFF) | ((byte) Math.round(ny * 127) & 0xFF) << 8 | ((byte) Math.round(nz * 127) & 0xFF) << 16;
+				Layer[] buckets = parts.computeIfAbsent(layer, l -> new Layer[Layer.BUCKETS]);
+				Layer target = buckets[b] == null ? (buckets[b] = new Layer()) : buckets[b];
+				for (int k = 0; k < 4; k++) {
+					int i = q + 8 * k;
+					target.add(v[i] - bx, v[i + 1] - by, v[i + 2] - bz, sprite.getU(v[i + 3] / 16), sprite.getV(v[i + 4] / 16), colour, light, packedNormal);
+				}
+			}
+		}
 	}
 
 	/** The group of a quad: its direction's index when all four corners lie in one plane square to that axis, else the last. */

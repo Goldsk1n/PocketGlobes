@@ -166,6 +166,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 		copy = components.getOrDefault(PocketGlobes.COPY.get(), 0);
 		globeId = components.get(PocketGlobes.GLOBE_ID.get());
 		components.get(net.minecraft.core.component.DataComponents.ITEM_NAME);   // read, so not kept: the name comes from the room when dropped
+		components.get(PocketGlobes.SHAPE.get());   // read, so not kept: the shape comes from the room when placed
 	}
 
 	@Override
@@ -186,6 +187,9 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 		}
 		if (room > 0) {
 			components.set(PocketGlobes.ROOM.get(), room);
+			if (!shape().single()) {
+				components.set(PocketGlobes.SHAPE.get(), java.util.Arrays.stream(shape().sections()).boxed().toList());
+			}
 			if (copy > 0) {
 				components.set(PocketGlobes.COPY.get(), copy);
 			}
@@ -217,5 +221,14 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 	@Override
 	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
 		return saveCustomOnly(registries);
+	}
+
+	/** Taken away by any means (broken, exploded, replaced): its extensions fold into it, the room keeps its shape. */
+	@Override
+	public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+		super.preRemoveSideEffects(pos, state);
+		if (level instanceof ServerLevel server && room > 0) {
+			Assemblies.fold(server, pos, room, shape());
+		}
 	}
 }

@@ -7,6 +7,8 @@ import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,7 +51,9 @@ public final class RoomWatch {
 	/** Bytes sent per kind, for the tests' G4 (data only to players who can see it). */
 	public static long snapshotBytes, entityBytes, entityPackets, snapshotsSent;
 	/** Time spent reading rooms since the counters were last zeroed (the tests' cost measurements). */
-	public static long captureNanos, captures, captureMaxNanos;
+	public static long captureNanos, captures, captureMaxNanos, skippedReads;
+	/** A single room with nothing marked is read anyway every this many reads (a safety net against a missed change). */
+	private static final int SAFETY_EVERY = 8;
 
 	public static void tick(MinecraftServer server) {
 		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
@@ -237,16 +241,37 @@ public final class RoomWatch {
 			return;
 		}
 		capturedAt.put(room, now);
+		RoomShape shape = info.get().shape();
+		int[] packed = shape.sections();
+		RoomSnapshot old = latest.get(room);
+		// read again only the sections that changed since (PocketChanges); a room nobody changes costs nothing. As a safety
+		// net against a change the marks missed, one section of each room is read anyway now and then.
+		boolean whole = PocketChanges.FULL_READS || old == null || old.shaped() == shape.single() || shape.single() == false && !Arrays.equals(old.shape(), packed);
+		boolean[] reread = new boolean[packed.length];
+		boolean any = false;
+		int pass = now / CAPTURE_TICKS + room;
+		for (int k = 0; k < packed.length; k++) {
+			reread[k] = PocketChanges.take(PocketChanges.sectionOf(room, packed[k]));
+			any |= reread[k];
+		}
+		if (!whole && !any) {
+			// nothing marked: the safety read, a single room every SAFETY_EVERY reads, a shaped one a section each read
+			if (shape.single() ? pass % SAFETY_EVERY != 0 : false) {
+				skippedReads++;
+				return;
+			}
+			reread[shape.single() ? 0 : Math.floorMod(pass, packed.length)] = true;
+		}
 		long t0 = System.nanoTime();
-		RoomSnapshot fresh = RoomSnapshot.capture(pocket, room, info.get().size(), info.get().shape());
+		RoomSnapshot fresh = whole || shape.single() ? RoomSnapshot.capture(pocket, room, info.get().size(), shape)
+				: RoomSnapshot.recapture(pocket, old, room, info.get().size(), shape, reread);
 		long took = System.nanoTime() - t0;
 		captureNanos += took;
 		captures++;
 		captureMaxNanos = Math.max(captureMaxNanos, took);
-		RoomSnapshot old = latest.get(room);
 		if (old == null) {
 			latest.put(room, fresh.withVersion(1));
-		} else if (!fresh.sameContent(old)) {
+		} else if (fresh != old && (!whole && !shape.single() || !fresh.sameContent(old))) {
 			latest.put(room, fresh.withVersion(old.version() + 1));
 		}
 	}
@@ -352,6 +377,7 @@ public final class RoomWatch {
 	}
 
 	public static void serverStopped() {
+		PocketChanges.clear();
 		latest.clear();
 		capturedAt.clear();
 		sentVersions.clear();

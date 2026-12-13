@@ -64,6 +64,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 			OutsideView.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
 			com.goldskinmc.pocketglobes.common.client.RoomGlass.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
 			GlobeZoom.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
+			com.goldskinmc.pocketglobes.common.client.GhostOutline.submit(context.poseStack(), context.submitNodeCollector(), context.levelState().cameraRenderState);
 		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		ClientPlayNetworking.registerGlobalReceiver(RoomEnvSync.State.TYPE, (payload, context) -> RoomEnvSync.onClient.accept(payload));
