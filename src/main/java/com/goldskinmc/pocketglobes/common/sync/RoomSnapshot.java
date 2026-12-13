@@ -305,9 +305,13 @@ public final class RoomSnapshot {
 				for (int x = 0; x < box.sx; x++, i++) {
 					p.set(o.getX() + x, o.getY() + y, o.getZ() + z);
 					light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
-					if (!shape.room(box.bx + x, box.by + y, box.bz + z)) {
-						continue;   // cell 0 of the palette: air
+					RoomShape.Kind kind = shape.kind(box.bx + x, box.by + y, box.bz + z);
+					// the floor's edge under the walls is drawn as the globe's base is (AssemblyShell); the rest as it is
+					boolean inner = kind == RoomShape.Kind.FLOOR && shape.room(box.bx + x, box.by + y + 1, box.bz + z);
+					if (kind != RoomShape.Kind.ROOM && !inner) {
+						continue;   // cell 0 of the palette: air (the shell's frame and glass are drawn from the shape)
 					}
+					// the floor blocks as they are, so the miniature's floor is the room's (Dec 13: the base's art showed)
 					BlockState state = pocket.getBlockState(p);
 					Integer id = ids.get(state);
 					if (id == null) {
@@ -332,7 +336,54 @@ public final class RoomSnapshot {
 				}
 			}
 		}
-		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms), toArray(dataCells), data, packed);
+		// the shell's cells take the light of the room beside them (dark, the faces of what stands at the room's edge drew
+		// black), twice over: the floor's edge under a wall is two blocks from the room
+		byte[] lit = light.clone();
+		boolean[] known = new boolean[n];
+		i = 0;
+		for (int y = 0; y < box.sy; y++) {
+			for (int z = 0; z < box.sz; z++) {
+				for (int x = 0; x < box.sx; x++, i++) {
+					known[i] = shape.room(box.bx + x, box.by + y, box.bz + z);
+				}
+			}
+		}
+		int[][] steps = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+		for (int pass = 0; pass < 2; pass++) {
+			boolean[] was = known.clone();
+			byte[] from = lit.clone();
+			i = 0;
+			for (int y = 0; y < box.sy; y++) {
+				for (int z = 0; z < box.sz; z++) {
+					for (int x = 0; x < box.sx; x++, i++) {
+						if (was[i]) {
+							continue;
+						}
+						int block = 0, sky = 0;
+						boolean any = false;
+						for (int[] d : steps) {
+							int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+							if (nx < 0 || ny < 0 || nz < 0 || nx >= box.sx || ny >= box.sy || nz >= box.sz) {
+								continue;
+							}
+							int ni = (ny * box.sz + nz) * box.sx + nx;
+							if (!was[ni]) {
+								continue;
+							}
+							int l = from[ni] & 0xFF;
+							block = Math.max(block, l >> 4);
+							sky = Math.max(sky, l & 15);
+							any = true;
+						}
+						if (any) {
+							lit[i] = (byte) (block << 4 | sky);
+							known[i] = true;
+						}
+					}
+				}
+			}
+		}
+		return new RoomSnapshot(room, size, 0, palette, cells, lit, toArray(holderCells), toArray(holderRooms), toArray(dataCells), data, packed);
 	}
 
 	/** Reads the cube of {@code size} whose lowest corner is {@code o} from any level, as the snapshot of {@code room}. */

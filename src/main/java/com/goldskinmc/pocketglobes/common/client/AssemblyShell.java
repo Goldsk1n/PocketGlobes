@@ -24,6 +24,8 @@ final class AssemblyShell {
 	/** The globe model's faces on its 64-texel sheet, in the model's 16ths of the sheet (as its JSON has them). */
 	private static final float[] POST = {2.5F, 3.5F, 2.75F, 6.0F}, RAIL = {6.25F, 3.5F, 9.25F, 3.75F}, END = {11.75F, 3.5F, 12.0F, 3.75F};
 	private static final float[] FLOOR_TOP = {3.5F, 0, 7, 3.5F}, FLOOR_BOTTOM = {0, 0, 3.5F, 3.5F}, FLOOR_SIDE = {2.75F, 3.5F, 6.25F, 3.75F};
+	/** The floor drawn from the base's art, as before Dec 13 (for comparisons: {@code -Dpocketglobes.assemblyBaseFloor=true}). */
+	private static final boolean DRAW_FLOOR = Boolean.getBoolean("pocketglobes.assemblyBaseFloor");
 	private static final float[] GLASS_OUT = {7, 0, 9.5F, 2.5F}, GLASS_IN = {9.5F, 0, 12, 2.5F}, ROOF_OUT = {12, 0, 14.5F, 2.5F}, ROOF_IN = {0, 3.5F, 2.5F, 6};
 
 	/** One block's shell: solid quads (frame and floor) and see-through ones (glass), 9 floats a corner: x y z u v nx ny nz. */
@@ -93,19 +95,33 @@ final class AssemblyShell {
 				}
 			}
 		}
-		// the floor: each layer's floor blocks as rows along x
+		// the floor under the room is its own floor blocks, in the miniature's snapshot (Dec 13: the base's art showed there,
+		// unlike the room inside); the floor's edge under the walls is drawn here, as the globe's base is
 		for (int y = 0; y < 16; y++) {
 			for (int z = 0; z < 16; z++) {
 				for (int x = 0; x < 16; x++) {
 					int i = (y * 16 + z) * 16 + x;
-					if (kinds[i] != RoomShape.Kind.FLOOR || used[i]) {
+					if (kinds[i] != RoomShape.Kind.FLOOR || used[i] || !DRAW_FLOOR && shape.room(x0 + x, y0 + y + 1, z0 + z)) {
 						continue;
 					}
-					int n = run(kinds, used, x, y, z, new int[] {1, 0, 0}, RoomShape.Kind.FLOOR);
-					for (int k = 0; k < n; k++) {
-						used[i + k] = true;
+					if (DRAW_FLOOR) {
+						int n = run(kinds, used, x, y, z, new int[] {1, 0, 0}, RoomShape.Kind.FLOOR);
+						for (int k = 0; k < n; k++) {
+							used[i + k] = true;
+						}
+						floor(solid, x0, z0, x, y0 + y, z, n);
+						continue;
 					}
-					floor(solid, x0, z0, x, y0 + y, z, n);
+					// an edge row: along x, or else along z
+					int n = edgeRun(kinds, used, shape, x0, y0, z0, x, y, z, 1, 0);
+					boolean alongX = n > 1;
+					if (!alongX) {
+						n = edgeRun(kinds, used, shape, x0, y0, z0, x, y, z, 0, 1);
+					}
+					for (int k = 0; k < n; k++) {
+						used[(y * 16 + z + (alongX ? 0 : k)) * 16 + x + (alongX ? k : 0)] = true;
+					}
+					baseEdge(solid, x0, y0 + y, z0, x, z, alongX ? n : 1, alongX ? 1 : n);
 				}
 			}
 		}
@@ -118,12 +134,14 @@ final class AssemblyShell {
 					}
 					int lx = x0 + x, ly = y0 + y, lz = z0 + z;
 					// which axis the room is on one side of: the neighbour that way is room
+					// goesOn: the wall carries on past this section's low edge along a, and past its top along b (the glass art's
+					// lit edge, left and top, kept only where the section's own frame is: Dec 13, owner)
 					if (shape.room(lx, ly - 1, lz) || shape.room(lx, ly + 1, lz)) {
-						pane(glass, lx, ly, lz, 1, shape.room(lx, ly - 1, lz) ? 1 : -1, x, z);
+						pane(glass, lx, ly, lz, 1, shape.room(lx, ly - 1, lz) ? 1 : -1, x, z, glassAt(kinds, 0, y, z), glassAt(kinds, x, y, 15));
 					} else if (shape.room(lx, ly, lz - 1) || shape.room(lx, ly, lz + 1)) {
-						pane(glass, lx, ly, lz, 2, shape.room(lx, ly, lz - 1) ? 1 : -1, x, y);
+						pane(glass, lx, ly, lz, 2, shape.room(lx, ly, lz - 1) ? 1 : -1, x, y, glassAt(kinds, 0, y, z), glassAt(kinds, x, 15, z));
 					} else if (shape.room(lx - 1, ly, lz) || shape.room(lx + 1, ly, lz)) {
-						pane(glass, lx, ly, lz, 0, shape.room(lx - 1, ly, lz) ? 1 : -1, z, y);
+						pane(glass, lx, ly, lz, 0, shape.room(lx - 1, ly, lz) ? 1 : -1, z, y, glassAt(kinds, x, y, 0), glassAt(kinds, x, 15, z));
 					}
 				}
 			}
@@ -159,6 +177,37 @@ final class AssemblyShell {
 		quad(out, new float[] {x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0}, cap, 0, -1, 0);
 	}
 
+	/** How many floor blocks under a wall (not under the room) run from cube block (x, y, z) along (dx, 0, dz). */
+	private static int edgeRun(RoomShape.Kind[] kinds, boolean[] used, RoomShape shape, int x0, int y0, int z0, int x, int y, int z, int dx, int dz) {
+		int n = 0;
+		while (x + dx * n < 16 && z + dz * n < 16) {
+			int ax = x + dx * n, az = z + dz * n;
+			int i = (y * 16 + az) * 16 + ax;
+			if (kinds[i] != RoomShape.Kind.FLOOR || used[i] || shape.room(x0 + ax, y0 + y + 1, z0 + az)) {
+				return n;
+			}
+			n++;
+		}
+		return n;
+	}
+
+	/**
+	 * Part of the globe's base under the walls: cube blocks (x, z) to (x + nx, z + nz) at room-local height {@code ly}, its
+	 * top, bottom and sides from the base's art as the globe's model has it (the art spans the 16 cube blocks).
+	 */
+	private static void baseEdge(List<Float> out, int x0, int ly, int z0, int x, int z, int nx, int nz) {
+		float lx0 = x0 + x, lx1 = lx0 + nx, lz0 = z0 + z, lz1 = lz0 + nz, y0 = ly, y1 = ly + 1;
+		float[] top = part(FLOOR_TOP, x / 16F, (x + nx) / 16F, z / 16F, (z + nz) / 16F);
+		float[] bottom = part(FLOOR_BOTTOM, x / 16F, (x + nx) / 16F, z / 16F, (z + nz) / 16F);
+		float[] sideX = part(FLOOR_SIDE, x / 16F, (x + nx) / 16F, 0, 1), sideZ = part(FLOOR_SIDE, z / 16F, (z + nz) / 16F, 0, 1);
+		quad(out, new float[] {lx0, y1, lz0, lx0, y1, lz1, lx1, y1, lz1, lx1, y1, lz0}, top, 0, 1, 0);
+		quad(out, new float[] {lx0, y0, lz1, lx0, y0, lz0, lx1, y0, lz0, lx1, y0, lz1}, bottom, 0, -1, 0);
+		quad(out, new float[] {lx0, y0, lz0, lx1, y0, lz0, lx1, y1, lz0, lx0, y1, lz0}, sideX, 0, 0, -1);
+		quad(out, new float[] {lx1, y0, lz1, lx0, y0, lz1, lx0, y1, lz1, lx1, y1, lz1}, sideX, 0, 0, 1);
+		quad(out, new float[] {lx0, y0, lz1, lx0, y0, lz0, lx0, y1, lz0, lx0, y1, lz1}, sideZ, -1, 0, 0);
+		quad(out, new float[] {lx1, y0, lz0, lx1, y0, lz1, lx1, y1, lz1, lx1, y1, lz0}, sideZ, 1, 0, 0);
+	}
+
 	/** A row of floor from cube block (x, z), {@code n} long along x, at room-local height {@code ly}: the base's texture, per section. */
 	private static void floor(List<Float> out, int x0, int z0, int x, int ly, int z, int n) {
 		float lx0 = x0 + x, lx1 = lx0 + n, lz0 = z0 + z, lz1 = lz0 + 1, y0 = ly, y1 = ly + 1;
@@ -179,14 +228,25 @@ final class AssemblyShell {
 	 * side), the inner one's on the room's side. {@code a, b}: the block's place in its cube along the pane's two axes, which
 	 * picks its part of the globe's glass (14 blocks of the 16 show the texture; the shell's own blocks its edge).
 	 */
-	private static void pane(List<Float> out, int lx, int ly, int lz, int axis, int roomSide, int a, int b) {
-		float ua0 = Math.clamp((a - 1) / 14F, 0, 1), ua1 = Math.clamp(a / 14F, 0, 1);
-		float vb0 = Math.clamp((b - 1) / 14F, 0, 1), vb1 = Math.clamp(b / 14F, 0, 1);
-		if (ua1 <= ua0) {
-			ua1 = Math.min(1, ua0 + 0.01F);
+	private static void pane(List<Float> out, int lx, int ly, int lz, int axis, int roomSide, int a, int b, boolean goesOnA, boolean goesOnB) {
+		float ua0 = (a - 1) / 14F, ua1 = a / 14F;
+		float vb0 = (b - 1) / 14F, vb1 = b / 14F;
+		// the shell's own blocks where the wall runs on across a join: a plain middle part of the art, not its stretched edge
+		if (a == 0 || a == 15) {
+			ua0 = 0.4F;
+			ua1 = 0.6F;
 		}
-		if (vb1 <= vb0) {
-			vb1 = Math.min(1, vb0 + 0.01F);
+		if (b == 0 || b == 15) {
+			vb0 = 0.4F;
+			vb1 = 0.6F;
+		}
+		if (goesOnA) {   // past the lit left edge
+			ua0 = EDGE + ua0 * (1 - EDGE);
+			ua1 = EDGE + ua1 * (1 - EDGE);
+		}
+		if (goesOnB) {   // below the lit top edge
+			vb0 = vb0 * (1 - EDGE);
+			vb1 = vb1 * (1 - EDGE);
 		}
 		float m;
 		switch (axis) {
@@ -212,6 +272,14 @@ final class AssemblyShell {
 				quad(out, v, roomSide > 0 ? inner : outer, -1, 0, 0);
 			}
 		}
+	}
+
+	/** One texel of the glass art's 10: its lit edge. */
+	private static final float EDGE = 0.1F;
+
+	/** Whether the cube's block at (x, y, z) is glass (the wall runs on through the shell there). */
+	private static boolean glassAt(RoomShape.Kind[] kinds, int x, int y, int z) {
+		return kinds[(y * 16 + z) * 16 + x] == RoomShape.Kind.GLASS;
 	}
 
 	/** The part {@code (a0..a1, b0..b1)} (fractions) of a sheet rectangle. */

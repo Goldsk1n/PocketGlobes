@@ -71,6 +71,15 @@ public final class RoomShellBlock extends Block {
 		return Shapes.block();
 	}
 
+	/**
+	 * The glass casts no corner shade (Dec 13, owner: the posts and rails looked dark inside): counted solid, as full blocks
+	 * are, it shaded every post, rail and floor edge beside it as if walled in.
+	 */
+	@Override
+	protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+		return kind == Kind.GLASS ? 1.0F : super.getShadeBrightness(state, level, pos);
+	}
+
 	@Override
 	protected boolean propagatesSkylightDown(BlockState state) {
 		return kind == Kind.GLASS;
