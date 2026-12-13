@@ -64,6 +64,7 @@ public final class RoomWatch {
 			watching.forEach(DATA::retainViews);
 			Set<Integer> all = new HashSet<>();
 			watching.values().forEach(all::addAll);
+			viewTickets(pocket, data, all);
 			for (int room : all) {
 				capture(pocket, data, room, now);
 			}
@@ -233,6 +234,40 @@ public final class RoomWatch {
 		}
 	}
 
+	/** The chunks each watched room holds a load-only ticket on. */
+	private static final Map<Integer, List<net.minecraft.world.level.ChunkPos>> viewTicketed = new HashMap<>();
+
+	/**
+	 * Watched rooms are loaded so they can be read, but not run (Dec 13, owner: the moss room's globe inside the Stone hall's
+	 * miniature showed empty glass). A room seen through another globe's miniature had no ticket, since only rooms of globes
+	 * in the world or beside a player in a room get a running one, and an unloaded room is never read. These tickets only
+	 * load: blocks and creatures stand still unless something else runs the room.
+	 */
+	private static void viewTickets(ServerLevel pocket, RoomData data, Set<Integer> watched) {
+		viewTicketed.entrySet().removeIf(e -> {
+			Optional<RoomData.Room> info = data.room(e.getKey());
+			boolean keep = watched.contains(e.getKey()) && info.isPresent()
+					&& e.getValue().equals(Rooms.interiorChunks(e.getKey(), info.get().shape()));
+			if (!keep) {
+				for (net.minecraft.world.level.ChunkPos chunk : e.getValue()) {
+					pocket.getChunkSource().removeTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+				}
+			}
+			return !keep;
+		});
+		for (int room : watched) {
+			Optional<RoomData.Room> info = data.room(room);
+			if (info.isEmpty() || viewTicketed.containsKey(room)) {
+				continue;
+			}
+			List<net.minecraft.world.level.ChunkPos> chunks = Rooms.interiorChunks(room, info.get().shape());
+			for (net.minecraft.world.level.ChunkPos chunk : chunks) {
+				pocket.getChunkSource().addTicketWithRadius(PocketGlobes.OUTSIDE_TICKET.get(), chunk, 0);
+			}
+			viewTicketed.put(room, chunks);
+		}
+	}
+
 	private static boolean loaded(ServerLevel pocket, int room, int size) {
 		BlockPos o = Rooms.origin(room);
 		return pocket.isLoaded(o) && pocket.isLoaded(o.offset(size - 1, 0, size - 1));
@@ -283,6 +318,7 @@ public final class RoomWatch {
 		capturedAt.clear();
 		sentVersions.clear();
 		watching.clear();
+		viewTicketed.clear();
 		DATA.clear();
 		snapshotBytes = entityBytes = entityPackets = snapshotsSent = 0;
 		bytesTo.clear();
