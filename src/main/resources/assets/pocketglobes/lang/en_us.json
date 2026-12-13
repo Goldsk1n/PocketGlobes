@@ -107,5 +107,16 @@
   "pocketglobes.portal.no_partner": "Its partner globe is not set down anywhere",
   "pocketglobes.portal.protected": "You may not use blocks where its partner stands",
   "pocketglobes.portal.away": "Its partner globe is put away",
-  "pocketglobes.portal.owner_only": "Only the globe's owner may use it"
+  "pocketglobes.portal.owner_only": "Only the globe's owner may use it",
+  "block.pocketglobes.globe_extension": "Globe Extension",
+  "pocketglobes.extension.loose": "This Globe Extension is not joined to a globe",
+  "pocketglobes.extension.refused.no_globe": "A Globe Extension goes against a placed globe or one of its extensions",
+  "pocketglobes.extension.refused.too_far": "Too far from the globe for one room",
+  "pocketglobes.extension.refused.taken": "That part of the room is already there",
+  "pocketglobes.extension.refused.limit": "A room has at most %s sections here",
+  "pocketglobes.extension.refused.split": "Taking this off would split the room in two",
+  "pocketglobes.extension.refused.entities": "Something is still in this part of the room",
+  "pocketglobes.extension.refused.blocks": "Clear this part of the room first",
+  "pocketglobes.extension.refused.globe_joined": "Take the globe's extensions off first",
+  "pocketglobes.swap.shaped": "Rooms with Globe Extensions cannot swap yet"
 }

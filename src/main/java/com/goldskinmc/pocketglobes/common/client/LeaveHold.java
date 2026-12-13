@@ -4,6 +4,7 @@ import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
 import com.goldskinmc.pocketglobes.common.room.ParaboxRules;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import net.minecraft.client.KeyMapping;
@@ -58,7 +59,10 @@ public final class LeaveHold {
 	 * Where the crosshair meets the glass: the side (a {@code Direction}'s 3D data value, 1 roof to 5 east), the point on it
 	 * along the side's two axes in room coordinates as {@link RoomGlass}'s flashes take them, and how far it is.
 	 */
-	public record Aim(int room, int side, float a, float b, double distance) {
+	public record Aim(int room, int side, float a, float b, double distance, int section) {
+		public Aim(int room, int side, float a, float b, double distance) {
+			this(room, side, a, b, distance, RoomShape.CORE);
+		}
 	}
 
 	private static boolean wasDown;
@@ -91,7 +95,8 @@ public final class LeaveHold {
 			return null;
 		}
 		double x = eye.x - RoomLayout.originX(room), y = eye.y - RoomLayout.FLOOR_Y, z = eye.z - RoomLayout.originZ(room);
-		if (x <= 0 || x >= s || z <= 0 || z >= s || y <= 0 || y >= s) {
+		RoomShape shape = shapeOf(room);
+		if (shape.single() ? x <= 0 || x >= s || z <= 0 || z >= s || y <= 0 || y >= s : !shape.room(Mth.floor(x), Mth.floor(y), Mth.floor(z))) {
 			return null;
 		}
 		int side = hit.getDirection().getOpposite().get3DDataValue();
@@ -101,11 +106,27 @@ public final class LeaveHold {
 		}
 		Vec3 at = hit.getLocation();
 		float hx = (float) (at.x - RoomLayout.originX(room)), hy = (float) (at.y - RoomLayout.FLOOR_Y), hz = (float) (at.z - RoomLayout.originZ(room));
+		// a room of several sections: the section of the room block in front of the glass, and the point from its corner
+		int section = RoomShape.CORE;
+		if (!shape.single()) {
+			var front = hit.getBlockPos().relative(hit.getDirection());
+			section = RoomShape.sectionAt(front.getX() - RoomLayout.originX(room) + 0.5, front.getY() - RoomLayout.FLOOR_Y + 0.5,
+					front.getZ() - RoomLayout.originZ(room) + 0.5);
+			hx -= 16 * RoomShape.x(section);
+			hy -= 16 * RoomShape.y(section);
+			hz -= 16 * RoomShape.z(section);
+		}
 		return switch (side) {
-			case 1 -> new Aim(room, side, hx, hz, distance);
-			case 2, 3 -> new Aim(room, side, hx, hy, distance);
-			default -> new Aim(room, side, hz, hy, distance);
+			case 1 -> new Aim(room, side, hx, hz, distance, section);
+			case 2, 3 -> new Aim(room, side, hx, hy, distance, section);
+			default -> new Aim(room, side, hz, hy, distance, section);
 		};
+	}
+
+	/** The shape of the room the client has, as its snapshot says: one section until one comes. */
+	static RoomShape shapeOf(int room) {
+		var snapshot = room > 0 ? ClientRooms.snapshot(room) : null;
+		return snapshot == null || !snapshot.shaped() ? RoomShape.SINGLE : RoomShape.of(snapshot.shape());
 	}
 
 	private static int size(int room) {
@@ -199,7 +220,7 @@ public final class LeaveHold {
 				// the opening is full: glide out through it, then ask to leave (GlobeZoom keeps it open until the move)
 				Aim by = now;
 				if (ClientOptions.transitions() == com.goldskinmc.pocketglobes.common.room.Transitions.NONE) {
-					Payloads.toServer.accept(new Payloads.Leave(by.side()));   // no glide: out at once, a cut
+					Payloads.toServer.accept(new Payloads.Leave(by.side(), by.section()));   // no glide: out at once, a cut
 					sent++;
 					holding = false;
 					wasDown = down;
@@ -207,7 +228,7 @@ public final class LeaveHold {
 					return;
 				}
 				GlobeZoom.flyThrough(by, player.getEyePosition(), worldPoint(by), player.getYRot(), player.getXRot(), () -> {
-					Payloads.toServer.accept(new Payloads.Leave(by.side()));
+					Payloads.toServer.accept(new Payloads.Leave(by.side(), by.section()));
 					sent++;
 				});
 				holding = false;
@@ -232,7 +253,8 @@ public final class LeaveHold {
 	/** Where on the glass a hold is, in the world. */
 	private static Vec3 worldPoint(Aim at) {
 		int s = size(at.room());
-		double ox = RoomLayout.originX(at.room()), oy = RoomLayout.FLOOR_Y, oz = RoomLayout.originZ(at.room());
+		double ox = RoomLayout.originX(at.room()) + 16 * RoomShape.x(at.section()), oy = RoomLayout.FLOOR_Y + 16 * RoomShape.y(at.section()),
+				oz = RoomLayout.originZ(at.room()) + 16 * RoomShape.z(at.section());
 		return switch (at.side()) {
 			case 1 -> new Vec3(ox + at.a(), oy + s, oz + at.b());
 			case 2 -> new Vec3(ox + at.a(), oy + at.b(), oz);

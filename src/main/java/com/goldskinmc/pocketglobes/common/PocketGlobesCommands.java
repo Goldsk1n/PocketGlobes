@@ -32,11 +32,25 @@ import net.minecraft.world.phys.HitResult;
  * rooms back ({@code rooms lost}, {@code recover}, {@code rooms delete}), by hand and in tests.
  */
 public final class PocketGlobesCommands {
+	/** Globe Extensions for the player (no recipe yet, Dec 12). */
+	private static int extensions(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, int count)
+			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		ServerPlayer player = c.getSource().getPlayerOrException();
+		net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(PocketGlobes.GLOBE_EXTENSION_ITEM.get(), count);
+		if (!player.getInventory().add(stack)) {
+			player.spawnAtLocation(c.getSource().getLevel(), stack);
+		}
+		c.getSource().sendSuccess(() -> Component.literal("gave " + count + " Globe Extension" + (count == 1 ? "" : "s")), false);
+		return count;
+	}
+
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(1, 64)).executes(PocketGlobesCommands::give))
 						.executes(c -> give(c, RoomLayout.SIZE)))
 				.then(Commands.literal("portal").executes(PocketGlobesCommands::portal))
+				.then(Commands.literal("extension").then(Commands.argument("count", IntegerArgumentType.integer(1, 64)).executes(c -> extensions(c,
+						IntegerArgumentType.getInteger(c, "count")))).executes(c -> extensions(c, 1)))
 				.then(RoomEnvCommands.room()).then(RoomEnvCommands.shake())
 				.then(Commands.literal("leave").executes(c -> {
 					ServerPlayer player = c.getSource().getPlayerOrException();

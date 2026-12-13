@@ -43,6 +43,9 @@ public final class PocketGlobes {
 	public static final Ref<Item> GLOBE_ITEM = new Ref<>();
 	/** Portal globes (Dec 11, first slice): made in linked pairs; each shows the place round the other and leads there. */
 	public static final Ref<Block> PORTAL_GLOBE = new Ref<>();
+	public static final Ref<Block> GLOBE_EXTENSION = new Ref<>();
+	public static final Ref<Item> GLOBE_EXTENSION_ITEM = new Ref<>();
+	public static final Ref<BlockEntityType<com.goldskinmc.pocketglobes.common.globe.GlobeExtensionBlockEntity>> GLOBE_EXTENSION_ENTITY = new Ref<>();
 	public static final Ref<Item> PORTAL_GLOBE_ITEM = new Ref<>();
 	public static final Ref<BlockEntityType<com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity>> PORTAL_GLOBE_ENTITY = new Ref<>();
 	/** Which end of which pair a portal globe is. */
@@ -134,6 +137,14 @@ public final class PocketGlobes {
 		registrar.register(Registries.ITEM, id("globe"), () -> GLOBE_ITEM.set(new GlobeItem(GLOBE.get(),
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe"))).useBlockDescriptionPrefix().stacksTo(1))));
 		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("globe"), () -> GLOBE_ENTITY.set(new BlockEntityType<>(GlobeBlockEntity::new, Set.of(GLOBE.get()))));
+
+		// A Globe Extension: one more section for the room of the globe it is set against (Dec 12); as sturdy as the globe
+		block(registrar, "globe_extension", GLOBE_EXTENSION, com.goldskinmc.pocketglobes.common.globe.GlobeExtensionBlock::new, BlockBehaviour.Properties.of()
+				.mapColor(MapColor.NONE).strength(0.4F, 1200.0F).sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
+		registrar.register(Registries.ITEM, id("globe_extension"), () -> GLOBE_EXTENSION_ITEM.set(new com.goldskinmc.pocketglobes.common.globe.GlobeExtensionItem(
+				GLOBE_EXTENSION.get(), new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe_extension"))).useBlockDescriptionPrefix())));
+		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("globe_extension"), () -> GLOBE_EXTENSION_ENTITY.set(new BlockEntityType<>(
+				com.goldskinmc.pocketglobes.common.globe.GlobeExtensionBlockEntity::new, Set.of(GLOBE_EXTENSION.get()))));
 
 		block(registrar, "portal_globe", PORTAL_GLOBE, com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlock::new, BlockBehaviour.Properties.of()
 				.mapColor(MapColor.NONE).strength(0.4F, 1200.0F).sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));

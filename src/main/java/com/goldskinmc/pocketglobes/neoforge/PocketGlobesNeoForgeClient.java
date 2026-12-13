@@ -56,6 +56,7 @@ public final class PocketGlobesNeoForgeClient {
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
 				event -> {
 					event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
+					event.registerBlockEntityRenderer(PocketGlobes.GLOBE_EXTENSION_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.AssemblyRenderer::new);
 					event.registerBlockEntityRenderer(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.PortalGlobeRenderer::new);
 				});
 		modBus.addListener(RegisterSpecialModelRendererEvent.class,

@@ -43,10 +43,15 @@ public final class Payloads {
 	};
 
 	/** Client to server: the player asks to leave the room they are in by a side (a {@code Direction}'s 3D data value). */
-	public record Leave(int side) implements CustomPacketPayload {
+	public record Leave(int side, int section) implements CustomPacketPayload {
 		public static final Type<Leave> TYPE = new Type<>(PocketGlobes.id("leave"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, Leave> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
-				.map(Leave::new, Leave::side);
+		public static final StreamCodec<RegistryFriendlyByteBuf, Leave> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Leave::side,
+				ByteBufCodecs.VAR_INT, Leave::section, Leave::new);
+
+		/** By the leave key: out of the section the player stands in. */
+		public Leave(int side) {
+			this(side, -1);
+		}
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

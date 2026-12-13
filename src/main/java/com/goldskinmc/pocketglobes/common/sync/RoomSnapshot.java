@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.sync;
 
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,8 +29,146 @@ import org.jspecify.annotations.Nullable;
  * (signs, chests, banners, heads...) go as their cell and what the game sends a client of them ({@code data}, their update
  * tag with their type's id), so the client draws them as the game does: sign text showed nowhere before (owner, Dec 9).
  */
-public record RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
-		int[] dataCells, List<CompoundTag> data) {
+public final class RoomSnapshot {
+	private final int room, size, version;
+	private final List<BlockState> palette;
+	private final int[] cells;
+	private final byte[] light;
+	private final int[] holderCells, holderRooms, dataCells;
+	private final List<CompoundTag> data;
+	/**
+	 * A room of several sections (Dec 12): its sections, packed ({@link RoomShape}); empty for a room of one section and for
+	 * every other cube (the world round a globe, a portal's view). Such a room's snapshot is the box round all its sections'
+	 * cubes, shell included ({@link #boxX}: from {@code 16 * min - 1}), every block that is not room air; {@code size} stays
+	 * a section's interior, which sets the miniature's scale.
+	 */
+	private final int[] shape;
+	/** Cells along each axis, and the room-local block of cell 0 (0 for a cube). */
+	private final int sx, sy, sz, bx, by, bz;
+
+	public RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
+			int[] dataCells, List<CompoundTag> data, int[] shape) {
+		this.room = room;
+		this.size = size;
+		this.version = version;
+		this.palette = palette;
+		this.cells = cells;
+		this.light = light;
+		this.holderCells = holderCells;
+		this.holderRooms = holderRooms;
+		this.dataCells = dataCells;
+		this.data = data;
+		this.shape = shape;
+		if (shape.length <= 1) {
+			sx = sy = sz = size;
+			bx = by = bz = 0;
+		} else {
+			RoomShape s = RoomShape.of(shape);
+			sx = RoomShape.SECTION * s.spanX();
+			sy = RoomShape.SECTION * s.spanY();
+			sz = RoomShape.SECTION * s.spanZ();
+			bx = RoomShape.SECTION * s.minX - 1;
+			by = RoomShape.SECTION * s.minY - 1;
+			bz = RoomShape.SECTION * s.minZ - 1;
+		}
+	}
+
+	public RoomSnapshot(int room, int size, int version, List<BlockState> palette, int[] cells, byte[] light, int[] holderCells, int[] holderRooms,
+			int[] dataCells, List<CompoundTag> data) {
+		this(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data, new int[0]);
+	}
+
+	public int room() {
+		return room;
+	}
+
+	/** A cube's side; for a room of several sections, one section's interior (the miniature's scale), not the box's. */
+	public int size() {
+		return size;
+	}
+
+	public int version() {
+		return version;
+	}
+
+	public List<BlockState> palette() {
+		return palette;
+	}
+
+	public int[] cells() {
+		return cells;
+	}
+
+	public byte[] light() {
+		return light;
+	}
+
+	public int[] holderCells() {
+		return holderCells;
+	}
+
+	public int[] holderRooms() {
+		return holderRooms;
+	}
+
+	public int[] dataCells() {
+		return dataCells;
+	}
+
+	public List<CompoundTag> data() {
+		return data;
+	}
+
+	/** The room's sections, packed; empty for a cube. */
+	public int[] shape() {
+		return shape;
+	}
+
+	/** Whether this is a room of several sections, its cells a box round them ({@link #shape}). */
+	public boolean shaped() {
+		return shape.length > 1;
+	}
+
+	public int sx() {
+		return sx;
+	}
+
+	public int sy() {
+		return sy;
+	}
+
+	public int sz() {
+		return sz;
+	}
+
+	/** The room-local block (from the globe's section's interior origin) of cell (0, 0, 0). */
+	public int boxX() {
+		return bx;
+	}
+
+	public int boxY() {
+		return by;
+	}
+
+	public int boxZ() {
+		return bz;
+	}
+
+	public int cellX(int i) {
+		return i % sx;
+	}
+
+	public int cellZ(int i) {
+		return i / sx % sz;
+	}
+
+	public int cellY(int i) {
+		return i / (sx * sz);
+	}
+
+	public boolean inside(int x, int y, int z) {
+		return x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz;
+	}
 	/** The most block entities a snapshot carries (past it, the rest are left out). */
 	public static final int MAX_DATA = 512;
 
@@ -47,7 +186,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	private static final StreamCodec<io.netty.buffer.ByteBuf, BlockState> STATE = ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY);
 
 	public int index(int x, int y, int z) {
-		return (y * size + z) * size + x;
+		return (y * sz + z) * sx + x;
 	}
 
 	public BlockState state(int x, int y, int z) {
@@ -63,7 +202,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	}
 
 	public boolean sameContent(RoomSnapshot other) {
-		return other != null && other.size == size && Arrays.equals(other.light, light) && Arrays.equals(other.holderRooms, holderRooms)
+		return other != null && other.size == size && Arrays.equals(other.shape, shape) && Arrays.equals(other.light, light) && Arrays.equals(other.holderRooms, holderRooms)
 				&& Arrays.equals(other.holderCells, holderCells) && Arrays.equals(other.dataCells, dataCells) && other.data.equals(data) && sameCells(other);
 	}
 
@@ -92,16 +231,16 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		for (int i = 0; i < c.length; i++) {
 			c[i] = (i == cell) != only ? air : cells[i];
 		}
-		return new RoomSnapshot(room, size, version, p, c, light, holderCells, holderRooms, dataCells, data);
+		return new RoomSnapshot(room, size, version, p, c, light, holderCells, holderRooms, dataCells, data, shape);
 	}
 
 	public RoomSnapshot withVersion(int version) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data, shape);
 	}
 
 	/** The same blocks with these block entities. */
 	public RoomSnapshot withData(int[] dataCells, List<CompoundTag> data) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data, shape);
 	}
 
 	/**
@@ -131,6 +270,69 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	/** Reads a loaded room from the pocket dimension. */
 	public static RoomSnapshot capture(ServerLevel pocket, int room, int size) {
 		return capture(pocket, Rooms.origin(room), room, size);
+	}
+
+	/** The most cells a room's box may have: {@code Assemblies.MAX_BOX} sections. */
+	public static final int MAX_BOX_CELLS = 64 * 16 * 16 * 16;
+
+	/**
+	 * Reads a loaded room of any shape: one section as above; several as the box round their cubes, every block that is not
+	 * room (shell, or outside the room's sections) as air, which the frame and glass its blocks draw stand for.
+	 */
+	public static RoomSnapshot capture(ServerLevel pocket, int room, int size, RoomShape shape) {
+		if (shape.single()) {
+			return capture(pocket, room, size);
+		}
+		int[] packed = shape.sections();
+		RoomSnapshot box = new RoomSnapshot(room, size, 0, List.of(), new int[0], new byte[0], new int[0], new int[0], new int[0], List.of(), packed);
+		BlockPos o = Rooms.origin(room).offset(box.bx, box.by, box.bz);
+		int n = box.sx * box.sy * box.sz;
+		int[] cells = new int[n];
+		byte[] light = new byte[n];
+		List<BlockState> palette = new ArrayList<>();
+		Map<BlockState, Integer> ids = new HashMap<>();
+		BlockState air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+		palette.add(air);
+		ids.put(air, 0);
+		List<Integer> holderCells = new ArrayList<>();
+		List<Integer> holderRooms = new ArrayList<>();
+		List<Integer> dataCells = new ArrayList<>();
+		List<CompoundTag> data = new ArrayList<>();
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		int i = 0;
+		for (int y = 0; y < box.sy; y++) {
+			for (int z = 0; z < box.sz; z++) {
+				for (int x = 0; x < box.sx; x++, i++) {
+					p.set(o.getX() + x, o.getY() + y, o.getZ() + z);
+					light[i] = (byte) (pocket.getBrightness(LightLayer.BLOCK, p) << 4 | pocket.getBrightness(LightLayer.SKY, p));
+					if (!shape.room(box.bx + x, box.by + y, box.bz + z)) {
+						continue;   // cell 0 of the palette: air
+					}
+					BlockState state = pocket.getBlockState(p);
+					Integer id = ids.get(state);
+					if (id == null) {
+						id = palette.size();
+						palette.add(state);
+						ids.put(state, id);
+					}
+					cells[i] = id;
+					if (state.hasBlockEntity()) {
+						BlockEntity be = pocket.getBlockEntity(p);
+						if (be instanceof RoomHolder holder && holder.room() > 0) {
+							holderCells.add(i);
+							holderRooms.add(holder.room());
+						} else if (be != null && data.size() < MAX_DATA) {
+							CompoundTag tag = dataOf(be, pocket.registryAccess());
+							if (tag != null) {
+								dataCells.add(i);
+								data.add(tag);
+							}
+						}
+					}
+				}
+			}
+		}
+		return new RoomSnapshot(room, size, 0, palette, cells, light, toArray(holderCells), toArray(holderRooms), toArray(dataCells), data, packed);
 	}
 
 	/** Reads the cube of {@code size} whose lowest corner is {@code o} from any level, as the snapshot of {@code room}. */
@@ -237,7 +439,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 
 	/** The same cells as the snapshot of another room id (the client's stand-ins for a swap's two sides). */
 	public RoomSnapshot withRoom(int room) {
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, dataCells, data, shape);
 	}
 
 	private static int[] toArray(List<Integer> list) {
@@ -247,6 +449,10 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	private static void write(RegistryFriendlyByteBuf buf, RoomSnapshot s) {
 		VarInt.write(buf, s.room);
 		VarInt.write(buf, s.size);
+		VarInt.write(buf, s.shape.length);
+		for (int p : s.shape) {
+			VarInt.write(buf, p);
+		}
 		VarInt.write(buf, s.version);
 		VarInt.write(buf, s.palette.size());
 		for (BlockState state : s.palette) {
@@ -295,16 +501,31 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 	private static RoomSnapshot read(RegistryFriendlyByteBuf buf) {
 		int room = VarInt.read(buf);
 		int size = VarInt.read(buf);
+		int sections = VarInt.read(buf);
+		if (sections < 0 || sections > 64) {
+			throw new IllegalArgumentException("bad room snapshot");
+		}
+		int[] shape = new int[sections];
+		for (int i = 0; i < sections; i++) {
+			shape[i] = VarInt.read(buf);
+			if (shape[i] < 0 || shape[i] >= 1 << 18) {
+				throw new IllegalArgumentException("bad room snapshot");
+			}
+		}
 		int version = VarInt.read(buf);
 		int count = VarInt.read(buf);
 		if (size <= 0 || size > MAX_SIZE || count > 1 << 16) {
+			throw new IllegalArgumentException("bad room snapshot");
+		}
+		RoomSnapshot box = new RoomSnapshot(room, size, version, List.of(), new int[0], new byte[0], new int[0], new int[0], new int[0], List.of(), shape);
+		if ((long) box.sx * box.sy * box.sz > MAX_BOX_CELLS) {
 			throw new IllegalArgumentException("bad room snapshot");
 		}
 		List<BlockState> palette = new ArrayList<>(count);
 		for (int i = 0; i < count; i++) {
 			palette.add(STATE.decode(buf));
 		}
-		int n = size * size * size;
+		int n = box.sx * box.sy * box.sz;
 		int[] cells = readRuns(buf, n);
 		int[] lightInts = readRuns(buf, n);
 		byte[] light = new byte[n];
@@ -324,7 +545,7 @@ public record RoomSnapshot(int room, int size, int version, List<BlockState> pal
 		Object[] data = readData(buf, n);
 		@SuppressWarnings("unchecked")
 		List<CompoundTag> tags = (List<CompoundTag>) data[1];
-		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, (int[]) data[0], tags);
+		return new RoomSnapshot(room, size, version, palette, cells, light, holderCells, holderRooms, (int[]) data[0], tags, shape);
 	}
 
 	static void writeRuns(RegistryFriendlyByteBuf buf, int[] values) {

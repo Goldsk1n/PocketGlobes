@@ -178,6 +178,8 @@ public final class RoomMesh {
 	public volatile float worldScale;
 	public final int version;
 	public final int size;
+	/** Cubes along each axis (one for a room of one section), and the room-local block of the snapshot's cell 0. */
+	public final int perX, perY, perZ, boxX, boxY, boxZ;
 	/** The time the last bake took: the changed cubes only. */
 	public final long bakeNanos;
 	/** How many cubes that bake made again (the rest came from the mesh before). */
@@ -192,6 +194,12 @@ public final class RoomMesh {
 		this.room = snapshot.room();
 		this.version = snapshot.version();
 		this.size = snapshot.size();
+		this.perX = perSide(snapshot.sx());
+		this.perY = perSide(snapshot.sy());
+		this.perZ = perSide(snapshot.sz());
+		this.boxX = snapshot.boxX();
+		this.boxY = snapshot.boxY();
+		this.boxZ = snapshot.boxZ();
 		this.snapshot = snapshot;
 		this.models = models;
 		this.sections = sections;
@@ -201,6 +209,11 @@ public final class RoomMesh {
 
 	public Section[] sections() {
 		return sections;
+	}
+
+	/** The index of cube (cx, cy, cz) in {@link #sections}, or -1 outside the mesh. */
+	public int sectionIndex(int cx, int cy, int cz) {
+		return cx < 0 || cy < 0 || cz < 0 || cx >= perX || cy >= perY || cz >= perZ ? -1 : (cy * perZ + cz) * perX + cx;
 	}
 
 	public int quads() {
@@ -224,11 +237,11 @@ public final class RoomMesh {
 	 * baked (no mesh before, another size).
 	 */
 	static boolean @Nullable [] changedSections(@Nullable RoomSnapshot before, RoomSnapshot after) {
-		if (before == null || before.size() != after.size()) {
+		if (before == null || before.size() != after.size() || !java.util.Arrays.equals(before.shape(), after.shape())) {
 			return null;
 		}
-		int s = after.size(), per = perSide(s);
-		boolean[] dirty = new boolean[per * per * per];
+		int sx = after.sx(), sy = after.sy(), sz = after.sz(), px = perSide(sx), py = perSide(sy), pz = perSide(sz);
+		boolean[] dirty = new boolean[px * py * pz];
 		int[] cb = before.cells(), ca = after.cells();
 		byte[] lb = before.light(), la = after.light();
 		var pb = before.palette();
@@ -237,13 +250,13 @@ public final class RoomMesh {
 			if (la[i] == lb[i] && pa.get(ca[i]) == pb.get(cb[i])) {
 				continue;
 			}
-			int x = i % s, z = i / s % s, y = i / (s * s);
+			int x = i % sx, z = i / sx % sz, y = i / (sx * sz);
 			for (int dy = -1; dy <= 1; dy++) {
 				for (int dz = -1; dz <= 1; dz++) {
 					for (int dx = -1; dx <= 1; dx++) {
 						int nx = x + dx, ny = y + dy, nz = z + dz;
-						if (nx >= 0 && ny >= 0 && nz >= 0 && nx < s && ny < s && nz < s) {
-							dirty[(ny / SECTION * per + nz / SECTION) * per + nx / SECTION] = true;
+						if (nx >= 0 && ny >= 0 && nz >= 0 && nx < sx && ny < sy && nz < sz) {
+							dirty[(ny / SECTION * pz + nz / SECTION) * px + nx / SECTION] = true;
 						}
 					}
 				}
@@ -258,8 +271,8 @@ public final class RoomMesh {
 	 */
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before) {
 		int room = snapshot.room();
-		return prepare(snapshot, before, room > 0 ? new BlockPos(RoomLayout.originX(room), RoomLayout.FLOOR_Y, RoomLayout.originZ(room)) : BlockPos.ZERO,
-				roomBiome(room));
+		return prepare(snapshot, before, room > 0 ? new BlockPos(RoomLayout.originX(room) + snapshot.boxX(), RoomLayout.FLOOR_Y + snapshot.boxY(),
+				RoomLayout.originZ(room) + snapshot.boxZ()) : BlockPos.ZERO, roomBiome(room));
 	}
 
 	/** The biome a room's miniature is coloured for: the room's own (plains until its environment came). */
@@ -312,14 +325,15 @@ public final class RoomMesh {
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
 		FluidRenderer fluidRenderer = new FluidRenderer(fluids);
-		int s = snapshot.size(), per = perSide(s), span = Math.min(SECTION, s);
+		int px = perSide(snapshot.sx()), py = perSide(snapshot.sy()), pz = perSide(snapshot.sz());
+		int span = Math.min(SECTION, Math.max(snapshot.sx(), Math.max(snapshot.sy(), snapshot.sz())));
 		boolean[] dirty = changedSections(before == null ? null : before.snapshot, snapshot);
-		Section[] sections = new Section[per * per * per];
+		Section[] sections = new Section[px * py * pz];
 		int baked = 0;
-		for (int sy = 0; sy < per; sy++) {
-			for (int sz = 0; sz < per; sz++) {
-				for (int sx = 0; sx < per; sx++) {
-					int index = (sy * per + sz) * per + sx;
+		for (int sy = 0; sy < py; sy++) {
+			for (int sz = 0; sz < pz; sz++) {
+				for (int sx = 0; sx < px; sx++) {
+					int index = (sy * pz + sz) * px + sx;
 					if (dirty != null && !dirty[index]) {
 						sections[index] = before.sections[index];
 						continue;
@@ -346,7 +360,7 @@ public final class RoomMesh {
 		// the fluid renderer writes vertices within a 16-block chunk section (block position & 15), as the cubes here are
 		FluidRenderer.Output fluidOut = layer -> new FluidSink(parts, layer, x0 & ~15, y0 & ~15, z0 & ~15);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		int s = snapshot.size(), x1 = Math.min(x0 + span, s), y1 = Math.min(y0 + span, s), z1 = Math.min(z0 + span, s);
+		int x1 = Math.min(x0 + span, snapshot.sx()), y1 = Math.min(y0 + span, snapshot.sy()), z1 = Math.min(z0 + span, snapshot.sz());
 		for (int y = y0; y < y1; y++) {
 			for (int z = z0; z < z1; z++) {
 				for (int x = x0; x < x1; x++) {

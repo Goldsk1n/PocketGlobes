@@ -340,7 +340,7 @@ public final class OutsideView {
 				pose.popPose();
 			}
 			submitEntities(v, pose, collector, camera);
-			SnapshotBlockEntities.submit(v.area(), standIn(v.room()), pose, collector, camera);
+			SnapshotBlockEntities.submitOutside(v.area(), standIn(v.room()), pose, collector, camera, v.room());
 			pose.popPose();
 			MiniatureGpu.flushDeferred(collector);
 		} catch (Throwable e) {

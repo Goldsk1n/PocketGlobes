@@ -40,8 +40,21 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 	private static final VoxelShape SHAPE = Shapes.block();   // the room's whole section at 1/16
 	public static final int DEFAULT_SIZE = com.goldskinmc.pocketglobes.common.room.RoomLayout.SIZE;
 
+	/**
+	 * Whether Globe Extensions are joined to it (Dec 12): its model is left out then, and its renderer draws its section's
+	 * part of the room's frame and glass with the rest of the assembly ({@code AssemblySection}).
+	 */
+	public static final net.minecraft.world.level.block.state.properties.BooleanProperty JOINED =
+			net.minecraft.world.level.block.state.properties.BooleanProperty.create("joined");
+
 	public GlobeBlock(Properties properties) {
 		super(properties);
+		registerDefaultState(stateDefinition.any().setValue(JOINED, false));
+	}
+
+	@Override
+	protected void createBlockStateDefinition(net.minecraft.world.level.block.state.StateDefinition.Builder<net.minecraft.world.level.block.Block, BlockState> builder) {
+		builder.add(JOINED);
 	}
 
 	@Override

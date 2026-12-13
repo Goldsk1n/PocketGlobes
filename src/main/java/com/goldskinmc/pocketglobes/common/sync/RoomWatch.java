@@ -220,11 +220,11 @@ public final class RoomWatch {
 			return;
 		}
 		Optional<RoomData.Room> info = data.room(room);
-		if (info.isEmpty() || !loaded(pocket, room, info.get().size())) {
+		if (info.isEmpty() || !loaded(pocket, room, info.get().size(), info.get().shape())) {
 			return;
 		}
 		capturedAt.put(room, now);
-		RoomSnapshot fresh = RoomSnapshot.capture(pocket, room, info.get().size());
+		RoomSnapshot fresh = RoomSnapshot.capture(pocket, room, info.get().size(), info.get().shape());
 		RoomSnapshot old = latest.get(room);
 		if (old == null) {
 			latest.put(room, fresh.withVersion(1));
@@ -238,15 +238,27 @@ public final class RoomWatch {
 		return pocket.isLoaded(o) && pocket.isLoaded(o.offset(size - 1, 0, size - 1));
 	}
 
+	/** Whether every chunk a room's sections are in is loaded. */
+	private static boolean loaded(ServerLevel pocket, int room, int size, com.goldskinmc.pocketglobes.common.room.RoomShape shape) {
+		if (shape.single()) {
+			return loaded(pocket, room, size);
+		}
+		for (net.minecraft.world.level.ChunkPos c : Rooms.interiorChunks(room, shape)) {
+			if (!pocket.isLoaded(new BlockPos(c.getMinBlockX(), com.goldskinmc.pocketglobes.common.room.RoomLayout.FLOOR_Y, c.getMinBlockZ()))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** The room's entities, at most {@link #MAX_ENTITIES}, or null while the room is not loaded. */
 	private static List<Entity> entitiesIn(ServerLevel pocket, int room) {
 		RoomSnapshot snapshot = latest.get(room);
-		if (snapshot == null || !loaded(pocket, room, snapshot.size())) {
+		if (snapshot == null || !loaded(pocket, room, snapshot.size(), com.goldskinmc.pocketglobes.common.room.RoomShape.of(snapshot.shape()))) {
 			return null;
 		}
-		BlockPos o = Rooms.origin(room);
-		int s = snapshot.size();
-		AABB box = new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + s, o.getY() + s, o.getZ() + s);
+		BlockPos o = Rooms.origin(room).offset(snapshot.boxX(), snapshot.boxY(), snapshot.boxZ());
+		AABB box = new AABB(o.getX(), o.getY(), o.getZ(), o.getX() + snapshot.sx(), o.getY() + snapshot.sy(), o.getZ() + snapshot.sz());
 		List<Entity> out = new ArrayList<>();
 		for (Entity e : pocket.getEntities((Entity) null, box, e -> !e.isRemoved() && !e.isInvisible())) {
 			out.add(e);

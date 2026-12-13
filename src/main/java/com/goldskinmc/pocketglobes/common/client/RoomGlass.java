@@ -3,6 +3,7 @@ package com.goldskinmc.pocketglobes.common.client;
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -140,6 +141,11 @@ public final class RoomGlass {
 		int glass = glassColour(l);
 		float w = s / 10.0F;   // one texel of the globe's glass, at the room's scale
 		float e = 0.004F;      // just outside the blocks at the room's edge
+		RoomShape shape = LeaveHold.shapeOf(room);
+		if (!shape.single()) {
+			submitSections(pose, collector, cam, room, s, shape, glass, glintLight, e);
+			return;
+		}
 		pose.pushPose();
 		pose.translate(RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
 		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
@@ -188,6 +194,72 @@ public final class RoomGlass {
 	}
 
 	private static final Identifier PLAIN_WHITE = PocketGlobes.id("textures/misc/white.png");
+
+	/** Each side's step out of a section, and its two axes (as {@link #onSide} has them): roof, north, south, west, east. */
+	private static final int[][] OUT = {{0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+	private static final int[][] ALONG_A = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {0, 0, 1}, {0, 0, 1}};
+	private static final int[][] ALONG_B = {{0, 0, 1}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}};
+
+	/**
+	 * The glass of a room of several sections (Dec 12), section by section: each side no other section joins, running on over
+	 * the open shell to the next section where that one's side is glass too; the opening a hold makes on the section it is in.
+	 * Touches do not light the glass here yet.
+	 */
+	private static void submitSections(PoseStack pose, SubmitNodeCollector collector, Vec3 cam, int room, int s, RoomShape shape, int glass, int light,
+			float e) {
+		Minecraft mc = Minecraft.getInstance();
+		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		LeaveHold.Aim hold = LeaveHold.holdAim();
+		float progress = LeaveHold.progress(partial);
+		windowShown = false;
+		for (int section : shape.sections()) {
+			int sx = RoomShape.x(section), sy = RoomShape.y(section), sz = RoomShape.z(section);
+			pose.pushPose();
+			pose.translate(RoomLayout.originX(room) + 16 * sx - cam.x, RoomLayout.FLOOR_Y + 16 * sy - cam.y, RoomLayout.originZ(room) + 16 * sz - cam.z);
+			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+				for (int side = 0; side < 5; side++) {
+					if (!exposed(shape, sx, sy, sz, side)) {
+						continue;
+					}
+					float[] uv = side == 0 ? ROOF : WALL;
+					int[] a = ALONG_A[side], b = ALONG_B[side];
+					boolean moreA = exposed(shape, sx + a[0], sy + a[1], sz + a[2], side);
+					boolean moreB = exposed(shape, sx + b[0], sy + b[1], sz + b[2], side);
+					if (hold != null && hold.room() == room && hold.section() == section && hold.side() - 1 == side && s > 2 * OPENING_BOX) {
+						opening(p, out, side, s, e, uv, hold, progress, glass, light);
+					} else {
+						rect(p, out, side, s, 0, s, 0, s, e, uv, glass, light);
+					}
+					if (moreA) {
+						rect(p, out, side, s, s, s + 2, 0, s, e, uv, glass, light);
+					}
+					if (moreB) {
+						rect(p, out, side, s, 0, s, s, s + 2, e, uv, glass, light);
+					}
+					if (moreA && moreB && exposed(shape, sx + a[0] + b[0], sy + a[1] + b[1], sz + a[2] + b[2], side)) {
+						rect(p, out, side, s, s, s + 2, s, s + 2, e, uv, glass, light);
+					}
+				}
+			});
+			OutsideLook.Colours window = hold != null && hold.room() == room && hold.section() == section && s > 2 * OPENING_BOX && OutsideLook.differs(room)
+					? OutsideLook.colours(room) : null;
+			if (window != null) {
+				windowShown = true;
+				Vec3 eye = cam.subtract(RoomLayout.originX(room) + 16 * sx, RoomLayout.FLOOR_Y + 16 * sy, RoomLayout.originZ(room) + 16 * sz);
+				float h = OPENING_BOX;
+				float ca = Mth.clamp(hold.a(), h, s - h), cb = Mth.clamp(hold.b(), h, s - h);
+				float r = 0.02F + OPENING * progress;
+				collector.submitCustomGeometry(pose, RenderTypes.entitySolid(PLAIN_WHITE), (p, out) -> window(p, out, hold.side() - 1, s, e, ca, cb, r, window, eye));
+			}
+			pose.popPose();
+		}
+	}
+
+	/** Whether a section is in the shape and no section joins it on {@code side} (0 roof, 1 north, 2 south, 3 west, 4 east). */
+	private static boolean exposed(RoomShape shape, int sx, int sy, int sz, int side) {
+		int[] o = OUT[side];
+		return shape.has(sx, sy, sz) && !shape.has(sx + o[0], sy + o[1], sz + o[2]);
+	}
 
 	/**
 	 * A side with an opening growing in it from the crosshair: the glass round a square about the hold drawn whole, the glass
@@ -355,8 +427,9 @@ public final class RoomGlass {
 		// the side's texture runs from uv[0] to uv[2] along u and from uv[3] (bottom) to uv[1] along v; south and west
 		// run along their axis backwards, as the whole faces did
 		boolean back = side == 2 || side == 3;
-		float u0 = Mth.lerp((back ? s - a0 : a0) / s, uv[0], uv[2]), u1 = Mth.lerp((back ? s - a1 : a1) / s, uv[0], uv[2]);
-		float vb = Mth.lerp(b0 / s, uv[3], uv[1]), vt = Mth.lerp(b1 / s, uv[3], uv[1]);
+		float ta0 = Mth.clamp(a0, 0, s), ta1 = Mth.clamp(a1, 0, s), tb0 = Mth.clamp(b0, 0, s), tb1 = Mth.clamp(b1, 0, s);
+		float u0 = Mth.lerp((back ? s - ta0 : ta0) / s, uv[0], uv[2]), u1 = Mth.lerp((back ? s - ta1 : ta1) / s, uv[0], uv[2]);
+		float vb = Mth.lerp(tb0 / s, uv[3], uv[1]), vt = Mth.lerp(tb1 / s, uv[3], uv[1]);
 		float[] part = {u0, vt, u1, vb};
 		float da = a1 - a0, db = b1 - b0;
 		switch (side) {

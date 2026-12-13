@@ -61,7 +61,7 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.TransitionChoice.TYPE,
 				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Transitions.choose(context.player(), payload.mode()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.Leave.TYPE,
-				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(context.player(), payload.side()));
+				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(context.player(), payload.side(), payload.section()));
 		ServerTickEvents.END_SERVER_TICK.register(PocketGlobesServer::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(PocketGlobesServer::stopping);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PocketGlobesServer.stopped());

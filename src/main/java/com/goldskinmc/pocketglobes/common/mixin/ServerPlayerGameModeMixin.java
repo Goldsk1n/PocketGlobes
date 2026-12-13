@@ -19,10 +19,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class ServerPlayerGameModeMixin {
 	@Shadow
 	protected ServerLevel level;
+	@Shadow
+	@org.spongepowered.asm.mixin.Final
+	protected net.minecraft.server.level.ServerPlayer player;
 
 	@Inject(method = "destroyBlock", at = @At("HEAD"), cancellable = true)
 	private void pocketglobes$keepShell(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
 		if (level.getBlockState(pos).getBlock() instanceof RoomShellBlock) {
+			cir.setReturnValue(false);
+			return;
+		}
+		// a Globe Extension goes only with its section empty, and a globe not while extensions are joined (Dec 12)
+		net.minecraft.network.chat.Component why = com.goldskinmc.pocketglobes.common.globe.Assemblies.refusal(level, pos);
+		if (why != null) {
+			player.sendOverlayMessage(why);
 			cir.setReturnValue(false);
 		}
 	}

@@ -5,6 +5,7 @@ import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolder;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.room.Transitions;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
@@ -294,7 +295,8 @@ public final class GlobeZoom {
 		Vec3 centre = env == null ? null : RoomGlass.openingCentre(aim, env.size);
 		if (centre != null) {
 			Vec3 out = RoomGlass.outward(aim.side());
-			Vec3 at = centre.add(RoomLayout.originX(aim.room()), RoomLayout.FLOOR_Y, RoomLayout.originZ(aim.room()));
+			Vec3 at = centre.add(RoomLayout.originX(aim.room()) + 16 * RoomShape.x(aim.section()), RoomLayout.FLOOR_Y + 16 * RoomShape.y(aim.section()),
+					RoomLayout.originZ(aim.room()) + 16 * RoomShape.z(aim.section()));
 			throughTo = at.subtract(out.scale(THROUGH_SHORT));
 			throughEndYaw = yaw + Mth.wrapDegrees((float) (Mth.atan2(-out.x, out.z) * Mth.RAD_TO_DEG) - yaw);
 			throughEndPitch = (float) (-Math.asin(out.y) * Mth.RAD_TO_DEG);
@@ -877,7 +879,7 @@ public final class GlobeZoom {
 			if (mesh != null && mc.level.dimension() == PocketGlobes.POCKET) {
 				Vec3 c = camera.pos;
 				try {
-					at(pose, lingerOrigin.getX() - c.x, lingerOrigin.getY() - c.y, lingerOrigin.getZ() - c.z);
+					at(pose, lingerOrigin.getX() + mesh.boxX - c.x, lingerOrigin.getY() + mesh.boxY - c.y, lingerOrigin.getZ() + mesh.boxZ - c.z);
 					MiniatureRenderer.submitBlocks(mesh, pose, collector, true);
 					pose.popPose();
 				} catch (Throwable e) {
@@ -897,7 +899,7 @@ public final class GlobeZoom {
 				RoomMesh mesh = ClientRooms.mesh(room);
 				if (mesh != null) {
 					BlockPos o = placeOrigin();
-					at(pose, o.getX() - cam.x, o.getY() - cam.y, o.getZ() - cam.z);
+					at(pose, o.getX() + mesh.boxX - cam.x, o.getY() + mesh.boxY - cam.y, o.getZ() + mesh.boxZ - cam.z);
 					MiniatureRenderer.submitBlocks(mesh, pose, collector, true);
 					pose.popPose();
 				}

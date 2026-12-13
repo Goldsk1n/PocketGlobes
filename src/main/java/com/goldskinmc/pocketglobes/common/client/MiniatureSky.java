@@ -96,6 +96,18 @@ public final class MiniatureSky {
 	 * flying into a globe the room's sky gives way to the world round the globe, which is the room's outside.
 	 */
 	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade) {
+		submit(room, f, pose, collector, fade, 0, true);
+	}
+
+	/** Walls of the sky box left out: 1 north, 2 south, 4 west, 8 east, 16 the top (render thread, while one is written). */
+	private static int skip;
+
+	/**
+	 * One block's part of a room of several sections' sky (Dec 12): the walls toward sections it is joined to ({@code
+	 * skipWalls}, as {@link #skip}) left out, the frame's sky reaching the block's edge there; the sun and moon only in one
+	 * block ({@code bodies}: the globe's), where the stars and weather fill every block.
+	 */
+	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade, int skipWalls, boolean bodies) {
 		fade *= ownSky(room);
 		if (fade <= 0) {
 			return;
@@ -117,14 +129,21 @@ public final class MiniatureSky {
 		float all = fade;
 		collector.submitCustomGeometry(pose, all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
 			alpha = all;
-			backdrop(f, p, out, sky, sunrise, sunAngle);
-			if (stars > 0) {
-				stars(f, p, out, sky, stars * (1 - rain));
-			}
-			body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
-			body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
-			if (falling != Biome.Precipitation.NONE && rain > 0) {
-				precipitation(f, p, out, falling, rain, time);
+			skip = skipWalls;
+			try {
+				backdrop(f, p, out, sky, sunrise, sunAngle);
+				if (stars > 0) {
+					stars(f, p, out, sky, stars * (1 - rain));
+				}
+				if (bodies) {
+					body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
+					body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+				}
+				if (falling != Biome.Precipitation.NONE && rain > 0) {
+					precipitation(f, p, out, falling, rain, time);
+				}
+			} finally {
+				skip = 0;
 			}
 		});
 	}
@@ -186,7 +205,8 @@ public final class MiniatureSky {
 		// The walls turned away from the camera are culled by the GPU: not written at all (poses are camera-relative, so
 		// the camera is the pose's origin). From outside, two or three of the five are left.
 		Vector3f eye = new Matrix4f(p.pose()).invert().transformPosition(new Vector3f());
-		boolean north = eye.z > minZ, south = eye.z < maxZ, west = eye.x > minX, east = eye.x < maxX, up = eye.y < top;
+		boolean north = eye.z > minZ && (skip & 1) == 0, south = eye.z < maxZ && (skip & 2) == 0, west = eye.x > minX && (skip & 4) == 0,
+				east = eye.x < maxX && (skip & 8) == 0, up = eye.y < top && (skip & 16) == 0;
 		if (allWalls) {
 			// an inventory icon is drawn flat (orthographic) and may be mirrored: a wall shows when its inward face turns to the
 			// viewer on screen, whatever the eye's place
@@ -265,6 +285,10 @@ public final class MiniatureSky {
 		for (int i = 0; i < STARS; i++) {
 			float a = hash(i, 1), b = hash(i, 2);
 			float x = Mth.lerp(a, minX + s, maxX - s), z = Mth.lerp(b, minZ + s, maxZ - s);
+			int wall = i % 3 == 0 ? 16 : i % 3 == 1 ? (b < 0.5F ? 1 : 2) : (a < 0.5F ? 4 : 8);
+			if ((skip & wall) != 0) {
+				continue;
+			}
 			switch (i % 3) {
 				case 0 -> quad(p, out, new float[] {x - s, top - in, z - s, x + s, top - in, z - s, x + s, top - in, z + s, x - s, top - in, z + s}, cols, 0, -1, 0);
 				case 1 -> {

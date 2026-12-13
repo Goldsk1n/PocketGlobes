@@ -1,5 +1,6 @@
 {
   "variants": {
-    "": { "model": "pocketglobes:block/globe" }
+    "joined=false": { "model": "pocketglobes:block/globe" },
+    "joined=true": { "model": "pocketglobes:block/globe_joined" }
   }
 }

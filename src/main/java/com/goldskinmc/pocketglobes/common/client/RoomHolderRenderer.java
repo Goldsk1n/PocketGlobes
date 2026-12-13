@@ -22,6 +22,8 @@ public final class RoomHolderRenderer<T extends BlockEntity & RoomHolder> implem
 	public static final class State extends BlockEntityRenderState {
 		public int room;
 		public @Nullable MiniatureFrame frame;
+		/** A globe with Globe Extensions joined: the room's shape, drawn section by section (Dec 12); null otherwise. */
+		public com.goldskinmc.pocketglobes.common.room.@Nullable RoomShape shape;
 	}
 
 	public RoomHolderRenderer(BlockEntityRendererProvider.Context context) {
@@ -38,11 +40,15 @@ public final class RoomHolderRenderer<T extends BlockEntity & RoomHolder> implem
 		BlockEntityRenderer.super.extractRenderState(holder, state, partialTicks, camera, breakProgress);
 		state.room = holder.room();
 		state.frame = RoomHolderBlock.frameOf(holder.getBlockState());
+		state.shape = holder instanceof com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity globe && !globe.shape().single() ? globe.shape() : null;
 	}
 
 	@Override
 	public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-		if (state.room > 0 && state.frame != null) {
+		if (state.room > 0 && state.shape != null) {
+			MiniatureRenderer.submitSection(state.room, com.goldskinmc.pocketglobes.common.room.RoomShape.CORE, state.shape, pose, collector, camera,
+					state.lightCoords);
+		} else if (state.room > 0 && state.frame != null) {
 			MiniatureRenderer.submit(state.room, state.frame, pose, collector, camera);
 		}
 	}

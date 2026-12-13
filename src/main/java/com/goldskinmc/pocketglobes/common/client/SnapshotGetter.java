@@ -29,8 +29,7 @@ final class SnapshotGetter implements BlockAndTintGetter {
 	}
 
 	private boolean inside(BlockPos pos) {
-		int s = snapshot.size();
-		return pos.getX() >= 0 && pos.getY() >= 0 && pos.getZ() >= 0 && pos.getX() < s && pos.getY() < s && pos.getZ() < s;
+		return snapshot.inside(pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	@Override
@@ -45,10 +44,10 @@ final class SnapshotGetter implements BlockAndTintGetter {
 
 	@Override
 	public int getBrightness(LightLayer layer, BlockPos pos) {
-		int s = snapshot.size() - 1;
-		int x = Math.clamp(pos.getX(), 0, s);
+		int s = snapshot.sy() - 1;
+		int x = Math.clamp(pos.getX(), 0, snapshot.sx() - 1);
 		int y = Math.clamp(pos.getY(), 0, s);
-		int z = Math.clamp(pos.getZ(), 0, s);
+		int z = Math.clamp(pos.getZ(), 0, snapshot.sz() - 1);
 		if (pos.getY() > s) {
 			return layer == LightLayer.SKY ? snapshot.skyLight(x, y, z) : snapshot.blockLight(x, y, z);
 		}
@@ -82,7 +81,7 @@ final class SnapshotGetter implements BlockAndTintGetter {
 
 	@Override
 	public int getHeight() {
-		return snapshot.size();
+		return snapshot.sy();
 	}
 
 	@Override

@@ -85,7 +85,7 @@ public final class PocketGlobesNeoForge implements Platform {
 				})
 				.playToServer(Payloads.Leave.TYPE, Payloads.Leave.CODEC, (payload, context) -> {
 					if (context.player() instanceof ServerPlayer player) {
-						com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(player, payload.side());
+						com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(player, payload.side(), payload.section());
 					}
 				}));
 		NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> PocketGlobesServer.tick(event.getServer()));

@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -101,7 +102,7 @@ public final class Rooms {
 	 * box from the south puts you at its south edge), facing in.
 	 */
 	public static boolean enter(ServerPlayer player, GlobeRef globe, Vec3 globeCentre, int roomId) {
-		return enter(player, globe, roomId, sideOf(player, globeCentre));
+		return enter(player, globe, roomId, sideOf(player, globeCentre), RoomShape.CORE);
 	}
 
 	/** The side of a globe someone stands on, level: the side of the room they come in by. */
@@ -110,7 +111,7 @@ public final class Rooms {
 		return from.getAxis().isVertical() ? Direction.SOUTH : from;
 	}
 
-	private static boolean enter(ServerPlayer player, GlobeRef globe, int roomId, Direction from) {
+	private static boolean enter(ServerPlayer player, GlobeRef globe, int roomId, Direction from, int section) {
 		MinecraftServer server = player.level().getServer();
 		RoomData data = RoomData.get(server);
 		Optional<RoomData.Room> found = data.room(roomId);
@@ -119,7 +120,7 @@ public final class Rooms {
 		}
 		RoomData.Room room = found.get();
 		ServerLevel level = pocket(server);
-		Vec3 arrival = arrival(level, room, from);
+		Vec3 arrival = arrival(level, room, from, section);
 		ParaboxRules.Place here = placeOf(player);
 		if (here == ParaboxRules.Place.OUTSIDE) {
 			data.setLastOutside(player.getUUID(), GlobalPos.of(player.level().dimension(), player.blockPosition()));
@@ -138,7 +139,7 @@ public final class Rooms {
 	private static final double ZOOM_LEAVE = 3;
 
 	/** A player flying into a placed globe: moved in at {@code due}, by the side they stood on when they asked. */
-	private record Flight(GlobalPos globe, int room, Direction side, Vec3 from, int due) {
+	private record Flight(GlobalPos globe, int room, Direction side, Vec3 from, int due, int section) {
 	}
 
 	private static final Map<UUID, Flight> flights = new HashMap<>();
@@ -149,6 +150,14 @@ public final class Rooms {
 	 * The world round the globe is sent ahead meanwhile ({@link #flyingInto}).
 	 */
 	public static boolean zoomInto(ServerPlayer player, GlobalPos globe, Vec3 globeCentre, int roomId) {
+		return zoomInto(player, globe, globeCentre, roomId, RoomShape.CORE);
+	}
+
+	/**
+	 * As above, through one of the blocks of a room of several sections: {@code globe} is its globe, {@code blockCentre} the
+	 * middle of the block used, {@code section} that block's section, where the player arrives (Dec 12).
+	 */
+	public static boolean zoomInto(ServerPlayer player, GlobalPos globe, Vec3 globeCentre, int roomId, int section) {
 		if (flights.containsKey(player.getUUID())) {
 			return true;
 		}
@@ -158,10 +167,13 @@ public final class Rooms {
 			return false;
 		}
 		Direction side = sideOf(player, globeCentre);
-		Vec3 arrival = arrival(pocket(server), found.get(), side);
+		if (!found.get().shape().has(section)) {
+			section = RoomShape.CORE;
+		}
+		Vec3 arrival = arrival(pocket(server), found.get(), side, section);
 		BlockPos o = origin(roomId);
 		int ticks = Transitions.of(player).inTicks;   // the player's own choice of transition
-		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ticks));
+		flights.put(player.getUUID(), new Flight(globe, roomId, side, player.position(), tickCount + ticks, section));
 		PocketGlobes.platform.send(player, new Payloads.Zoom(roomId, globe.pos(), arrival.x - o.getX(), arrival.y - o.getY(), arrival.z - o.getZ(),
 				side.getOpposite().toYRot(), ticks, Optional.empty()));
 		return true;
@@ -188,7 +200,7 @@ public final class Rooms {
 				}
 			} else if (tickCount >= f.due()) {
 				flights.remove(e.getKey());
-				if (!enter(player, GlobeRef.placed(f.globe()), f.room(), f.side())) {
+				if (!enter(player, GlobeRef.placed(f.globe()), f.room(), f.side(), f.section())) {
 					PocketGlobes.platform.send(player, new Payloads.Zoom(f.room(), f.globe().pos(), 0, 0, 0, 0, 0, Optional.empty()));
 				}
 			}
@@ -196,22 +208,34 @@ public final class Rooms {
 	}
 
 	/** Where someone coming in from a side stands: the middle of that edge, on top of whatever is built there. */
-	private static Vec3 arrival(ServerLevel level, RoomData.Room room, Direction from) {
+	private static Vec3 arrival(ServerLevel level, RoomData.Room room, Direction from, int section) {
 		int s = room.size();
-		double lx = s / 2.0 + from.getStepX() * (s / 2.0 - 0.5);
-		double lz = s / 2.0 + from.getStepZ() * (s / 2.0 - 0.5);
+		RoomShape shape = room.shape();
+		int ox = 16 * RoomShape.x(section), oy = 16 * RoomShape.y(section), oz = 16 * RoomShape.z(section);
+		double lx = ox + s / 2.0 + from.getStepX() * (s / 2.0 - 0.5);
+		double lz = oz + s / 2.0 + from.getStepZ() * (s / 2.0 - 0.5);
 		BlockPos o = origin(room.id());
 		int bx = o.getX() + (int) Math.floor(lx);
 		int bz = o.getZ() + (int) Math.floor(lz);
-		int y = 0;
+		// on whatever is built there; in a section with open floor, on what is below it (down to the room's bottom)
+		int bottom = shape.single() ? 0 : 16 * shape.minY;
+		int y = oy;
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		for (int ly = s - 2; ly >= 0; ly--) {
+		for (int ly = oy + s - 2; ly >= bottom; ly--) {
+			if (!shape.room((int) Math.floor(lx), ly, (int) Math.floor(lz))) {
+				if (ly < oy) {
+					y = ly + 1;   // the floor of a section below
+					break;
+				}
+				continue;
+			}
 			if (!level.getBlockState(p.set(bx, o.getY() + ly, bz)).getCollisionShape(level, p).isEmpty()) {
 				y = ly + 1;
 				break;
 			}
+			y = ly;
 		}
-		return new Vec3(o.getX() + lx, o.getY() + Math.min(y, s - 2), o.getZ() + lz);
+		return new Vec3(o.getX() + lx, o.getY() + Math.min(y, oy + s - 2), o.getZ() + lz);
 	}
 
 	/**
@@ -221,14 +245,19 @@ public final class Rooms {
 	 * leads to the infinity room; anything else falls back to where they last stood in a real dimension, else their spawn.
 	 */
 	public static void leave(ServerPlayer player, Direction side) {
+		leave(player, side, -1);
+	}
+
+	private static void leave(ServerPlayer player, Direction side, int sectionAsked) {
 		MinecraftServer server = player.level().getServer();
 		RoomData data = RoomData.get(server);
 		int current = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
-		ParaboxRules.World<GlobeRef> world = world(server, side, player);
+		int section = sectionAsked >= 0 && shapeOf(server, current).has(sectionAsked) ? sectionAsked : sectionLeft(server, current, player, side);
+		ParaboxRules.World<GlobeRef> world = world(server, side, player, current, section);
 		ParaboxRules.Resolution<GlobeRef> where = ParaboxRules.leave(toRules(data.chain(player.getUUID())), current, world);
 		data.setChain(player.getUUID(), fromRules(where.chain()));
 		TeleportTransition out = switch (where) {
-			case ParaboxRules.Resolution.Arrive<GlobeRef> a -> beside(server, a.globe(), side, player).orElse(null);
+			case ParaboxRules.Resolution.Arrive<GlobeRef> a -> beside(server, a.globe(), side, player, sectionBeside(server, a.globe(), current, section)).orElse(null);
 			case ParaboxRules.Resolution.Infinity<GlobeRef> i -> {
 				PocketGlobes.LOG.info("{} reached the infinity room: {}", player.getScoreboardName(), i.why());
 				yield new TeleportTransition(pocket(server), infinity(server), Vec3.ZERO, player.getYRot(), 0, TeleportTransition.DO_NOTHING);
@@ -256,6 +285,14 @@ public final class Rooms {
 	 * only for a player standing in a room who has settled since they last moved; the floor is no way out.
 	 */
 	public static boolean leaveBy(ServerPlayer player, int side) {
+		return leaveBy(player, side, -1);
+	}
+
+	/**
+	 * As above; {@code section} (packed, or -1) is the section of a room of several sections whose glass the hold opened,
+	 * where the player comes out (beside its block), wherever in the room they stand.
+	 */
+	public static boolean leaveBy(ServerPlayer player, int side, int section) {
 		MinecraftServer server = player.level().getServer();
 		if (player.level().dimension() != PocketGlobes.POCKET || player.isSpectator() || !settled(player) || side < 1 || side > 5
 				|| flights.containsKey(player.getUUID())) {
@@ -266,12 +303,12 @@ public final class Rooms {
 		if (!known) {
 			return false;
 		}
-		leave(player, Direction.from3DDataValue(side));
+		leave(player, Direction.from3DDataValue(side), section);
 		return true;
 	}
 
 	/** Where the rules' world questions are answered: where a globe is, a room's home, and whether there is room beside a globe. */
-	private static ParaboxRules.World<GlobeRef> world(MinecraftServer server, Direction side, ServerPlayer who) {
+	private static ParaboxRules.World<GlobeRef> world(MinecraftServer server, Direction side, ServerPlayer who, int current, int section) {
 		RoomData data = RoomData.get(server);
 		return new ParaboxRules.World<>() {
 			@Override
@@ -286,7 +323,7 @@ public final class Rooms {
 
 			@Override
 			public boolean canArriveBeside(GlobeRef globe) {
-				return beside(server, globe, side, who).isPresent();
+				return beside(server, globe, side, who, sectionBeside(server, globe, current, section)).isPresent();
 			}
 		};
 	}
@@ -362,7 +399,7 @@ public final class Rooms {
 	 * Beside a globe, on the given side if there is room there, else on any side or on top: next to the middle of the side of
 	 * the blocks its holder takes up ({@link RoomHolder#bounds()}; one block for a globe).
 	 */
-	private static Optional<TeleportTransition> beside(MinecraftServer server, GlobeRef globe, Direction side, Entity who) {
+	private static Optional<TeleportTransition> beside(MinecraftServer server, GlobeRef globe, Direction side, Entity who, int section) {
 		if (globe.placed().isPresent()) {
 			GlobalPos at = globe.placed().get();
 			ServerLevel level = server.getLevel(at.dimension());
@@ -370,7 +407,8 @@ public final class Rooms {
 				return Optional.empty();
 			}
 			BlockPos pos = at.pos();
-			AABB box = level.getBlockEntity(pos) instanceof RoomHolder holder ? holder.bounds() : new AABB(pos);
+			AABB box = section != RoomShape.CORE ? new AABB(pos.offset(RoomShape.x(section), RoomShape.y(section), RoomShape.z(section)))
+					: level.getBlockEntity(pos) instanceof RoomHolder holder ? holder.bounds() : new AABB(pos);
 			BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
 			BlockPos max = BlockPos.containing(box.maxX - 1e-4, box.maxY - 1e-4, box.maxZ - 1e-4);
 			Direction[] order = {side, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP};
@@ -398,6 +436,83 @@ public final class Rooms {
 			}
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * The section of their room a player leaves from (Dec 12: rooms of several sections): the one they stand in, or for one
+	 * walking out through the glass the one they walked out of. The globe's own for a room of one section.
+	 */
+	private static int sectionLeft(MinecraftServer server, int room, ServerPlayer player, Direction side) {
+		RoomShape shape = shapeOf(server, room);
+		if (shape.single()) {
+			return RoomShape.CORE;
+		}
+		BlockPos o = origin(room);
+		double lx = player.getX() - o.getX(), ly = player.getY() - o.getY(), lz = player.getZ() - o.getZ();
+		int at = RoomShape.sectionAt(lx, ly, lz);
+		if (!shape.has(at)) {
+			// out through the glass: the block they came from
+			at = RoomShape.sectionAt(lx - side.getStepX(), ly - side.getStepY(), lz - side.getStepZ());
+		}
+		return shape.has(at) ? at : RoomShape.CORE;
+	}
+
+	/** The section to land beside: the one left from when the globe left by opens the room left, its own block otherwise. */
+	private static int sectionBeside(MinecraftServer server, GlobeRef globe, int current, int section) {
+		if (section == RoomShape.CORE || globe.placed().isEmpty()) {
+			return RoomShape.CORE;
+		}
+		GlobalPos at = globe.placed().get();
+		ServerLevel level = server.getLevel(at.dimension());
+		return level != null && level.getBlockEntity(at.pos()) instanceof com.goldskinmc.pocketglobes.common.globe.GlobeBlockEntity g && g.room() == current
+				? section : RoomShape.CORE;
+	}
+
+	/** A room's sections: its globe's alone for most rooms, and for the infinity room and rooms not known. */
+	public static RoomShape shapeOf(MinecraftServer server, int room) {
+		return room <= 0 ? RoomShape.SINGLE : RoomData.get(server).room(room).map(RoomData.Room::shape).orElse(RoomShape.SINGLE);
+	}
+
+	/**
+	 * Gives a room's pocket blocks a new shape: opens the shell between sections now joined, builds it where a section came
+	 * or went (posts, rails, glass and floor by {@link RoomShape#kind}) and clears a section taken off (only ever taken off
+	 * empty). Blocks the room holds are never touched: only shell blocks become air.
+	 */
+	public static void reshape(ServerLevel level, int room, RoomShape before, RoomShape after) {
+		BlockState floor = PocketGlobes.ROOM_FLOOR.get().defaultBlockState();
+		BlockState wall = PocketGlobes.ROOM_WALL.get().defaultBlockState();
+		BlockState frame = PocketGlobes.ROOM_FRAME.get().defaultBlockState();
+		BlockState air = Blocks.AIR.defaultBlockState();
+		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+		BlockPos o = origin(room);
+		int x0 = 16 * Math.min(before.minX, after.minX) - 1, x1 = 16 * Math.max(before.maxX, after.maxX) + 14;
+		int y0 = 16 * Math.min(before.minY, after.minY) - 1, y1 = 16 * Math.max(before.maxY, after.maxY) + 14;
+		int z0 = 16 * Math.min(before.minZ, after.minZ) - 1, z1 = 16 * Math.max(before.maxZ, after.maxZ) + 14;
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		int changed = 0;
+		for (int y = y0; y <= y1; y++) {
+			for (int z = z0; z <= z1; z++) {
+				for (int x = x0; x <= x1; x++) {
+					RoomShape.Kind was = before.kind(x, y, z), now = after.kind(x, y, z);
+					if (was == now) {
+						continue;
+					}
+					p.set(o.getX() + x, o.getY() + y, o.getZ() + z);
+					BlockState current = level.getBlockState(p);
+					BlockState target = switch (now) {
+						case FLOOR -> floor;
+						case FRAME -> frame;
+						case GLASS -> wall;
+						case ROOM, NONE -> current.getBlock() instanceof RoomShellBlock ? air : current;
+					};
+					if (target != current) {
+						level.setBlock(p, target, flags);
+						changed++;
+					}
+				}
+			}
+		}
+		PocketGlobes.LOG.info("room {} reshaped from {} to {}: {} blocks changed", room, before, after, changed);
 	}
 
 	/** The block just past the middle of the box's side {@code d}, at its bottom (on top for UP): {@code pos.relative(d)} for one block. */
@@ -451,10 +566,11 @@ public final class Rooms {
 			for (ServerPlayer player : List.copyOf(pocket.players())) {
 				int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
 				int size = id == ParaboxRules.INFINITY_ROOM ? INFINITY_SIZE : id < 0 ? 0 : data.room(id).map(RoomData.Room::size).orElse(0);
-				// within the room's section, give or take its shell: a room of the new layout may stand where an old one did,
+				RoomShape shape = shapeOf(server, id);
+				// within the room's sections, give or take its shell: a room of the new layout may stand where an old one did,
 				// and a player saved in the old one is then far below its floor
 				double ly = player.getY() - RoomLayout.FLOOR_Y;
-				if (player.isSpectator() || flights.containsKey(player.getUUID()) || size > 0 && ly > -3 && ly < size + 3) {
+				if (player.isSpectator() || flights.containsKey(player.getUUID()) || size > 0 && ly > 16 * shape.minY - 3 && ly < 16 * shape.maxY + size + 3) {
 					continue;
 				}
 				PocketGlobes.LOG.info("{} stood in the pocket dimension outside any room (at {}): sent out", player.getScoreboardName(),
@@ -474,7 +590,9 @@ public final class Rooms {
 				continue;
 			}
 			BlockPos o = origin(id);
-			int side = RoomLayout.exitSide(size, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ());
+			RoomShape shape = shapeOf(server, id);
+			int side = shape.single() ? RoomLayout.exitSide(size, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ())
+					: exitSide(shape, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ());
 			if (side > 0) {
 				leave(player, Direction.from3DDataValue(side));
 			}
@@ -545,10 +663,14 @@ public final class Rooms {
 			return false;
 		});
 		for (int id : reached) {
-			if (!ticketed.containsKey(id)) {
-				List<ChunkPos> chunks = interiorChunks(id, data.room(id).orElseThrow().size());
+			List<ChunkPos> chunks = interiorChunks(id, data.room(id).orElseThrow().shape());
+			List<ChunkPos> had = ticketed.get(id);
+			if (!chunks.equals(had)) {   // newly reached, or its shape changed
 				for (ChunkPos chunk : chunks) {
 					pocket.getChunkSource().addTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
+				}
+				for (ChunkPos chunk : had == null ? List.<ChunkPos>of() : had) {
+					pocket.getChunkSource().removeTicketWithRadius(PocketGlobes.ROOM_TICKET.get(), chunk, TICKET_RADIUS);
 				}
 				ticketed.put(id, chunks);
 			}
@@ -571,6 +693,45 @@ public final class Rooms {
 			}
 		}
 		return chunks;
+	}
+
+	/** The chunks a room's sections' interiors are in, each once, in a fixed order. */
+	public static List<ChunkPos> interiorChunks(int id, RoomShape shape) {
+		if (shape.single()) {
+			return interiorChunks(id, RoomLayout.SIZE);
+		}
+		BlockPos o = origin(id);
+		java.util.TreeSet<Long> seen = new java.util.TreeSet<>();
+		for (int p : shape.sections()) {
+			for (ChunkPos c : interiorChunks(id, RoomLayout.SIZE)) {
+				seen.add(ChunkPos.pack(c.x() + RoomShape.x(p), c.z() + RoomShape.z(p)));
+			}
+		}
+		List<ChunkPos> chunks = new ArrayList<>();
+		for (long l : seen) {
+			chunks.add(ChunkPos.unpack(l));
+		}
+		return chunks;
+	}
+
+	/**
+	 * As {@link RoomLayout#exitSide} for a room of several sections: the side a point outside its room blocks left by, the
+	 * room block it came from being one or two blocks back that way; -1 inside or with none found.
+	 */
+	static int exitSide(RoomShape shape, double lx, double ly, double lz) {
+		int x = Mth.floor(lx), y = Mth.floor(ly), z = Mth.floor(lz);
+		if (shape.room(x, y, z)) {
+			return -1;
+		}
+		Direction[] ways = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
+		for (int back = 1; back <= 2; back++) {
+			for (Direction d : ways) {
+				if (shape.room(x - d.getStepX() * back, y - d.getStepY() * back, z - d.getStepZ() * back)) {
+					return d.get3DDataValue();
+				}
+			}
+		}
+		return -1;
 	}
 
 	public static Set<Integer> ticketedRooms() {

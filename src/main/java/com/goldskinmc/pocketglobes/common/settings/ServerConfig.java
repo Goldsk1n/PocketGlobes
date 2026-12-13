@@ -31,6 +31,9 @@ public final class ServerConfig {
 	/** The default for {@link #roomsRunFromInside}. */
 	public static final int ROOMS_RUN_FROM_INSIDE = 8;
 	private static volatile int roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
+	/** The default for {@link #sectionsPerRoom}, and the most it may be set to. */
+	public static final int SECTIONS_PER_ROOM = 8, MAX_SECTIONS_PER_ROOM = 64;
+	private static volatile int sectionsPerRoom = SECTIONS_PER_ROOM;
 	private static volatile boolean portalViewsOwnerOnly;
 	private static volatile boolean portalViewsRun = true;
 	private static long checkedAt;
@@ -59,6 +62,22 @@ public final class ServerConfig {
 	public static int roomsRunFromInside() {
 		refresh();
 		return roomsRunFromInside;
+	}
+
+	/**
+	 * The most chunk sections one room may have: its globe's and one for each Globe Extension joined to it (Dec 12; 8 by
+	 * default, 1 to 64; 1 allows no extensions).
+	 */
+	public static int sectionsPerRoom() {
+		refresh();
+		return sectionsPerRoom;
+	}
+
+	/** For tests: as if the file said so (the file is not touched; {@link #reset} reads it again). */
+	public static void setSectionsPerRoom(int n) {
+		refresh();
+		sectionsPerRoom = n;
+		checkedAt = System.currentTimeMillis() + 1_000_000_000L;
 	}
 
 	/** Whether only a portal pair's owner sees through its globes and goes through them (Dec 11; off by default: everyone). */
@@ -139,11 +158,16 @@ public final class ServerConfig {
 			} catch (NumberFormatException e) {
 				roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
 			}
+			try {
+				sectionsPerRoom = Math.clamp(Integer.parseInt(p.getProperty("sections_per_room", "" + SECTIONS_PER_ROOM).trim()), 1, MAX_SECTIONS_PER_ROOM);
+			} catch (NumberFormatException e) {
+				sectionsPerRoom = SECTIONS_PER_ROOM;
+			}
 			portalViewsOwnerOnly = p.getProperty("portal_views", "everyone").trim().equalsIgnoreCase("owner");
 			portalViewsRun = !p.getProperty("portal_views_run", "true").trim().equalsIgnoreCase("false");
 			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}, "
-					+ "portal views for {}, portal views run {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id(), outsideSimulation ? "on" : "off",
-					roomsRunFromInside, portalViewsOwnerOnly ? "owner" : "everyone", portalViewsRun ? "on" : "off");
+					+ "sections per room {}, portal views for {}, portal views run {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id(),
+					outsideSimulation ? "on" : "off", roomsRunFromInside, sectionsPerRoom, portalViewsOwnerOnly ? "owner" : "everyone", portalViewsRun ? "on" : "off");
 		} catch (IOException e) {
 			PocketGlobes.LOG.warn("could not read {}: {}", file, e.toString());
 		}
@@ -182,6 +206,10 @@ public final class ServerConfig {
 					# The most rooms one player inside a room keeps running through the globes in it (standing there or carried),
 					# nearest first. Their own room always runs; the rooms inside those globes' rooms do not. 0: none.
 					rooms_run_from_inside=8
+
+					# The most chunk sections one room may have: its globe's and one for each Globe Extension joined to it,
+					# 1 to 64 (1 allows no extensions).
+					sections_per_room=8
 
 					# Who may use portal globes: everyone, or owner (only the player who made the pair). Others see empty glass
 					# and cannot go through. Going through also needs leave to use blocks where the partner is.

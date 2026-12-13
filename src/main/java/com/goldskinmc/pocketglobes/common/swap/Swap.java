@@ -124,6 +124,9 @@ public final class Swap {
 		if (room.isEmpty() || room.get().size() != plan.size) {
 			return Component.translatable("pocketglobes.swap.no_room");
 		}
+		if (!room.get().shape().single()) {
+			return Component.translatable("pocketglobes.swap.shaped");   // swaps of rooms of several sections come later (Dec 12)
+		}
 		ServerLevel pocket = Rooms.pocket(server);
 		for (Player other : pocket.players()) {
 			if (RoomLayout.roomAt(other.getBlockX(), other.getBlockZ()) == plan.room) {

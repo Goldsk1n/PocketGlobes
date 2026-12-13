@@ -26,9 +26,11 @@ import org.jspecify.annotations.Nullable;
  * copy of the room's globe it is ({@link GlobeCopies}). The item carries the same as data components, so breaking and placing
  * a globe keeps its room, and no globe ever carries the room's contents.
  */
-public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
+public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, AssemblyPart {
 	private int room;
 	private int copy;
+	/** Its room's sections when Globe Extensions are joined to it (Dec 12); its own alone otherwise. */
+	private com.goldskinmc.pocketglobes.common.room.RoomShape shape = com.goldskinmc.pocketglobes.common.room.RoomShape.SINGLE;
 	/** Which globe this is ({@link PocketGlobes#GLOBE_ID}), or null until someone first goes in through it. */
 	private java.util.@Nullable UUID globeId;
 
@@ -56,6 +58,25 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 
 	public int copy() {
 		return copy;
+	}
+
+	@Override
+	public int section() {
+		return com.goldskinmc.pocketglobes.common.room.RoomShape.CORE;
+	}
+
+	@Override
+	public com.goldskinmc.pocketglobes.common.room.RoomShape shape() {
+		return shape;
+	}
+
+	/** The room's sections changed: kept, and sent to clients. */
+	public void setShape(com.goldskinmc.pocketglobes.common.room.RoomShape shape) {
+		this.shape = shape;
+		setChanged();
+		if (level != null && !level.isClientSide()) {
+			level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+		}
 	}
 
 	public void setRoom(int room) {
@@ -115,6 +136,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		room = input.getIntOr("room", 0);
 		copy = input.getIntOr("copy", 0);
 		globeId = input.read("globe_id", net.minecraft.core.UUIDUtil.CODEC).orElse(null);
+		shape = com.goldskinmc.pocketglobes.common.room.RoomShape.of(input.getIntArray("shape").orElse(new int[0]));
 	}
 
 	@Override
@@ -128,6 +150,9 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		}
 		if (globeId != null) {
 			output.store("globe_id", net.minecraft.core.UUIDUtil.CODEC, globeId);
+		}
+		if (!shape.single()) {
+			output.putIntArray("shape", shape.sections());
 		}
 	}
 
@@ -181,6 +206,7 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder {
 		output.discard("room");
 		output.discard("copy");
 		output.discard("globe_id");
+		output.discard("shape");
 	}
 
 	@Override

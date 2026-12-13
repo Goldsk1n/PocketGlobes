@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.client;
 
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -62,6 +63,139 @@ public final class MiniatureRenderer {
 			}
 			return;
 		}
+		long t0 = newFrame();
+		try {
+			if (!SKIP.contains("all")) {
+				tops++;
+				nearestTop = Math.min(nearestTop, distance(pose));
+				submitRoom(room, frame, pose, collector, camera, 1);
+			}
+		} finally {
+			frameNanos += System.nanoTime() - t0;
+		}
+	}
+
+	/** The block light the frame and glass of a room of several sections get where its block's own is not known (nested, held). */
+	private static final int SHELL_LIGHT = net.minecraft.util.LightCoordsUtil.pack(0, 15);
+
+	/**
+	 * One block of a room of several sections (Dec 12): the globe or a Globe Extension, each drawing its own section, the frame
+	 * and glass round it from the room's shape, and that section's part of the room. The pose is the block's; {@code light}
+	 * lights the frame and glass as the globe's model is lit.
+	 */
+	public static void submitSection(int room, int section, RoomShape shape, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
+			int light) {
+		if (depthNow > 0) {
+			if (depthNow < MAX_DEPTH) {
+				submitShaped(room, section, shape, pose, collector, camera, depthNow + 1, light);
+			}
+			return;
+		}
+		long t0 = newFrame();
+		try {
+			if (!SKIP.contains("all")) {
+				tops++;
+				nearestTop = Math.min(nearestTop, distance(pose));
+				submitShaped(room, section, shape, pose, collector, camera, 1, light);
+			}
+		} finally {
+			frameNanos += System.nanoTime() - t0;
+		}
+	}
+
+	private static void submitShaped(int room, int section, RoomShape shape, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
+			int depth, int light) {
+		int was = depthNow;
+		depthNow = depth;
+		PoseStack.Pose mark = pose.last();
+		try {
+			submitShapedAt(room, section, shape, pose, collector, camera, depth, light);
+		} finally {
+			depthNow = was;
+			restore(pose, mark);
+		}
+	}
+
+	private static void submitShapedAt(int room, int section, RoomShape shape, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
+			int depth, int light) {
+		globesDrawn++;
+		deepest = Math.max(deepest, depth);
+		int sx = RoomShape.x(section), sy = RoomShape.y(section), sz = RoomShape.z(section);
+		if (!SKIP.contains("sky")) {
+			// the sky box reaches the block's edge toward the sections it is joined to, whose walls it leaves out
+			MiniatureFrame g = MiniatureFrame.GLOBE;
+			float minX = g.skyMinX(), maxX = g.skyMaxX(), minZ = g.skyMinZ(), maxZ = g.skyMaxZ(), bottom = g.skyBottom(), top = g.skyTop();
+			int skip = 0;
+			if (shape.has(sx, sy, sz - 1)) {
+				skip |= 1;
+				minZ = 0;
+			}
+			if (shape.has(sx, sy, sz + 1)) {
+				skip |= 2;
+				maxZ = 1;
+			}
+			if (shape.has(sx - 1, sy, sz)) {
+				skip |= 4;
+				minX = 0;
+			}
+			if (shape.has(sx + 1, sy, sz)) {
+				skip |= 8;
+				maxX = 1;
+			}
+			if (shape.has(sx, sy + 1, sz)) {
+				skip |= 16;
+				top = 1;
+			}
+			if (shape.has(sx, sy - 1, sz)) {
+				bottom = 0;
+			}
+			MiniatureFrame f = new MiniatureFrame(g.roomX(), g.roomY(), g.roomZ(), g.roomWidth(), minX, minZ, maxX, maxZ, bottom, top);
+			if (!inside(f, pose)) {
+				MiniatureSky.submit(room, f, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1, skip, section == RoomShape.CORE);
+			}
+		}
+		pose.pushPose();
+		pose.scale(1F / 16, 1F / 16, 1F / 16);
+		pose.translate(1 - 16 * sx, 1 - 16 * sy, 1 - 16 * sz);   // room-local blocks from here
+		AssemblyShell.submit(shape, section, pose, collector, light);
+		RoomMesh mesh = ClientRooms.mesh(room);
+		RoomSnapshot snapshot = ClientRooms.snapshot(room);
+		if (mesh != null && snapshot != null && snapshot.shaped()) {
+			int cx = sx - (snapshot.boxX() + 1) / 16, cy = sy - (snapshot.boxY() + 1) / 16, cz = sz - (snapshot.boxZ() + 1) / 16;
+			int only = mesh.sectionIndex(cx, cy, cz);
+			if (only >= 0) {
+				pose.pushPose();
+				pose.translate(snapshot.boxX(), snapshot.boxY(), snapshot.boxZ());
+				if (!SKIP.contains("blocks")) {
+					submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room, false, only);
+				}
+				if (snapshot.dataCells().length > 0 && !SKIP.contains("blockentities") && pixels(pose) >= SnapshotBlockEntities.MIN_PIXELS) {
+					SnapshotBlockEntities.submit(snapshot, room, pose, collector, camera, cx, cy, cz);
+				}
+				int[] cells = snapshot.holderCells();
+				int[] rooms = snapshot.holderRooms();
+				for (int i = 0; i < cells.length; i++) {
+					int x = snapshot.cellX(cells[i]), y = snapshot.cellY(cells[i]), z = snapshot.cellZ(cells[i]);
+					MiniatureFrame inner = RoomHolderBlock.frameOf(snapshot.palette().get(snapshot.cells()[cells[i]]));
+					if (inner == null || x >> 4 != cx || y >> 4 != cy || z >> 4 != cz) {
+						continue;
+					}
+					pose.pushPose();
+					pose.translate(x, y, z);
+					if (depth < MAX_DEPTH && !SKIP.contains("nested") && pixels(pose) >= MIN_PIXELS) {
+						submitRoom(rooms[i], inner, pose, collector, camera, depth + 1);
+					}
+					pose.popPose();
+				}
+				pose.popPose();
+				submitEntities(room, snapshot, pose, collector, camera, cx, cy, cz);
+			}
+		}
+		pose.popPose();
+	}
+
+	/** Starts the frame's counts when a new frame begins; gives the time now. */
+	private static long newFrame() {
 		long t0 = System.nanoTime();
 		lastSubmitNanos = t0;
 		Minecraft mc = Minecraft.getInstance();
@@ -83,15 +217,7 @@ public final class MiniatureRenderer {
 			globesDrawn = 0;
 			deepest = 0;
 		}
-		try {
-			if (!SKIP.contains("all")) {
-				tops++;
-				nearestTop = Math.min(nearestTop, distance(pose));
-				submitRoom(room, frame, pose, collector, camera, 1);
-			}
-		} finally {
-			frameNanos += System.nanoTime() - t0;
-		}
+		return t0;
 	}
 
 	private static void submitRoom(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth) {
@@ -108,6 +234,11 @@ public final class MiniatureRenderer {
 		RoomMesh mesh = ClientRooms.mesh(room);
 		RoomSnapshot snapshot = ClientRooms.snapshot(room);
 		if (mesh == null || snapshot == null) {
+			return;
+		}
+		if (snapshot.shaped()) {
+			// a room of several sections seen where only its globe is known (inside another room, in a hand): its globe's section
+			submitShapedAt(room, RoomShape.CORE, RoomShape.of(snapshot.shape()), pose, collector, camera, depth, SHELL_LIGHT);
 			return;
 		}
 		globesDrawn++;
@@ -182,11 +313,16 @@ public final class MiniatureRenderer {
 
 	/** As above; {@code early}: translucent faces drawn before the level's own (see {@link MiniatureGpu#submit}). */
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact, boolean early) {
-		if (exact || !MiniatureGpu.submit(mesh, pose, collector, early)) {
+		submitBlocks(mesh, pose, collector, exact, early, -1);
+	}
+
+	/** As above, only the mesh's cube {@code only} ({@code -1}: all). */
+	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact, boolean early, int only) {
+		if (exact || !MiniatureGpu.submit(mesh, pose, collector, early, only)) {
 			// the old way: every vertex written again this frame
-			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector);
-			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector);
-			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector);
+			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector, only);
+			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector, only);
+			submitLayer(mesh, ChunkSectionLayer.TRANSLUCENT, RenderTypes.translucentMovingBlock(), pose, collector, only);
 		}
 	}
 
@@ -208,9 +344,13 @@ public final class MiniatureRenderer {
 		return width / distance * pixelsPerUnit;
 	}
 
-	private static void submitLayer(RoomMesh mesh, ChunkSectionLayer layer, RenderType type, PoseStack pose, SubmitNodeCollector collector) {
-		for (RoomMesh.Section section : mesh.sections()) {
-			RoomMesh.Layer data = section.layer(layer);
+	private static void submitLayer(RoomMesh mesh, ChunkSectionLayer layer, RenderType type, PoseStack pose, SubmitNodeCollector collector, int only) {
+		RoomMesh.Section[] sections = mesh.sections();
+		for (int i = 0; i < sections.length; i++) {
+			if (only >= 0 && i != only) {
+				continue;
+			}
+			RoomMesh.Layer data = sections[i].layer(layer);
 			if (data != null && data.vertices() > 0) {
 				collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, data::write));
 			}
@@ -218,10 +358,15 @@ public final class MiniatureRenderer {
 	}
 
 	private static void submitEntities(int room, RoomSnapshot snapshot, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		submitEntities(room, snapshot, pose, collector, camera, -1, -1, -1);
+	}
+
+	/** As above, only those in one 16-block cube of a room's box ({@code cx < 0}: all); the pose maps room-local blocks. */
+	private static void submitEntities(int room, RoomSnapshot snapshot, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
+			int ccx, int ccy, int ccz) {
 		Minecraft mc = Minecraft.getInstance();
 		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
 		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		int s = snapshot.size();
 		int self = GlobeZoom.room() == room && mc.player != null ? mc.player.getId() : Integer.MIN_VALUE;
 		for (Entity entity : ClientRooms.entities(room)) {
 			if (entity.getId() == self) {
@@ -233,7 +378,11 @@ public final class MiniatureRenderer {
 				double x = Mth.lerp(partial, entity.xOld, entity.getX());
 				double y = Mth.lerp(partial, entity.yOld, entity.getY());
 				double z = Mth.lerp(partial, entity.zOld, entity.getZ());
-				int cx = Mth.clamp(Mth.floor(x), 0, s - 1), cy = Mth.clamp(Mth.floor(y + 0.5), 0, s - 1), cz = Mth.clamp(Mth.floor(z), 0, s - 1);
+				int ex = Mth.floor(x) - snapshot.boxX(), ey = Mth.floor(y + 0.5) - snapshot.boxY(), ez = Mth.floor(z) - snapshot.boxZ();
+				if (ccx >= 0 && (Math.floorDiv(ex, 16) != ccx || Math.floorDiv(Mth.floor(y) - snapshot.boxY(), 16) != ccy || Math.floorDiv(ez, 16) != ccz)) {
+					continue;
+				}
+				int cx = Mth.clamp(ex, 0, snapshot.sx() - 1), cy = Mth.clamp(ey, 0, snapshot.sy() - 1), cz = Mth.clamp(ez, 0, snapshot.sz() - 1);
 				state.lightCoords = MiniatureSky.entityLight(room, snapshot.blockLight(cx, cy, cz), snapshot.skyLight(cx, cy, cz));
 				if (state.leashStates != null) {
 					// the rope lit as the creature is (the game read the light where the stand-in's room-local place falls)

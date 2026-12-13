@@ -49,6 +49,11 @@ public final class MiniatureGpu {
 	 * water were cut away (owner, Dec 11). Every solid and cutout layer is submitted before any translucent one.
 	 */
 	static boolean submit(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean early) {
+		return submit(mesh, pose, collector, early, -1);
+	}
+
+	/** As above, only the mesh's cube {@code only} ({@code -1}: all): one block of a room's assembly draws its own. */
+	static boolean submit(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean early, int only) {
 		Submitter out = submitter;
 		if (!active() || out == null) {
 			return false;
@@ -58,6 +63,9 @@ public final class MiniatureGpu {
 			RoomMesh.Section[] sections = mesh.sections();
 			for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
 				for (int i = 0; i < sections.length; i++) {
+					if (only >= 0 && i != only) {
+						continue;
+					}
 					RoomMesh.Layer data = sections[i].layer(layer);
 					if (data != null && data.vertices() > 0) {
 						var node = new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer);

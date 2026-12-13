@@ -28,17 +28,27 @@ public final class RoomData extends SavedData {
 	 * globe item; empty for none) and which globe opens it: {@code copy} counts the times an operator recovered it, and only a
 	 * globe made as the latest copy opens it ({@link GlobeCopies}).
 	 */
-	public record Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name, int copy) {
+	public record Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name, int copy, List<Integer> sections) {
 		static final Codec<Room> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.INT.fieldOf("id").forGetter(Room::id),
 				Codec.INT.fieldOf("size").forGetter(Room::size),
 				GlobeRef.CODEC.optionalFieldOf("home").forGetter(Room::home),
 				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Room::owner),
 				Codec.STRING.optionalFieldOf("name", "").forGetter(Room::name),
-				Codec.INT.optionalFieldOf("copy", 0).forGetter(Room::copy)).apply(i, Room::new));
+				Codec.INT.optionalFieldOf("copy", 0).forGetter(Room::copy),
+				Codec.INT.listOf().optionalFieldOf("sections", List.of()).forGetter(Room::sections)).apply(i, Room::new));
 
 		public Room(int id, int size, Optional<GlobeRef> home) {
-			this(id, size, home, Optional.empty(), "", 0);
+			this(id, size, home, Optional.empty(), "", 0, List.of());
+		}
+
+		public Room(int id, int size, Optional<GlobeRef> home, Optional<UUID> owner, String name, int copy) {
+			this(id, size, home, owner, name, copy, List.of());
+		}
+
+		/** Its sections (Globe Extensions joined to its globe, Dec 12); its globe's alone for most rooms. */
+		public RoomShape shape() {
+			return sections.isEmpty() ? RoomShape.SINGLE : RoomShape.of(sections.stream().mapToInt(Integer::intValue).toArray());
 		}
 	}
 
@@ -147,7 +157,7 @@ public final class RoomData extends SavedData {
 	public void setHome(int id, GlobeRef home) {
 		Room room = rooms.get(id);
 		if (room != null && !room.home.equals(Optional.of(home))) {
-			rooms.put(id, new Room(id, room.size, Optional.of(home), room.owner, room.name, room.copy));
+			rooms.put(id, new Room(id, room.size, Optional.of(home), room.owner, room.name, room.copy, room.sections));
 			setDirty();
 		}
 	}
@@ -156,7 +166,7 @@ public final class RoomData extends SavedData {
 	public void claim(int id, UUID player) {
 		Room room = rooms.get(id);
 		if (room != null && room.owner.isEmpty()) {
-			rooms.put(id, new Room(id, room.size, room.home, Optional.of(player), room.name, room.copy));
+			rooms.put(id, new Room(id, room.size, room.home, Optional.of(player), room.name, room.copy, room.sections));
 			setDirty();
 		}
 	}
@@ -164,7 +174,17 @@ public final class RoomData extends SavedData {
 	public void setName(int id, String name) {
 		Room room = rooms.get(id);
 		if (room != null && !room.name.equals(name)) {
-			rooms.put(id, new Room(id, room.size, room.home, room.owner, name, room.copy));
+			rooms.put(id, new Room(id, room.size, room.home, room.owner, name, room.copy, room.sections));
+			setDirty();
+		}
+	}
+
+	/** Gives the room these sections (a Globe Extension joined or taken off). */
+	public void setShape(int id, RoomShape shape) {
+		Room room = rooms.get(id);
+		if (room != null && !room.shape().equals(shape)) {
+			List<Integer> sections = shape.single() ? List.of() : java.util.Arrays.stream(shape.sections()).boxed().toList();
+			rooms.put(id, new Room(id, room.size, room.home, room.owner, room.name, room.copy, sections));
 			setDirty();
 		}
 	}
@@ -238,7 +258,7 @@ public final class RoomData extends SavedData {
 		if (room == null) {
 			return 0;
 		}
-		rooms.put(id, new Room(id, room.size, room.home, room.owner, room.name, room.copy + 1));
+		rooms.put(id, new Room(id, room.size, room.home, room.owner, room.name, room.copy + 1, room.sections));
 		setDirty();
 		return room.copy + 1;
 	}
