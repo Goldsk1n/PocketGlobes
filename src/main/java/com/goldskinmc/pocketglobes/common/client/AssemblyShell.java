@@ -137,11 +137,11 @@ final class AssemblyShell {
 					// goesOn: the wall carries on past this section's low edge along a, and past its top along b (the glass art's
 					// lit edge, left and top, kept only where the section's own frame is: Dec 13, owner)
 					if (shape.room(lx, ly - 1, lz) || shape.room(lx, ly + 1, lz)) {
-						pane(glass, lx, ly, lz, 1, shape.room(lx, ly - 1, lz) ? 1 : -1, x, z, glassAt(kinds, 0, y, z), glassAt(kinds, x, y, 15));
+						pane(glass, lx, ly, lz, 1, shape.room(lx, ly - 1, lz) ? 1 : -1, x, z, false, false, false);
 					} else if (shape.room(lx, ly, lz - 1) || shape.room(lx, ly, lz + 1)) {
-						pane(glass, lx, ly, lz, 2, shape.room(lx, ly, lz - 1) ? 1 : -1, x, y, glassAt(kinds, 0, y, z), glassAt(kinds, x, 15, z));
+						pane(glass, lx, ly, lz, 2, shape.room(lx, ly, lz - 1) ? 1 : -1, x, y, glassAt(kinds, 0, y, z), glassAt(kinds, x, 15, z), glassAt(kinds, 15, y, z));
 					} else if (shape.room(lx - 1, ly, lz) || shape.room(lx + 1, ly, lz)) {
-						pane(glass, lx, ly, lz, 0, shape.room(lx - 1, ly, lz) ? 1 : -1, z, y, glassAt(kinds, x, y, 0), glassAt(kinds, x, 15, z));
+						pane(glass, lx, ly, lz, 0, shape.room(lx - 1, ly, lz) ? 1 : -1, z, y, glassAt(kinds, x, y, 0), glassAt(kinds, x, 15, z), glassAt(kinds, x, y, 15));
 					}
 				}
 			}
@@ -228,54 +228,77 @@ final class AssemblyShell {
 	 * side), the inner one's on the room's side. {@code a, b}: the block's place in its cube along the pane's two axes, which
 	 * picks its part of the globe's glass (14 blocks of the 16 show the texture; the shell's own blocks its edge).
 	 */
-	private static void pane(List<Float> out, int lx, int ly, int lz, int axis, int roomSide, int a, int b, boolean goesOnA, boolean goesOnB) {
-		float ua0 = (a - 1) / 14F, ua1 = a / 14F;
-		float vb0 = (b - 1) / 14F, vb1 = b / 14F;
-		// the shell's own blocks where the wall runs on across a join: a plain middle part of the art, not its stretched edge
+	private static void pane(List<Float> out, int lx, int ly, int lz, int axis, int roomSide, int a, int b, boolean goesOnLow, boolean goesOnTop,
+			boolean goesOnHigh) {
+		// the cell's share of the pane's 14 blocks along its two axes; a join's own blocks take one block's width of
+		// plain glass (Dec 13, owner: a fifth of the art there squashed its streaks), from texels with no streak:
+		// the art's columns 4-5, and on walls its rows 6-7 (counted from the top)
+		float a0 = (a - 1) / 14F, a1 = a / 14F, b0 = (b - 1) / 14F, b1 = b / 14F;
 		if (a == 0 || a == 15) {
-			ua0 = 0.4F;
-			ua1 = 0.6F;
+			a0 = PLAIN_U;
+			a1 = PLAIN_U + 1 / 14F;
 		}
 		if (b == 0 || b == 15) {
-			vb0 = 0.4F;
-			vb1 = 0.6F;
-		}
-		if (goesOnA) {   // past the lit left edge
-			ua0 = EDGE + ua0 * (1 - EDGE);
-			ua1 = EDGE + ua1 * (1 - EDGE);
-		}
-		if (goesOnB) {   // below the lit top edge
-			vb0 = vb0 * (1 - EDGE);
-			vb1 = vb1 * (1 - EDGE);
+			b0 = axis == 1 ? PLAIN_U : PLAIN_B;
+			b1 = b0 + 1 / 14F;
 		}
 		float m;
 		switch (axis) {
-			case 1 -> {   // roof (the room below) or a floor-like pane
+			case 1 -> {   // roof: up faces u along x, v along z; down faces v the other way (as a model's faces are)
 				m = ly + 0.5F;
-				float[] outer = part(ROOF_OUT, ua0, ua1, vb0, vb1), inner = part(ROOF_IN, ua0, ua1, vb0, vb1);
-				float[] v = {lx, m, lz, lx, m, lz + 1, lx + 1, m, lz + 1, lx + 1, m, lz};
-				quad(out, v, roomSide > 0 ? outer : inner, 0, 1, 0);
-				quad(out, v, roomSide > 0 ? inner : outer, 0, -1, 0);
+				float[] v = {lx, m, lz, lx + 1, m, lz, lx + 1, m, lz + 1, lx, m, lz + 1};
+				float[] up = part(roomSide > 0 ? ROOF_OUT : ROOF_IN, a0, a1, b1, b0);
+				float[] down = part(roomSide > 0 ? ROOF_IN : ROOF_OUT, a0, a1, 1 - b1, 1 - b0);
+				quad(out, v, up, 0, 1, 0);
+				quad(out, v, down, 0, -1, 0);
 			}
-			case 2 -> {
+			case 2 -> {   // a wall across z: a south face's u runs along x, a north face's back along it
 				m = lz + 0.5F;
-				float[] outer = part(GLASS_OUT, ua0, ua1, 1 - vb1, 1 - vb0), inner = part(GLASS_IN, ua0, ua1, 1 - vb1, 1 - vb0);
 				float[] v = {lx, ly, m, lx + 1, ly, m, lx + 1, ly + 1, m, lx, ly + 1, m};
-				quad(out, v, roomSide > 0 ? outer : inner, 0, 0, 1);
-				quad(out, v, roomSide > 0 ? inner : outer, 0, 0, -1);
+				float[] south = wallPart(roomSide > 0 ? GLASS_OUT : GLASS_IN, a0, a1, b0, b1, false, roomSide > 0, goesOnLow, goesOnHigh, goesOnTop);
+				float[] north = wallPart(roomSide > 0 ? GLASS_IN : GLASS_OUT, a0, a1, b0, b1, true, roomSide < 0, goesOnLow, goesOnHigh, goesOnTop);
+				quad(out, v, south, 0, 0, 1);
+				quad(out, v, north, 0, 0, -1);
 			}
-			default -> {
+			default -> {   // a wall across x: a west face's u runs along z, an east face's back along it
 				m = lx + 0.5F;
-				float[] outer = part(GLASS_OUT, ua0, ua1, 1 - vb1, 1 - vb0), inner = part(GLASS_IN, ua0, ua1, 1 - vb1, 1 - vb0);
 				float[] v = {m, ly, lz, m, ly, lz + 1, m, ly + 1, lz + 1, m, ly + 1, lz};
-				quad(out, v, roomSide > 0 ? outer : inner, 1, 0, 0);
-				quad(out, v, roomSide > 0 ? inner : outer, -1, 0, 0);
+				float[] east = wallPart(roomSide > 0 ? GLASS_OUT : GLASS_IN, a0, a1, b0, b1, true, roomSide > 0, goesOnLow, goesOnHigh, goesOnTop);
+				float[] west = wallPart(roomSide > 0 ? GLASS_IN : GLASS_OUT, a0, a1, b0, b1, false, roomSide < 0, goesOnLow, goesOnHigh, goesOnTop);
+				quad(out, v, east, 1, 0, 0);
+				quad(out, v, west, -1, 0, 0);
 			}
 		}
 	}
 
+	/**
+	 * A wall cell's part of the glass art, as the globe model's face has it: {@code back}, the face's u runs against the
+	 * axis; the art's top along the top. On the outer face, its lit left and top edges are left out where the wall runs on
+	 * past them into another section (Dec 13, owner).
+	 */
+	private static float[] wallPart(float[] art, float a0, float a1, float b0, float b1, boolean back, boolean outer, boolean goesOnLow,
+			boolean goesOnHigh, boolean goesOnTop) {
+		float u0 = back ? 1 - a0 : a0, u1 = back ? 1 - a1 : a1;
+		float v0 = 1 - b0, v1 = 1 - b1;   // v0: the cell's bottom edge
+		if (outer) {
+			boolean leftGoesOn = back ? goesOnHigh : goesOnLow;   // where u is 0
+			if (leftGoesOn) {
+				u0 = EDGE + u0 * (1 - EDGE);
+				u1 = EDGE + u1 * (1 - EDGE);
+			}
+			if (goesOnTop) {
+				v0 = EDGE + v0 * (1 - EDGE);
+				v1 = EDGE + v1 * (1 - EDGE);
+			}
+		}
+		// part takes (u at the low end, v at the top, u at the high end, v at the bottom): quad puts uv[3] at the first corner
+		return part(art, u0, u1, v1, v0);
+	}
+
 	/** One texel of the glass art's 10: its lit edge. */
 	private static final float EDGE = 0.1F;
+	/** Where a join cell takes its plain glass: across, the art's columns 4-5; up a wall, its rows 6-7 from the top. */
+	private static final float PLAIN_U = 0.45F, PLAIN_B = 0.28F;
 
 	/** Whether the cube's block at (x, y, z) is glass (the wall runs on through the shell there). */
 	private static boolean glassAt(RoomShape.Kind[] kinds, int x, int y, int z) {
