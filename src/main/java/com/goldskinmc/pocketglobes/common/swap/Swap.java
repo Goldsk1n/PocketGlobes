@@ -5,6 +5,7 @@ import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
 import com.goldskinmc.pocketglobes.common.sync.RoomSnapshot;
@@ -69,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The box is the room's size, starting at the block clicked and running the way the player faces; its bottom layer is that
  * block's level, and becomes the room's floor layer. The room's north is the player's forward: a build taken facing east and
- * set down facing south is turned a quarter to the right.
+ * set down facing south is turned a quarter to the right. A room with Globe Extensions swaps its whole shape ({@link Plan}).
  */
 public final class Swap {
 	public static final TagKey<Block> IMMOVABLE = TagKey.create(Registries.BLOCK, PocketGlobes.id("immovable"));
@@ -79,14 +80,78 @@ public final class Swap {
 	/** Emptying: clients told, no drops, no shape or neighbour updates ({@code /clone}'s strict flags). */
 	private static final int CLEAR_FLAGS = Block.UPDATE_CLIENTS | 816;
 
-	/** Where a swap goes: the room, and the box of the world (its lowest corner, size and the way the player faced). */
-	public record Plan(int room, int size, ResourceKey<Level> dimension, BlockPos min, Direction facing) {
+	/**
+	 * Where a swap goes: the room, and the box of the world (its lowest corner, the way the player faced). A room of one section
+	 * swaps a cube of {@code size}; a room with Globe Extensions (Dec 14) swaps its whole shape: the box round its sections, of
+	 * which only the blocks that are room in the shape move ({@link #swapped}); the rest of the box (corners the shape leaves out,
+	 * the posts at inner corners) stays where it is on both sides.
+	 */
+	public record Plan(int room, int size, ResourceKey<Level> dimension, BlockPos min, Direction facing, RoomShape shape) {
+		public Plan(int room, int size, ResourceKey<Level> dimension, BlockPos min, Direction facing) {
+			this(room, size, dimension, min, facing, RoomShape.SINGLE);
+		}
+
+		/** The room's side: the lowest room-local corner of the box round its sections (interiors and the shell between them). */
+		public BlockPos roomMin() {
+			return shape.single() ? BlockPos.ZERO : new BlockPos(RoomShape.SECTION * shape.minX, RoomShape.SECTION * shape.minY, RoomShape.SECTION * shape.minZ);
+		}
+
+		public Vec3i roomSize() {
+			if (shape.single()) {
+				return new Vec3i(size, size, size);
+			}
+			int s = RoomShape.SECTION, gap = s - size;
+			return new Vec3i(s * shape.spanX() - gap, s * shape.spanY() - gap, s * shape.spanZ() - gap);
+		}
+
+		/** The world's box, the room's turned the player's way. */
+		public Vec3i worldSize() {
+			Vec3i r = roomSize();
+			Rotation t = toWorld();
+			return t == Rotation.CLOCKWISE_90 || t == Rotation.COUNTERCLOCKWISE_90 ? new Vec3i(r.getZ(), r.getY(), r.getX()) : r;
+		}
+
 		public BlockPos max() {
-			return min.offset(size - 1, size - 1, size - 1);
+			Vec3i w = worldSize();
+			return min.offset(w.getX() - 1, w.getY() - 1, w.getZ() - 1);
 		}
 
 		public AABB box() {
 			return AABB.encapsulatingFullBlocks(min, max());
+		}
+
+		/** The room's box in the pocket. */
+		public BlockPos roomOrigin() {
+			return Rooms.origin(room).offset(roomMin());
+		}
+
+		private BlockPos zero() {
+			Vec3i r = roomSize();
+			return StructureTemplate.getZeroPositionWithTransform(BlockPos.ZERO, Mirror.NONE, toWorld(), r.getX(), r.getZ());
+		}
+
+		/** Where a block of the room's box (relative to {@link #roomMin}) lands in the world's (relative to {@link #min}). */
+		public BlockPos worldOf(BlockPos roomRel) {
+			return zero().offset(StructureTemplate.calculateRelativePosition(new StructurePlaceSettings().setRotation(toWorld()), roomRel));
+		}
+
+		/** The other way: the block of the room's box a block of the world's box goes to. */
+		public BlockPos roomOf(BlockPos worldRel) {
+			return StructureTemplate.calculateRelativePosition(new StructurePlaceSettings().setRotation(toRoom()), worldRel.subtract(zero()));
+		}
+
+		/** Whether a block of the room's box (relative to {@link #roomMin}) is room, and so swapped. */
+		public boolean roomSwapped(BlockPos roomRel) {
+			if (shape.single()) {
+				return true;
+			}
+			BlockPos l = roomRel.offset(roomMin());
+			return shape.room(l.getX(), l.getY(), l.getZ());
+		}
+
+		/** Whether a block of the world's box (relative to {@link #min}) is swapped. */
+		public boolean swapped(BlockPos worldRel) {
+			return shape.single() || roomSwapped(roomOf(worldRel));
 		}
 
 		/** The turn from the room's frame to the world's: the room's north becomes the player's forward. */
@@ -115,17 +180,40 @@ public final class Swap {
 			BlockPos min = new BlockPos(Math.min(a.getX(), b.getX()), clicked.getY(), Math.min(a.getZ(), b.getZ()));
 			return new Plan(room, size, dimension, min, facing);
 		}
+
+		/**
+		 * A room of any shape: its globe's section goes where a single room's cube would ({@link #of}), from the clicked block
+		 * the way the player faces, and its other sections where they lie from it, turned the same way (below the clicked
+		 * block's level for sections under the globe's).
+		 */
+		public static Plan of(int room, int size, RoomShape shape, ResourceKey<Level> dimension, BlockPos clicked, Direction facing) {
+			Plan core = of(room, size, dimension, clicked, facing);
+			if (shape.single()) {
+				return core;
+			}
+			Plan at = new Plan(room, size, dimension, BlockPos.ZERO, facing, shape);
+			BlockPos rm = at.roomMin();
+			int lx = Integer.MAX_VALUE, ly = Integer.MAX_VALUE, lz = Integer.MAX_VALUE;
+			for (int cx = 0; cx < size; cx += size - 1) {
+				for (int cy = 0; cy < size; cy += size - 1) {
+					for (int cz = 0; cz < size; cz += size - 1) {
+						BlockPos w = at.worldOf(new BlockPos(cx, cy, cz).subtract(rm));
+						lx = Math.min(lx, w.getX());
+						ly = Math.min(ly, w.getY());
+						lz = Math.min(lz, w.getZ());
+					}
+				}
+			}
+			return new Plan(room, size, dimension, core.min.offset(-lx, -ly, -lz), facing, shape);
+		}
 	}
 
 	/** Why a swap cannot go ahead, or null when it can. */
 	public static @Nullable Component check(ServerPlayer player, Swap.Plan plan) {
 		MinecraftServer server = player.level().getServer();
 		Optional<RoomData.Room> room = RoomData.get(server).room(plan.room);
-		if (room.isEmpty() || room.get().size() != plan.size) {
+		if (room.isEmpty() || room.get().size() != plan.size || !room.get().shape().equals(plan.shape)) {
 			return Component.translatable("pocketglobes.swap.no_room");
-		}
-		if (!room.get().shape().single()) {
-			return Component.translatable("pocketglobes.swap.shaped");   // swaps of rooms of several sections come later (Dec 12)
 		}
 		ServerLevel pocket = Rooms.pocket(server);
 		for (Player other : pocket.players()) {
@@ -134,10 +222,14 @@ public final class Swap {
 			}
 		}
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		BlockPos origin = Rooms.origin(plan.room);
-		for (int y = 0; y < plan.size; y++) {
-			for (int z = 0; z < plan.size; z++) {
-				for (int x = 0; x < plan.size; x++) {
+		BlockPos origin = plan.roomOrigin();
+		Vec3i rs = plan.roomSize();
+		for (int y = 0; y < rs.getY(); y++) {
+			for (int z = 0; z < rs.getZ(); z++) {
+				for (int x = 0; x < rs.getX(); x++) {
+					if (!plan.roomSwapped(new BlockPos(x, y, z))) {
+						continue;
+					}
 					p.set(origin.getX() + x, origin.getY() + y, origin.getZ() + z);
 					BlockState state = pocket.getBlockState(p);
 					if (!state.isAir() && immovable(pocket, p, state)) {
@@ -187,12 +279,13 @@ public final class Swap {
 		}
 		// Blocks: none that never move; every block taken one the player may break there
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		for (int y = 0; y < plan.size; y++) {
-			for (int z = 0; z < plan.size; z++) {
-				for (int x = 0; x < plan.size; x++) {
+		Vec3i ws = plan.worldSize();
+		for (int y = 0; y < ws.getY(); y++) {
+			for (int z = 0; z < ws.getZ(); z++) {
+				for (int x = 0; x < ws.getX(); x++) {
 					p.set(min.getX() + x, min.getY() + y, min.getZ() + z);
 					BlockState state = level.getBlockState(p);
-					if (state.isAir()) {
+					if (state.isAir() || !plan.swapped(new BlockPos(x, y, z))) {
 						continue;
 					}
 					if (immovable(level, p, state)) {
@@ -230,16 +323,24 @@ public final class Swap {
 		long t0 = System.nanoTime();
 		ServerLevel level = server.getLevel(plan.dimension);
 		ServerLevel pocket = Rooms.pocket(server);
-		BlockPos origin = Rooms.origin(plan.room);
+		BlockPos origin = plan.roomOrigin();
+		if (!plan.shape.single()) {
+			by = null;   // a shaped room's side is placed at once, without the shrink and grow (the client draws cubes only)
+		}
 		if (by != null) {
 			sendEffect(level, pocket, plan, by);
 		}
 		StructureTemplate world = new StructureTemplate();
 		// air is left out of both copies: both boxes are emptied before placing, so it is there anyway (an empty 32³ room is
 		// 31 thousand air blocks, which made copying, the journal and placing several times slower)
-		world.fillFromWorld(level, plan.min, new BlockPos(plan.size, plan.size, plan.size), true, List.of(Blocks.AIR));
+		world.fillFromWorld(level, plan.min, new BlockPos(plan.worldSize().getX(), plan.worldSize().getY(), plan.worldSize().getZ()), true, List.of(Blocks.AIR));
 		StructureTemplate room = new StructureTemplate();
-		room.fillFromWorld(pocket, origin, new BlockPos(plan.size, plan.size, plan.size), true, List.of(Blocks.AIR));
+		room.fillFromWorld(pocket, origin, new BlockPos(plan.roomSize().getX(), plan.roomSize().getY(), plan.roomSize().getZ()), true, List.of(Blocks.AIR));
+		if (!plan.shape.single()) {
+			// only what is room in the shape moves: the shell between sections and the world's blocks round the shape stay
+			world = masked(server, world, plan::swapped);
+			room = masked(server, room, plan::roomSwapped);
+		}
 		Journal journal = new Journal(plan, world, room);
 		long tCopied = System.nanoTime();
 		copyNanos = tCopied - t0;
@@ -267,7 +368,8 @@ public final class Swap {
 			}
 		}
 		lastNanos = System.nanoTime() - t0;
-		PocketGlobes.LOG.info("swapped room {} ({}³) with {} {} facing {} in {} ms (copy {}, journal {}, empty {}, place {}){}", plan.room, plan.size,
+		PocketGlobes.LOG.info("swapped room {} ({}) with {} {} facing {} in {} ms (copy {}, journal {}, empty {}, place {}){}", plan.room,
+				plan.shape.single() ? plan.size + "³" : plan.shape.count() + " sections, box " + plan.worldSize().toShortString(),
 				plan.dimension.identifier(), plan.min.toShortString(), plan.facing.getName(), ms(lastNanos), ms(copyNanos), ms(journalNanos), ms(emptyNanos),
 				ms(placeNanos), by == null ? "" : "; the room's side follows in " + SETTLE_TICKS + " ticks");
 		return done;
@@ -342,7 +444,7 @@ public final class Swap {
 		try {
 			long t0 = System.nanoTime();
 			makeRoom(level, plan);
-			place(server, s.journal.room, Rooms.origin(plan.room), level, plan.min, plan.toWorld());
+			place(server, s.journal.room, plan.roomOrigin(), level, plan.min, plan.toWorld());
 			moveRoomHolders(server, s.journal);
 			deleteJournal(s.file);
 			Vec3 centre = plan.box().getCenter();
@@ -367,12 +469,13 @@ public final class Swap {
 			e.teleportTo(e.getX(), box.maxY, e.getZ());
 		}
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-		for (int y = plan.size - 1; y >= 0; y--) {
-			for (int z = 0; z < plan.size; z++) {
-				for (int x = 0; x < plan.size; x++) {
+		Vec3i ws = plan.worldSize();
+		for (int y = ws.getY() - 1; y >= 0; y--) {
+			for (int z = 0; z < ws.getZ(); z++) {
+				for (int x = 0; x < ws.getX(); x++) {
 					p.set(plan.min.getX() + x, plan.min.getY() + y, plan.min.getZ() + z);
 					BlockState state = level.getBlockState(p);
-					if (state.isAir()) {
+					if (state.isAir() || !plan.swapped(new BlockPos(x, y, z))) {
 						continue;
 					}
 					if (state.getBlock() instanceof LiquidBlock) {
@@ -406,11 +509,11 @@ public final class Swap {
 			PocketGlobes.LOG.error("swap of room {}: dimension {} is gone; journal kept", plan.room, plan.dimension.identifier());
 			return false;
 		}
-		BlockPos origin = Rooms.origin(plan.room);
+		BlockPos origin = plan.roomOrigin();
 		try {
 			long t0 = System.nanoTime();
-			empty(level, plan.min, plan.size);
-			empty(pocket, origin, plan.size);
+			empty(level, plan.min, plan.worldSize(), plan::swapped);
+			empty(pocket, origin, plan.roomSize(), plan::roomSwapped);
 			long t1 = System.nanoTime();
 			place(server, j.world, plan.min, pocket, origin, plan.toRoom());
 			if (whole) {
@@ -434,10 +537,10 @@ public final class Swap {
 	private static void putBack(MinecraftServer server, Journal j, ServerLevel level) {
 		Plan plan = j.plan;
 		ServerLevel pocket = Rooms.pocket(server);
-		BlockPos origin = Rooms.origin(plan.room);
+		BlockPos origin = plan.roomOrigin();
 		try {
-			empty(level, plan.min, plan.size);
-			empty(pocket, origin, plan.size);
+			empty(level, plan.min, plan.worldSize(), plan::swapped);
+			empty(pocket, origin, plan.roomSize(), plan::roomSwapped);
 			place(server, j.world, plan.min, level, plan.min, Rotation.NONE);
 			place(server, j.room, origin, pocket, origin, Rotation.NONE);
 		} catch (RuntimeException again) {
@@ -473,17 +576,24 @@ public final class Swap {
 
 	/** Removes every block and every entity but players from the box, with nothing dropped. */
 	static void empty(ServerLevel level, BlockPos min, int size) {
-		AABB box = AABB.encapsulatingFullBlocks(min, min.offset(size - 1, size - 1, size - 1));
+		empty(level, min, new Vec3i(size, size, size), rel -> true);
+	}
+
+	/** As above, only the blocks (relative to {@code min}) {@code keep} names, and the entities standing in them. */
+	static void empty(ServerLevel level, BlockPos min, Vec3i size, java.util.function.Predicate<BlockPos> keep) {
+		AABB box = AABB.encapsulatingFullBlocks(min, min.offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1));
 		for (Entity e : level.getEntitiesOfClass(Entity.class, box, e -> !(e instanceof Player))) {
-			e.discard();
+			if (keep.test(e.blockPosition().subtract(min))) {
+				e.discard();
+			}
 		}
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		List<BlockPos> taken = new ArrayList<>();
-		for (int y = size - 1; y >= 0; y--) {   // top down: nothing left hanging to fall
-			for (int z = 0; z < size; z++) {
-				for (int x = 0; x < size; x++) {
+		for (int y = size.getY() - 1; y >= 0; y--) {   // top down: nothing left hanging to fall
+			for (int z = 0; z < size.getZ(); z++) {
+				for (int x = 0; x < size.getX(); x++) {
 					p.set(min.getX() + x, min.getY() + y, min.getZ() + z);
-					if (level.getBlockState(p).isAir()) {
+					if (level.getBlockState(p).isAir() || !keep.test(new BlockPos(x, y, z))) {
 						continue;
 					}
 					BlockEntity be = level.getBlockEntity(p);
@@ -510,6 +620,34 @@ public final class Swap {
 		BlockPos zero = template.getZeroPositionWithTransform(min, Mirror.NONE, rotation);
 		StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation).setIgnoreEntities(false).setKnownShape(false);
 		leadsMoved(server, template, from, zero, settings).placeInWorld(level, zero, zero, settings, RandomSource.create(), PLACE_FLAGS);
+	}
+
+	/** The template with only the blocks and entities at the places (relative to its corner) {@code keep} names. */
+	static StructureTemplate masked(MinecraftServer server, StructureTemplate template, java.util.function.Predicate<BlockPos> keep) {
+		CompoundTag tag = template.save(new CompoundTag());
+		ListTag blocks = tag.getListOrEmpty(StructureTemplate.BLOCKS_TAG);
+		ListTag keptBlocks = new ListTag();
+		for (int i = 0; i < blocks.size(); i++) {
+			CompoundTag b = blocks.getCompoundOrEmpty(i);
+			ListTag pos = b.getListOrEmpty(StructureTemplate.BLOCK_TAG_POS);
+			if (keep.test(new BlockPos(pos.getIntOr(0, 0), pos.getIntOr(1, 0), pos.getIntOr(2, 0)))) {
+				keptBlocks.add(b);
+			}
+		}
+		tag.put(StructureTemplate.BLOCKS_TAG, keptBlocks);
+		ListTag entities = tag.getListOrEmpty(StructureTemplate.ENTITIES_TAG);
+		ListTag keptEntities = new ListTag();
+		for (int i = 0; i < entities.size(); i++) {
+			CompoundTag e = entities.getCompoundOrEmpty(i);
+			ListTag pos = e.getListOrEmpty(StructureTemplate.ENTITY_TAG_BLOCKPOS);
+			if (keep.test(new BlockPos(pos.getIntOr(0, 0), pos.getIntOr(1, 0), pos.getIntOr(2, 0)))) {
+				keptEntities.add(e);
+			}
+		}
+		tag.put(StructureTemplate.ENTITIES_TAG, keptEntities);
+		StructureTemplate out = new StructureTemplate();
+		out.load(server.registryAccess().lookupOrThrow(Registries.BLOCK), tag);
+		return out;
 	}
 
 	/**
@@ -548,12 +686,12 @@ public final class Swap {
 	/** Globes carried across by the swap: their rooms' homes and every player's way back through them follow them. */
 	private static void moveWorldHolders(MinecraftServer server, Journal j) {
 		Plan plan = j.plan;
-		moveHolders(RoomData.get(server), j.world, plan.dimension, plan.min, Rotation.NONE, PocketGlobes.POCKET, Rooms.origin(plan.room), plan.toRoom());
+		moveHolders(RoomData.get(server), j.world, plan.dimension, plan.min, Rotation.NONE, PocketGlobes.POCKET, plan.roomOrigin(), plan.toRoom());
 	}
 
 	private static void moveRoomHolders(MinecraftServer server, Journal j) {
 		Plan plan = j.plan;
-		moveHolders(RoomData.get(server), j.room, PocketGlobes.POCKET, Rooms.origin(plan.room), Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
+		moveHolders(RoomData.get(server), j.room, PocketGlobes.POCKET, plan.roomOrigin(), Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
 	}
 
 	static void moveHolders(RoomData data, StructureTemplate from, ResourceKey<Level> fromDim, BlockPos fromMin, Rotation fromRot,
@@ -617,6 +755,7 @@ public final class Swap {
 			tag.putInt("y", plan.min.getY());
 			tag.putInt("z", plan.min.getZ());
 			tag.putString("facing", plan.facing.getName());
+			tag.putIntArray("sections", plan.shape.sections());
 			tag.put("world", world.save(new CompoundTag()));
 			tag.put("room_contents", room.save(new CompoundTag()));
 			Path dir = server.getWorldPath(LevelResource.ROOT).resolve(JOURNAL_DIR);
@@ -635,8 +774,9 @@ public final class Swap {
 			}
 			ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(tag.getStringOr("dimension", "minecraft:overworld")));
 			Direction facing = Optional.ofNullable(Direction.byName(tag.getStringOr("facing", "north"))).orElse(Direction.NORTH);
+			int[] sections = tag.getIntArray("sections").orElse(new int[] {RoomShape.CORE});
 			Plan plan = new Plan(tag.getIntOr("room", 0), tag.getIntOr("size", 0), dimension,
-					new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0)), facing);
+					new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0)), facing, RoomShape.of(sections));
 			var blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
 			StructureTemplate world = new StructureTemplate();
 			world.load(blocks, tag.getCompoundOrEmpty("world"));

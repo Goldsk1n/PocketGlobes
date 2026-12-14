@@ -117,7 +117,6 @@
   "pocketglobes.extension.refused.split": "Taking this off would split the room in two",
   "pocketglobes.extension.refused.entities": "Something is still in this part of the room",
   "pocketglobes.extension.refused.blocks": "Clear this part of the room first",
-  "pocketglobes.swap.shaped": "Rooms with Globe Extensions cannot swap yet",
   "item.pocketglobes.globe.folded": "Folded room: %s sections",
   "pocketglobes.globe.refused.no_room": "Not enough free space for all %s sections"
 }

@@ -95,7 +95,8 @@ public final class PocketGlobesCommands {
 			return 0;
 		}
 		int size = RoomData.get(c.getSource().getServer()).room(room).map(RoomData.Room::size).orElse(0);
-		Swap.Plan plan = Swap.Plan.of(room, size, player.level().dimension(), BlockPosArgument.getLoadedBlockPos(c, "pos"), facing);
+		var shape = RoomData.get(c.getSource().getServer()).room(room).map(RoomData.Room::shape).orElse(com.goldskinmc.pocketglobes.common.room.RoomShape.SINGLE);
+		Swap.Plan plan = Swap.Plan.of(room, size, shape, player.level().dimension(), BlockPosArgument.getLoadedBlockPos(c, "pos"), facing);
 		Component refused = Swap.check(player, plan);
 		if (refused != null) {
 			c.getSource().sendFailure(refused);
