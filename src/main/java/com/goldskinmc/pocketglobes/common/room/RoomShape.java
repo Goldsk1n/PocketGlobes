@@ -142,6 +142,41 @@ public final class RoomShape {
 		return of(Arrays.stream(packed).filter(p -> p != packedSection).toArray());
 	}
 
+	/**
+	 * The shape turned {@code quarters} quarter turns clockwise seen from above, round the globe's own section (Dec 14: a
+	 * folded room turned before it is set down). A section at {@code (x, z)} goes to {@code (-z, x)} each quarter.
+	 */
+	public RoomShape turned(int quarters) {
+		int q = Math.floorMod(quarters, 4);
+		if (q == 0 || single()) {
+			return this;
+		}
+		int[] out = new int[packed.length];
+		for (int i = 0; i < packed.length; i++) {
+			int x = x(packed[i]), z = z(packed[i]);
+			for (int k = 0; k < q; k++) {
+				int t = x;
+				x = -z;
+				z = t;
+			}
+			out[i] = pack(x, y(packed[i]), z);
+		}
+		return of(out);
+	}
+
+	/**
+	 * Where room-local block {@code (x, z)} goes when its room is turned {@code quarters} clockwise: round the globe's
+	 * section's middle, so every section's cube lands exactly on its turned section's cube. Returns {x, z}.
+	 */
+	public static int[] turnedBlock(int x, int z, int quarters) {
+		for (int k = 0; k < Math.floorMod(quarters, 4); k++) {
+			int t = x;
+			x = 13 - z;
+			z = t;
+		}
+		return new int[] {x, z};
+	}
+
 	/** Whether every section reaches the globe's through sections sharing a face. */
 	public boolean connected() {
 		boolean[] seen = new boolean[grid.length];

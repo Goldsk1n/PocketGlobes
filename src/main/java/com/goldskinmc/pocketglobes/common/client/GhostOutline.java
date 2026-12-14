@@ -48,7 +48,7 @@ public final class GhostOutline {
 		if (stack == null) {
 			return;
 		}
-		RoomShape shape = GlobeItem.shapeOf(mc.level, stack);
+		RoomShape shape = GlobeItem.placedShape(mc.level, stack);
 		BlockPos core = mc.level.getBlockState(hit.getBlockPos()).canBeReplaced() ? hit.getBlockPos() : hit.getBlockPos().relative(hit.getDirection());
 		Set<BlockPos> blocked = new HashSet<>(Assemblies.blocked(mc.level, core, shape, mc.player));
 		boolean coreFree = mc.level.getBlockState(core).canBeReplaced();
@@ -65,6 +65,33 @@ public final class GhostOutline {
 			}
 		});
 		pose.popPose();
+	}
+
+	/**
+	 * The scroll wheel while the outline shows: turns it a quarter, clockwise scrolling down (the turn is the held stack's, sent
+	 * to the server, and set here at once so the outline turns without waiting). True when it was used.
+	 */
+	public static boolean scroll(double wheel) {
+		Minecraft mc = Minecraft.getInstance();
+		if (wheel == 0 || mc.level == null || mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
+				|| hit.getType() != HitResult.Type.BLOCK) {
+			return false;
+		}
+		ItemStack stack = folded(mc.player.getItemInHand(InteractionHand.MAIN_HAND));
+		if (stack == null) {
+			stack = folded(mc.player.getItemInHand(InteractionHand.OFF_HAND));
+		}
+		if (stack == null) {
+			return false;
+		}
+		int q = Math.floorMod(GlobeItem.turnOf(stack) + (wheel < 0 ? 1 : -1), 4);
+		if (q == 0) {
+			stack.remove(PocketGlobes.TURN.get());
+		} else {
+			stack.set(PocketGlobes.TURN.get(), q);
+		}
+		com.goldskinmc.pocketglobes.common.sync.Payloads.toServer.accept(new com.goldskinmc.pocketglobes.common.sync.Payloads.TurnFolded(q));
+		return true;
 	}
 
 	private static ItemStack folded(ItemStack stack) {

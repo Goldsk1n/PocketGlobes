@@ -17,6 +17,7 @@ public final class PocketGlobesServer {
 		if (!resumed) {
 			resumed = true;
 			Swap.resume(server);
+			com.goldskinmc.pocketglobes.common.swap.RoomTurn.resume(server);
 		}
 		Rooms.tick(server);
 		com.goldskinmc.pocketglobes.common.room.GlobeTrail.tick(server);

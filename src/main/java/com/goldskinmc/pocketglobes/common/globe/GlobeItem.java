@@ -70,13 +70,40 @@ public final class GlobeItem extends BlockItem {
 		return sections == null || sections.isEmpty() ? RoomShape.SINGLE : RoomShape.of(sections.stream().mapToInt(Integer::intValue).toArray());
 	}
 
+	/** The quarter turns a folded globe is set down with (scroll while its ghost outline shows, Dec 14). */
+	public static int turnOf(ItemStack stack) {
+		Integer q = stack.get(PocketGlobes.TURN.get());
+		return q == null ? 0 : Math.floorMod(q, 4);
+	}
+
+	/** The shape a folded globe takes when set down: its room's, turned as the player chose. */
+	public static RoomShape placedShape(Level level, ItemStack stack) {
+		return shapeOf(level, stack).turned(turnOf(stack));
+	}
+
+	/** The server's side of a scroll: the folded globe in the player's hand is set down with this many quarter turns. */
+	public static void turnHeld(ServerPlayer player, int quarters) {
+		for (net.minecraft.world.InteractionHand hand : net.minecraft.world.InteractionHand.values()) {
+			ItemStack stack = player.getItemInHand(hand);
+			if (stack.getItem() instanceof GlobeItem && shapeOf(player.level(), stack).count() > 1) {
+				int q = Math.floorMod(quarters, 4);
+				if (q == 0) {
+					stack.remove(PocketGlobes.TURN.get());
+				} else {
+					stack.set(PocketGlobes.TURN.get(), q);
+				}
+				return;
+			}
+		}
+	}
+
 	/** A folded room is set down whole or not at all: every section's place must be free. */
 	@Override
 	protected boolean canPlace(net.minecraft.world.item.context.BlockPlaceContext context, net.minecraft.world.level.block.state.BlockState state) {
 		if (!super.canPlace(context, state)) {
 			return false;
 		}
-		RoomShape shape = shapeOf(context.getLevel(), context.getItemInHand());
+		RoomShape shape = placedShape(context.getLevel(), context.getItemInHand());
 		if (shape.single()) {
 			return true;
 		}

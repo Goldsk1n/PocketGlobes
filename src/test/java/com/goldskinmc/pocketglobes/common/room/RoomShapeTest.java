@@ -106,4 +106,25 @@ class RoomShapeTest {
 		assertTrue(RoomShape.of(new int[0]).single());
 		assertEquals(RoomShape.SINGLE, RoomShape.of(new int[] {RoomShape.CORE}));
 	}
+
+	/** A turned room's blocks land where the turned shape has the same kind: the shell turns with the contents (Dec 14). */
+	@Test
+	void turningKeepsKinds() {
+		RoomShape l = RoomShape.of(new int[] {RoomShape.CORE, RoomShape.pack(1, 0, 0), RoomShape.pack(1, 0, 1), RoomShape.pack(0, 1, 0)});
+		for (int q = 0; q < 4; q++) {
+			RoomShape t = l.turned(q);
+			assertEquals(l.count(), t.count());
+			assertTrue(t.has(RoomShape.CORE));
+			for (int y = 16 * l.minY - 1; y <= 16 * l.maxY + 14; y++) {
+				for (int z = -17; z <= 31; z++) {
+					for (int x = -17; x <= 31; x++) {
+						int[] xz = RoomShape.turnedBlock(x, z, q);
+						assertEquals(l.kind(x, y, z), t.kind(xz[0], y, xz[1]), "q " + q + " at " + x + "," + y + "," + z);
+					}
+				}
+			}
+		}
+		assertEquals(java.util.Arrays.toString(l.sections()), java.util.Arrays.toString(l.turned(4).sections()));
+		assertTrue(l.turned(1).has(RoomShape.pack(0, 0, 1)));   // east turns to south
+	}
 }

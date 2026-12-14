@@ -83,6 +83,11 @@ public final class PocketGlobesNeoForge implements Platform {
 						com.goldskinmc.pocketglobes.common.room.Transitions.choose(player, payload.mode());
 					}
 				})
+				.playToServer(Payloads.TurnFolded.TYPE, Payloads.TurnFolded.CODEC, (payload, context) -> {
+					if (context.player() instanceof ServerPlayer player) {
+						com.goldskinmc.pocketglobes.common.globe.GlobeItem.turnHeld(player, payload.quarters());
+					}
+				})
 				.playToServer(Payloads.Leave.TYPE, Payloads.Leave.CODEC, (payload, context) -> {
 					if (context.player() instanceof ServerPlayer player) {
 						com.goldskinmc.pocketglobes.common.room.Rooms.leaveBy(player, payload.side(), payload.section());

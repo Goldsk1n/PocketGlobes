@@ -71,6 +71,18 @@ public final class Payloads {
 		}
 	}
 
+	/** Client to server: the quarter turns (0 to 3) to set the folded globe in the player's hand down with (scroll, Dec 14). */
+	public record TurnFolded(int quarters) implements CustomPacketPayload {
+		public static final Type<TurnFolded> TYPE = new Type<>(PocketGlobes.id("turn_folded"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, TurnFolded> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
+				.map(TurnFolded::new, TurnFolded::quarters);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	/** Client to server: the player asks for the settings of the room they stand in (sneak + use on its glass). */
 	public record OpenSettings(int room) implements CustomPacketPayload {
 		public static final Type<OpenSettings> TYPE = new Type<>(PocketGlobes.id("open_settings"));

@@ -385,7 +385,7 @@ public final class Swap {
 		}
 	}
 
-	private static void deleteJournal(Path file) {
+	static void deleteJournal(Path file) {
 		try {
 			Files.deleteIfExists(file);
 		} catch (IOException e) {
@@ -472,7 +472,7 @@ public final class Swap {
 	private static final double EFFECT_RANGE = 128;
 
 	/** Removes every block and every entity but players from the box, with nothing dropped. */
-	private static void empty(ServerLevel level, BlockPos min, int size) {
+	static void empty(ServerLevel level, BlockPos min, int size) {
 		AABB box = AABB.encapsulatingFullBlocks(min, min.offset(size - 1, size - 1, size - 1));
 		for (Entity e : level.getEntitiesOfClass(Entity.class, box, e -> !(e instanceof Player))) {
 			e.discard();
@@ -506,7 +506,7 @@ public final class Swap {
 	 * Places a side taken from the box at {@code from}, turned by {@code rotation}, filling the box whose lowest corner is
 	 * {@code min}.
 	 */
-	private static void place(MinecraftServer server, StructureTemplate template, BlockPos from, ServerLevel level, BlockPos min, Rotation rotation) {
+	static void place(MinecraftServer server, StructureTemplate template, BlockPos from, ServerLevel level, BlockPos min, Rotation rotation) {
 		BlockPos zero = template.getZeroPositionWithTransform(min, Mirror.NONE, rotation);
 		StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation).setIgnoreEntities(false).setKnownShape(false);
 		leadsMoved(server, template, from, zero, settings).placeInWorld(level, zero, zero, settings, RandomSource.create(), PLACE_FLAGS);
@@ -516,7 +516,7 @@ public final class Swap {
 	 * The template with every lead tied to a fence knot inside the box pointing at where the knot goes. A lead names its knot by
 	 * block position, which templates leave as it was, so a tied animal came loose (the lead dropped) after every swap.
 	 */
-	private static StructureTemplate leadsMoved(MinecraftServer server, StructureTemplate template, BlockPos from, BlockPos zero,
+	static StructureTemplate leadsMoved(MinecraftServer server, StructureTemplate template, BlockPos from, BlockPos zero,
 			StructurePlaceSettings settings) {
 		CompoundTag tag = template.save(new CompoundTag());
 		ListTag entities = tag.getListOrEmpty(StructureTemplate.ENTITIES_TAG);
@@ -556,7 +556,7 @@ public final class Swap {
 		moveHolders(RoomData.get(server), j.room, PocketGlobes.POCKET, Rooms.origin(plan.room), Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
 	}
 
-	private static void moveHolders(RoomData data, StructureTemplate from, ResourceKey<Level> fromDim, BlockPos fromMin, Rotation fromRot,
+	static void moveHolders(RoomData data, StructureTemplate from, ResourceKey<Level> fromDim, BlockPos fromMin, Rotation fromRot,
 			ResourceKey<Level> toDim, BlockPos toMin, Rotation toRot) {
 		BlockPos zero = from.getZeroPositionWithTransform(toMin, Mirror.NONE, toRot);
 		StructurePlaceSettings before = new StructurePlaceSettings().setRotation(fromRot);
@@ -588,7 +588,7 @@ public final class Swap {
 			return;
 		}
 		try (Stream<Path> files = Files.list(dir)) {
-			for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".nbt")).toList()) {
+			for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".nbt") && !RoomTurn.isTurn(f)).toList()) {
 				try {
 					Journal j = Journal.read(server, file);
 					PocketGlobes.LOG.warn("finishing a swap the server stopped in: room {} with {} {}", j.plan.room, j.plan.dimension.identifier(),
