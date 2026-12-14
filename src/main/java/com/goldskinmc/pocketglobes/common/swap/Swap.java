@@ -320,27 +320,24 @@ public final class Swap {
 	 * the globe and are placed in the box {@link #SETTLE_TICKS} later, once they have grown into it there.
 	 */
 	public static boolean run(MinecraftServer server, Plan plan, @Nullable ServerPlayer by) {
+		if (!plan.shape.single()) {
+			// a room with extensions: spread over ticks with both boxes frozen (Dec 14), placed without the shrink and grow (the
+			// client draws cubes only)
+			return SpreadSwap.start(server, plan);
+		}
 		long t0 = System.nanoTime();
 		ServerLevel level = server.getLevel(plan.dimension);
 		ServerLevel pocket = Rooms.pocket(server);
 		BlockPos origin = plan.roomOrigin();
-		if (!plan.shape.single()) {
-			by = null;   // a shaped room's side is placed at once, without the shrink and grow (the client draws cubes only)
-		}
 		if (by != null) {
 			sendEffect(level, pocket, plan, by);
 		}
 		StructureTemplate world = new StructureTemplate();
 		// air is left out of both copies: both boxes are emptied before placing, so it is there anyway (an empty 32³ room is
 		// 31 thousand air blocks, which made copying, the journal and placing several times slower)
-		world.fillFromWorld(level, plan.min, new BlockPos(plan.worldSize().getX(), plan.worldSize().getY(), plan.worldSize().getZ()), true, List.of(Blocks.AIR));
+		world.fillFromWorld(level, plan.min, new BlockPos(plan.size, plan.size, plan.size), true, List.of(Blocks.AIR));
 		StructureTemplate room = new StructureTemplate();
-		room.fillFromWorld(pocket, origin, new BlockPos(plan.roomSize().getX(), plan.roomSize().getY(), plan.roomSize().getZ()), true, List.of(Blocks.AIR));
-		if (!plan.shape.single()) {
-			// only what is room in the shape moves: the shell between sections and the world's blocks round the shape stay
-			world = masked(server, world, plan::swapped);
-			room = masked(server, room, plan::roomSwapped);
-		}
+		room.fillFromWorld(pocket, origin, new BlockPos(plan.size, plan.size, plan.size), true, List.of(Blocks.AIR));
 		Journal journal = new Journal(plan, world, room);
 		long tCopied = System.nanoTime();
 		copyNanos = tCopied - t0;
@@ -377,6 +374,19 @@ public final class Swap {
 
 	/** How long the last swap took, in ns (copying, writing the journal, emptying and placing), and its parts. */
 	public static long lastNanos, copyNanos, journalNanos, emptyNanos, placeNanos;
+	/** A spread swap's ticks of emptying and placing, and the longest single tick of it (the copy's included). */
+	public static int lastTicks;
+	public static long lastLongestTickNanos;
+
+	/** Whether a swap spread over ticks is still running (tests wait for this). */
+	public static boolean spreading() {
+		return SpreadSwap.running();
+	}
+
+	/** Whether this room is being swapped over ticks: nobody goes in meanwhile. */
+	public static boolean roomBusy(int room) {
+		return SpreadSwap.roomBusy(room);
+	}
 
 	/**
 	 * Ticks from a seen swap to its room side being placed in the box: the shrink ({@link #SHRINK_TICKS}), then the grow
@@ -397,6 +407,9 @@ public final class Swap {
 
 	/** Whether the room, or a box overlapping the plan's, is still in a seen swap. */
 	static boolean busy(Plan plan) {
+		if (SpreadSwap.busy(plan)) {
+			return true;
+		}
 		for (Settling s : SETTLING) {
 			Plan p = s.journal.plan;
 			if (p.room == plan.room || p.dimension == plan.dimension && p.box().intersects(plan.box())) {
@@ -408,6 +421,7 @@ public final class Swap {
 
 	/** Places the room sides that are due. Server tick. */
 	public static void tick(MinecraftServer server) {
+		SpreadSwap.tickAll(server);
 		if (SETTLING.isEmpty()) {
 			return;
 		}
@@ -423,6 +437,7 @@ public final class Swap {
 
 	/** Places every room side still on its way: the server is stopping, and must save the world whole. */
 	public static void finishAll(MinecraftServer server) {
+		SpreadSwap.finishAll(server);
 		List<Settling> all = List.copyOf(SETTLING);
 		SETTLING.clear();
 		for (Settling s : all) {
@@ -431,6 +446,7 @@ public final class Swap {
 	}
 
 	public static void serverStopped() {
+		SpreadSwap.serverStopped();
 		SETTLING.clear();   // finished at stopping; a crash leaves their journals, which the next start replays
 	}
 
@@ -534,7 +550,7 @@ public final class Swap {
 		}
 	}
 
-	private static void putBack(MinecraftServer server, Journal j, ServerLevel level) {
+	static void putBack(MinecraftServer server, Journal j, ServerLevel level) {
 		Plan plan = j.plan;
 		ServerLevel pocket = Rooms.pocket(server);
 		BlockPos origin = plan.roomOrigin();
@@ -584,14 +600,35 @@ public final class Swap {
 		AABB box = AABB.encapsulatingFullBlocks(min, min.offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1));
 		for (Entity e : level.getEntitiesOfClass(Entity.class, box, e -> !(e instanceof Player))) {
 			if (keep.test(e.blockPosition().subtract(min))) {
-				e.discard();
+				vanish(e);
 			}
 		}
+		emptyBlocks(level, min, size, keep);
+	}
+
+	/**
+	 * Removes an entity a swap has copied, leaving nothing behind: a removed chest minecart or chest boat drops its contents (in
+	 * 26.3 removing counts as destroying), which doubled them with the copy (Dec 14).
+	 */
+	static void vanish(Entity e) {
+		if (e instanceof net.minecraft.world.Container c) {
+			c.clearContent();
+		}
+		e.discard();
+	}
+
+	/** The blocks of {@link #empty} only. */
+	static void emptyBlocks(ServerLevel level, BlockPos min, Vec3i size, java.util.function.Predicate<BlockPos> keep) {
+		emptyBlocks(level, min, BlockPos.ZERO, new BlockPos(size.getX() - 1, size.getY() - 1, size.getZ() - 1), keep);
+	}
+
+	/** As above, only between {@code from} and {@code to} (relative to {@code min}, both included): one section of a spread swap. */
+	static void emptyBlocks(ServerLevel level, BlockPos min, BlockPos from, BlockPos to, java.util.function.Predicate<BlockPos> keep) {
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		List<BlockPos> taken = new ArrayList<>();
-		for (int y = size.getY() - 1; y >= 0; y--) {   // top down: nothing left hanging to fall
-			for (int z = 0; z < size.getZ(); z++) {
-				for (int x = 0; x < size.getX(); x++) {
+		for (int y = to.getY(); y >= from.getY(); y--) {   // top down: nothing left hanging to fall
+			for (int z = from.getZ(); z <= to.getZ(); z++) {
+				for (int x = from.getX(); x <= to.getX(); x++) {
 					p.set(min.getX() + x, min.getY() + y, min.getZ() + z);
 					if (level.getBlockState(p).isAir() || !keep.test(new BlockPos(x, y, z))) {
 						continue;
@@ -625,6 +662,14 @@ public final class Swap {
 	/** The template with only the blocks and entities at the places (relative to its corner) {@code keep} names. */
 	static StructureTemplate masked(MinecraftServer server, StructureTemplate template, java.util.function.Predicate<BlockPos> keep) {
 		CompoundTag tag = template.save(new CompoundTag());
+		mask(tag, keep);
+		StructureTemplate out = new StructureTemplate();
+		out.load(server.registryAccess().lookupOrThrow(Registries.BLOCK), tag);
+		return out;
+	}
+
+	/** A template's tag cut, in place, to the blocks and entities at the places (relative to its corner) {@code keep} names. */
+	static void mask(CompoundTag tag, java.util.function.Predicate<BlockPos> keep) {
 		ListTag blocks = tag.getListOrEmpty(StructureTemplate.BLOCKS_TAG);
 		ListTag keptBlocks = new ListTag();
 		for (int i = 0; i < blocks.size(); i++) {
@@ -645,9 +690,6 @@ public final class Swap {
 			}
 		}
 		tag.put(StructureTemplate.ENTITIES_TAG, keptEntities);
-		StructureTemplate out = new StructureTemplate();
-		out.load(server.registryAccess().lookupOrThrow(Registries.BLOCK), tag);
-		return out;
 	}
 
 	/**
@@ -684,12 +726,12 @@ public final class Swap {
 	}
 
 	/** Globes carried across by the swap: their rooms' homes and every player's way back through them follow them. */
-	private static void moveWorldHolders(MinecraftServer server, Journal j) {
+	static void moveWorldHolders(MinecraftServer server, Journal j) {
 		Plan plan = j.plan;
 		moveHolders(RoomData.get(server), j.world, plan.dimension, plan.min, Rotation.NONE, PocketGlobes.POCKET, plan.roomOrigin(), plan.toRoom());
 	}
 
-	private static void moveRoomHolders(MinecraftServer server, Journal j) {
+	static void moveRoomHolders(MinecraftServer server, Journal j) {
 		Plan plan = j.plan;
 		moveHolders(RoomData.get(server), j.room, PocketGlobes.POCKET, plan.roomOrigin(), Rotation.NONE, plan.dimension, plan.min, plan.toWorld());
 	}
@@ -747,6 +789,24 @@ public final class Swap {
 	/** Both sides of a swap and where they go, as written to the world folder before anything moves. */
 	record Journal(Plan plan, StructureTemplate world, StructureTemplate room) {
 		Path write(MinecraftServer server) throws IOException {
+			return write(server, plan, world.save(new CompoundTag()), room.save(new CompoundTag()));
+		}
+
+		/**
+		 * A spread swap's journal, made off the server thread from both sides' template tags: written to disk, then the templates
+		 * read from them for the swap's end (moving globes, or putting back).
+		 */
+		static Journal written(MinecraftServer server, Plan plan, CompoundTag world, CompoundTag room) throws IOException {
+			write(server, plan, world, room);
+			var blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
+			StructureTemplate w = new StructureTemplate();
+			w.load(blocks, world);
+			StructureTemplate r = new StructureTemplate();
+			r.load(blocks, room);
+			return new Journal(plan, w, r);
+		}
+
+		private static Path write(MinecraftServer server, Plan plan, CompoundTag world, CompoundTag room) throws IOException {
 			CompoundTag tag = new CompoundTag();
 			tag.putInt("room", plan.room);
 			tag.putInt("size", plan.size);
@@ -756,15 +816,27 @@ public final class Swap {
 			tag.putInt("z", plan.min.getZ());
 			tag.putString("facing", plan.facing.getName());
 			tag.putIntArray("sections", plan.shape.sections());
-			tag.put("world", world.save(new CompoundTag()));
-			tag.put("room_contents", room.save(new CompoundTag()));
-			Path dir = server.getWorldPath(LevelResource.ROOT).resolve(JOURNAL_DIR);
+			tag.put("world", world);
+			tag.put("room_contents", room);
+			Path file = file(server, plan.room);
+			Path dir = file.getParent();
 			Files.createDirectories(dir);
-			Path file = dir.resolve("room_" + plan.room + ".nbt");
 			Path temp = dir.resolve("room_" + plan.room + ".tmp");
-			NbtIo.write(tag, temp);   // uncompressed: the server waits for this, and it lives only until the swap is done
+			// uncompressed (it lives only until the swap is done), and forced to the disk before it takes its name: a swap
+			// removes nothing until this returns (Dec 14)
+			try (java.io.FileOutputStream out = new java.io.FileOutputStream(temp.toFile());
+					java.io.DataOutputStream data = new java.io.DataOutputStream(new java.io.BufferedOutputStream(out))) {
+				NbtIo.write(tag, data);
+				data.flush();
+				out.getFD().sync();
+			}
 			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			return file;
+		}
+
+		/** Where a room's journal is kept. */
+		static Path file(MinecraftServer server, int room) {
+			return server.getWorldPath(LevelResource.ROOT).resolve(JOURNAL_DIR).resolve("room_" + room + ".nbt");
 		}
 
 		static Journal read(MinecraftServer server, Path file) throws IOException {

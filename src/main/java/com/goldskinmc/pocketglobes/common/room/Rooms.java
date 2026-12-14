@@ -115,7 +115,7 @@ public final class Rooms {
 		MinecraftServer server = player.level().getServer();
 		RoomData data = RoomData.get(server);
 		Optional<RoomData.Room> found = data.room(roomId);
-		if (found.isEmpty() || !settled(player)) {
+		if (found.isEmpty() || !settled(player) || com.goldskinmc.pocketglobes.common.swap.Swap.roomBusy(roomId)) {
 			return false;
 		}
 		RoomData.Room room = found.get();
@@ -163,8 +163,8 @@ public final class Rooms {
 		}
 		MinecraftServer server = player.level().getServer();
 		Optional<RoomData.Room> found = RoomData.get(server).room(roomId);
-		if (found.isEmpty() || !settled(player)) {
-			return false;
+		if (found.isEmpty() || !settled(player) || com.goldskinmc.pocketglobes.common.swap.Swap.roomBusy(roomId)) {
+			return false;   // a room being swapped over ticks is frozen until it is done (Dec 14)
 		}
 		Direction side = sideOf(player, globeCentre);
 		if (!found.get().shape().has(section)) {
