@@ -9,6 +9,7 @@ import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.Timeline;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.HashMap;
@@ -96,7 +97,7 @@ public final class MiniatureSky {
 	 * flying into a globe the room's sky gives way to the world round the globe, which is the room's outside.
 	 */
 	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade) {
-		submit(room, f, pose, collector, fade, 0, true);
+		submit(room, f, pose, collector, fade, 0, null, 0);
 	}
 
 	/** Walls of the sky box left out: 1 north, 2 south, 4 west, 8 east, 16 the top (render thread, while one is written). */
@@ -104,10 +105,12 @@ public final class MiniatureSky {
 
 	/**
 	 * One block's part of a room of several sections' sky (Dec 12): the walls toward sections it is joined to ({@code
-	 * skipWalls}, as {@link #skip}) left out, the frame's sky reaching the block's edge there; the sun and moon only in one
-	 * block ({@code bodies}: the globe's), where the stars and weather fill every block.
+	 * skipWalls}, as {@link #skip}) left out, the frame's sky reaching the block's edge there. The sun and moon are one for the
+	 * whole room (Dec 14): seen from the middle of the room's floor, each sits where its direction leaves the room's sections,
+	 * drawn by the block of the section it leaves through ({@link #bodyOnShape}).
 	 */
-	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade, int skipWalls, boolean bodies) {
+	public static void submit(int room, MiniatureFrame f, PoseStack pose, SubmitNodeCollector collector, float fade, int skipWalls, @Nullable RoomShape shape,
+			int section) {
 		fade *= ownSky(room);
 		if (fade <= 0) {
 			return;
@@ -135,9 +138,12 @@ public final class MiniatureSky {
 				if (stars > 0) {
 					stars(f, p, out, sky, stars * (1 - rain));
 				}
-				if (bodies) {
+				if (shape == null || shape.single()) {   // one section: the frame's own sky box, as before
 					body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
 					body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+				} else {
+					bodyOnShape(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain, shape, section);
+					bodyOnShape(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F, shape, section);
 				}
 				if (falling != Biome.Precipitation.NONE && rain > 0) {
 					precipitation(f, p, out, falling, rain, time);
@@ -264,7 +270,71 @@ public final class MiniatureSky {
 		half *= f.scale();
 		float cx = f.skyCentreX(), cz = f.skyCentreZ();
 		float reach = Math.min((f.skyMaxX() - cx - half) / Math.max(1e-4F, Math.abs(dir.x)), (f.skyTop() - f.skyBottom() - half) / dir.y) * 0.985F;
-		Vector3f c = new Vector3f(cx, f.skyBottom(), cz).add(new Vector3f(dir).mul(reach));
+		bodyAt(p, out, sky, new Vector3f(cx, f.skyBottom(), cz).add(new Vector3f(dir).mul(reach)), dir, half, colour, strength);
+	}
+
+	/**
+	 * The sun or moon of a room of several sections, drawn only by the block of {@code section} when it is the one the
+	 * body's direction leaves the room through. Seen from the middle of the floor of the box round the room's sections (in
+	 * the globe's block units, section {@code (x, y, z)} spanning {@code x..x+1}), the ray is walked through the sections; the
+	 * body sits on the sky of the last section it leaves into no section, a little in from its wall or top.
+	 */
+	/** For measuring: the section the sun of a room of several sections was last drawn in ({@link RoomShape#pack}). */
+	public static volatile int lastSunSection = Integer.MIN_VALUE;
+
+	private static void bodyOnShape(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Vector3fc sky, float angle, float half, int colour, float strength,
+			RoomShape shape, int section) {
+		Vector3f dir = new Vector3f(-Mth.sin(angle), Mth.cos(angle), 0);
+		if (dir.y < 0.02F || strength <= 0) {
+			return;
+		}
+		MiniatureFrame g = MiniatureFrame.GLOBE;
+		half *= f.scale();
+		float ox = (shape.minX + g.skyMinX() + shape.maxX + g.skyMaxX()) / 2, oy = shape.minY + g.skyBottom();
+		float oz = (shape.minZ + g.skyMinZ() + shape.maxZ + g.skyMaxZ()) / 2;
+		int cz = Mth.floor(oz - 1e-4F);
+		// walk the cells the ray crosses (it never moves along z), keeping the last step from a section into none
+		int cx = Mth.floor(ox), cy = Mth.floor(oy);
+		int stepX = dir.x > 0 ? 1 : -1;
+		float tx = Math.abs(dir.x) < 1e-6F ? Float.MAX_VALUE : ((dir.x > 0 ? cx + 1 : cx) - ox) / dir.x;
+		float ty = (cy + 1 - oy) / dir.y;
+		float dtx = Math.abs(dir.x) < 1e-6F ? Float.MAX_VALUE : 1 / Math.abs(dir.x), dty = 1 / dir.y;
+		int hitX = Integer.MIN_VALUE, hitY = 0, hitAxis = -1;
+		for (int i = 0; i < 128; i++) {
+			boolean here = shape.has(cx, cy, cz);
+			int axis = tx < ty ? 0 : 1;
+			int nx = axis == 0 ? cx + stepX : cx, ny = axis == 1 ? cy + 1 : cy;
+			if (here && !shape.has(nx, ny, cz)) {
+				hitX = cx;
+				hitY = cy;
+				hitAxis = axis;
+			}
+			if (nx < shape.minX - 1 || nx > shape.maxX + 1 || ny > shape.maxY + 1) {
+				break;
+			}
+			if (axis == 0) {
+				tx += dtx;
+			} else {
+				ty += dty;
+			}
+			cx = nx;
+			cy = ny;
+		}
+		if (hitAxis < 0 || RoomShape.pack(hitX, hitY, cz) != section) {
+			return;
+		}
+		// the sky's face there: the wall the ray leaves by, or the top, pulled in by the body's size so it sits on it
+		float t = hitAxis == 0 ? ((dir.x > 0 ? hitX + g.skyMaxX() - half : hitX + g.skyMinX() + half) - ox) / dir.x
+				: (hitY + g.skyTop() - half - oy) / dir.y;
+		t *= 0.995F;
+		Vector3f c = new Vector3f(ox, oy, oz).add(new Vector3f(dir).mul(t)).sub(RoomShape.x(section), RoomShape.y(section), RoomShape.z(section));
+		if (colour == 0xFFFFF4B8) {
+			lastSunSection = section;
+		}
+		bodyAt(p, out, sky, c, dir, half, colour, strength);
+	}
+
+	private static void bodyAt(PoseStack.Pose p, VertexConsumer out, Vector3fc sky, Vector3f c, Vector3f dir, float half, int colour, float strength) {
 		Vector3f u = new Vector3f(0, 0, half);
 		Vector3f w = new Vector3f(dir).cross(0, 0, 1).normalize(half);
 		int col = ARGB.colorFromFloat(1, Mth.lerp(strength, sky.x(), ARGB.redFloat(colour)), Mth.lerp(strength, sky.y(), ARGB.greenFloat(colour)),

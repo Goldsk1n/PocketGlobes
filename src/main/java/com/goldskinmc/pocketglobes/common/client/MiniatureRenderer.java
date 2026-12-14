@@ -156,7 +156,7 @@ public final class MiniatureRenderer {
 			}
 			MiniatureFrame f = new MiniatureFrame(g.roomX(), g.roomY(), g.roomZ(), g.roomWidth(), minX, minZ, maxX, maxZ, bottom, top);
 			if (!inside(f, pose)) {
-				MiniatureSky.submit(room, f, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1, skip, section == RoomShape.CORE);
+				MiniatureSky.submit(room, f, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1, skip, shape, section);
 			}
 		}
 		pose.pushPose();
