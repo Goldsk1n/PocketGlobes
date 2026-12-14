@@ -28,6 +28,10 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		BlockEntityRenderers.register(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
+		if (com.goldskinmc.pocketglobes.common.client.MeshedMiniatures.ENABLED) {   // spike, Dec 14
+			net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(ctx -> ctx.modifyBlockModelAfterBake().register(
+					(model, c) -> c.state().is(PocketGlobes.GLOBE.get()) ? new MeshedGlobeModel(model) : model));
+		}
 		BlockEntityRenderers.register(PocketGlobes.GLOBE_EXTENSION_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.AssemblyRenderer::new);
 		BlockEntityRenderers.register(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), com.goldskinmc.pocketglobes.common.client.PortalGlobeRenderer::new);
 		// Fabric API has no event for this; its transitive access widener opens vanilla's map

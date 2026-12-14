@@ -49,7 +49,15 @@ public final class RoomHolderRenderer<T extends BlockEntity & RoomHolder> implem
 			MiniatureRenderer.submitSection(state.room, com.goldskinmc.pocketglobes.common.room.RoomShape.CORE, state.shape, pose, collector, camera,
 					state.lightCoords);
 		} else if (state.room > 0 && state.frame != null) {
-			MiniatureRenderer.submit(state.room, state.frame, pose, collector, camera);
+			if (MeshedMiniatures.ENABLED) {
+				MeshedMiniatures.check(state.blockPos, state.room);
+				MiniatureRenderer.skipTopBlocks = true;
+			}
+			try {
+				MiniatureRenderer.submit(state.room, state.frame, pose, collector, camera);
+			} finally {
+				MiniatureRenderer.skipTopBlocks = false;
+			}
 		}
 	}
 

@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ClientRooms {
 	private static final Map<Integer, RoomSnapshot> SNAPSHOTS = new HashMap<>();
-	private static final Map<Integer, RoomMesh> MESHES = new HashMap<>();
+	private static final Map<Integer, RoomMesh> MESHES = new java.util.concurrent.ConcurrentHashMap<>();
 	private static final Map<Integer, Map<Integer, Stand>> ENTITIES = new HashMap<>();
 	private static final Map<Integer, Pending> PENDING = new HashMap<>();
 	private static final Map<Integer, CompletableFuture<RoomMesh>> BAKING = new HashMap<>();
@@ -117,6 +117,11 @@ public final class ClientRooms {
 	 * several changing in one frame stalled it for 27 ms (G5, day 2). Baked again after a resource reload too (new models
 	 * and atlas). Render thread.
 	 */
+	/** The mesh installed now, without baking or installing anything: for chunk meshing threads (spike, Dec 14). */
+	public static @Nullable RoomMesh meshNow(int room) {
+		return MESHES.get(room);
+	}
+
 	public static @Nullable RoomMesh mesh(int room) {
 		RoomSnapshot snapshot = SNAPSHOTS.get(room);
 		if (snapshot == null) {

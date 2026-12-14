@@ -279,7 +279,7 @@ public final class MiniatureRenderer {
 		pose.pushPose();
 		pose.translate(frame.roomX(), frame.roomY(), frame.roomZ());
 		pose.scale(scale, scale, scale);
-		if (!SKIP.contains("blocks")) {   // left out for measuring
+		if (!SKIP.contains("blocks") && !(skipTopBlocks && depth == 1)) {   // left out for measuring; meshed with the chunk (spike)
 			// the room being flown into: written each frame through the pose, so its fog is measured from the camera
 			submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room);
 		}
@@ -323,6 +323,9 @@ public final class MiniatureRenderer {
 		return c.x > frame.skyMinX() && c.x < frame.skyMaxX() && c.z > frame.skyMinZ() && c.z < frame.skyMaxZ()
 				&& c.y > frame.skyBottom() && c.y < frame.skyTop();
 	}
+
+	/** Spike (Dec 14): the globe being drawn has its room's blocks in its chunk section's mesh ({@link MeshedMiniatures}). */
+	public static boolean skipTopBlocks;
 
 	/** A mesh's blocks under the pose (mesh-local blocks): from the graphics card's buffers, or the old way. */
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector) {

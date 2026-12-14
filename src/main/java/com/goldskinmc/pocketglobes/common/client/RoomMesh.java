@@ -76,6 +76,16 @@ public final class RoomMesh {
 			return vertices;
 		}
 
+		/** Positions and texture corners, 5 floats a vertex (for the chunk-mesh spike). */
+		public float[] floats() {
+			return floats;
+		}
+
+		/** Colour, light and packed normal, 3 ints a vertex. */
+		public int[] ints() {
+			return ints;
+		}
+
 		/** The first quad of group {@code bucket}; {@code bucketStart(BUCKETS)} is the quad count. */
 		public int bucketStart(int bucket) {
 			return bucketStart[bucket];

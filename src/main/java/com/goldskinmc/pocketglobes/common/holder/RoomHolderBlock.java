@@ -11,7 +11,7 @@ public interface RoomHolderBlock {
 	MiniatureFrame frame(BlockState state);
 
 	/** The frame of a holder block, or null when the state is not one. */
-	static @Nullable MiniatureFrame frameOf(BlockState state) {
+	public static @Nullable MiniatureFrame frameOf(BlockState state) {
 		return state.getBlock() instanceof RoomHolderBlock holder ? holder.frame(state) : null;
 	}
 }
