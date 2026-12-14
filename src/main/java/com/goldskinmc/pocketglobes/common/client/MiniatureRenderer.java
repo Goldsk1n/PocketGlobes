@@ -31,6 +31,11 @@ public final class MiniatureRenderer {
 	public static final float MIN_PIXELS = 0.5f;   // the plan: levels show down to under a pixel
 	/** Time spent submitting miniatures this frame and the last, in ns (uploads and draws on the GPU way are not in it). */
 	public static long frameNanos, lastFrameNanos;
+	/** Of that, the rooms' skies and creatures, and creatures drawn and left out for being under {@link #MIN_CREATURE_PIXELS} (Dec 14). */
+	public static long skyNanos, lastSkyNanos, creatureNanos, lastCreatureNanos;
+	public static int creaturesDrawn, lastCreaturesDrawn, creaturesSkipped, lastCreaturesSkipped;
+	/** A creature is drawn only while it is at least this many pixels on screen (owner, Dec 14). */
+	public static final float MIN_CREATURE_PIXELS = Float.parseFloat(System.getProperty("pocketglobes.minCreaturePixels", "1"));
 	public static int globesDrawn, lastGlobesDrawn, deepest, lastDeepest;
 	/** For measuring: the largest on-screen size (pixels) of a nested globe left out for being too small, last frame; 0 if none. */
 	public static float cutPixels, lastCutPixels;
@@ -216,6 +221,12 @@ public final class MiniatureRenderer {
 			lastNearestTop = nearestTop;
 			nearestTop = Float.MAX_VALUE;
 			frameNanos = 0;
+			lastSkyNanos = skyNanos;
+			lastCreatureNanos = creatureNanos;
+			lastCreaturesDrawn = creaturesDrawn;
+			lastCreaturesSkipped = creaturesSkipped;
+			skyNanos = creatureNanos = 0;
+			creaturesDrawn = creaturesSkipped = 0;
 			globesDrawn = 0;
 			deepest = 0;
 		}
@@ -273,7 +284,9 @@ public final class MiniatureRenderer {
 		if (!SKIP.contains("sky") && !inside(frame, pose)) {
 			// the room's own sky and weather behind it; fading as the camera flies into the globe, where the world round the
 			// globe stands for the room's outside, and left out with the camera inside it
+			long ts = System.nanoTime();
 			MiniatureSky.submit(room, frame, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1);
+			skyNanos += System.nanoTime() - ts;
 		}
 		float scale = frame.roomWidth() / mesh.size;
 		pose.pushPose();
@@ -397,11 +410,32 @@ public final class MiniatureRenderer {
 		if (SKIP.contains("entities")) {
 			return;
 		}
+		long t0 = System.nanoTime();
+		try {
+			submitEntitiesTimed(room, snapshot, pose, collector, camera, ccx, ccy, ccz);
+		} finally {
+			creatureNanos += System.nanoTime() - t0;
+		}
+	}
+
+	private static void submitEntitiesTimed(int room, RoomSnapshot snapshot, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera,
+			int ccx, int ccy, int ccz) {
+		Iterable<Entity> list = ClientRooms.entities(room);
+		if (!list.iterator().hasNext()) {
+			return;
+		}
+		// how many pixels one of the room's blocks is on screen here: a creature smaller than a pixel is left out before it is
+		// got ready for drawing (owner, Dec 14); the room's blocks are at most a few apart against the camera's distance
+		float blockPixels = pixels(pose);
 		Minecraft mc = Minecraft.getInstance();
 		EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
 		float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		int self = GlobeZoom.room() == room && mc.player != null ? mc.player.getId() : Integer.MIN_VALUE;
-		for (Entity entity : ClientRooms.entities(room)) {
+		for (Entity entity : list) {
+			if (blockPixels * Math.max(entity.getBbHeight(), entity.getBbWidth()) < MIN_CREATURE_PIXELS) {
+				creaturesSkipped++;
+				continue;
+			}
 			if (entity.getId() == self) {
 				continue;   // flying out of a room: its last list still has the player where the camera starts
 			}
@@ -431,6 +465,7 @@ public final class MiniatureRenderer {
 				state.shadowRadius = 0;
 				state.nameTag = null;
 				dispatcher.submit(state, camera, x, y, z, pose, collector);
+				creaturesDrawn++;
 			} catch (Throwable ignored) {
 				// an entity that cannot be drawn outside its level is left out
 				restore(pose, mark);
