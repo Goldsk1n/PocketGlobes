@@ -59,13 +59,14 @@ public final class Rooms {
 		return new BlockPos(RoomLayout.originX(id), RoomLayout.FLOOR_Y, RoomLayout.originZ(id));
 	}
 
-	/** Makes a room: a grass floor inside an unbreakable floor, and the walls and roof the player leaves through. */
+	/** Makes a room: empty space over an unbreakable floor, inside the walls and roof the player leaves through. */
 	public static RoomData.Room create(MinecraftServer server, int size) {
 		if (!RoomLayout.validSize(size)) {
 			throw new IllegalArgumentException("a room is whole chunk sections less its shell: sizes " + java.util.Arrays.toString(RoomLayout.SIZES) + ", not " + size);
 		}
 		RoomData.Room room = RoomData.get(server).create(size);
-		build(pocket(server), origin(room.id()), size, Blocks.GRASS_BLOCK.defaultBlockState());
+		// a new room starts as empty space over its floor (owner, Dec 15): no grass or dirt layer
+		build(pocket(server), origin(room.id()), size, Blocks.AIR.defaultBlockState());
 		PocketGlobes.LOG.info("made room {} ({}³) at {}", room.id(), size, origin(room.id()).toShortString());
 		return room;
 	}
@@ -489,7 +490,6 @@ public final class Rooms {
 		BlockState wall = PocketGlobes.ROOM_WALL.get().defaultBlockState();
 		BlockState frame = PocketGlobes.ROOM_FRAME.get().defaultBlockState();
 		BlockState air = Blocks.AIR.defaultBlockState();
-		BlockState ground = Blocks.GRASS_BLOCK.defaultBlockState();
 		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 		BlockPos o = origin(room);
 		int x0 = 16 * Math.min(before.minX, after.minX) - 1, x1 = 16 * Math.max(before.maxX, after.maxX) + 14;
@@ -510,11 +510,8 @@ public final class Rooms {
 						case FLOOR -> floor;
 						case FRAME -> frame;
 						case GLASS -> wall;
-						// a newly opened cell on the floor of a section with nothing below it starts as ground, as a new
-						// globe's room does (owner, Dec 13: sections stacked on others start bare)
-						case ROOM -> now == RoomShape.Kind.ROOM && after.kind(x, y - 1, z) == RoomShape.Kind.FLOOR
-								&& (current.isAir() || current.getBlock() instanceof RoomShellBlock) ? ground
-								: current.getBlock() instanceof RoomShellBlock ? air : current;
+						// a newly opened cell is empty space, as a new globe's room is (owner, Dec 15: no ground layer)
+						case ROOM -> current.getBlock() instanceof RoomShellBlock ? air : current;
 						// a section taken off (only ever empty): its ground layer goes with it
 						case NONE -> current.getBlock() instanceof RoomShellBlock || startingGround(before, x, y, z, current) ? air : current;
 					};
@@ -529,8 +526,9 @@ public final class Rooms {
 	}
 
 	/**
-	 * Whether a block is the ground layer a section starts with: grass (or the dirt it turns to under something) on the
-	 * floor of a section with nothing below it. It does not count as something in the room when a section is taken off.
+	 * Whether a block is the ground layer sections started with until Dec 15: grass (or the dirt it turns to under something)
+	 * on the floor of a section with nothing below it. Rooms made since start empty, but older rooms keep that layer, and it
+	 * still does not count as something in the room when a section is taken off.
 	 */
 	public static boolean startingGround(RoomShape shape, int x, int y, int z, BlockState state) {
 		return shape.room(x, y, z) && shape.kind(x, y - 1, z) == RoomShape.Kind.FLOOR && (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT));

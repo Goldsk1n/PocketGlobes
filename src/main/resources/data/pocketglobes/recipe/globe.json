@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "#c:glass_panes",
+    "E": "minecraft:ender_eye",
+    "S": "#minecraft:slabs"
+  },
+  "pattern": [
+    "PPP",
+    "PEP",
+    "SSS"
+  ],
+  "result": {
+    "id": "pocketglobes:globe"
+  }
+}
