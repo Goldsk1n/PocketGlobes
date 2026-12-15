@@ -34,6 +34,6 @@ public final class Portals {
 	 */
 	public static boolean mayAccess(MinecraftServer server, PortalLink link, ServerPlayer player) {
 		return !ServerConfig.portalViewsOwnerOnly()
-				|| PortalData.get(server).owner(link.pair()).map(player.getUUID()::equals).orElse(false);
+				|| PortalData.get(server).isOwner(link.pair(), player.getUUID());
 	}
 }

@@ -125,7 +125,7 @@ public final class GlobeLinking {
 				say(player, why);
 				return;
 			}
-			stack.set(PocketGlobes.LINK.get(), new LinkBinding(here, room, name));
+			stack.set(PocketGlobes.LINK.get(), new LinkBinding(here, room, name, Optional.of(player.getUUID())));
 			say(player, Component.translatable("pocketglobes.link.bound", label));
 			level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.2F);
 			return;
@@ -240,12 +240,12 @@ public final class GlobeLinking {
 			say(player, why);
 			return;
 		}
-		Component limit = PairLimit.refusal(server, player);
+		Component limit = PairLimit.refusal(server, player, p.a.binder().orElse(null));
 		if (limit != null) {
 			say(player, limit);
 			return;
 		}
-		int pair = PortalData.get(server).create(player.getUUID());
+		int pair = PortalData.get(server).create(player.getUUID(), p.a.binder().orElse(null));   // both makers: who bound it, who used it
 		retire(server, p.a.room());
 		retire(server, p.roomB);
 		PortalGlobeBlockEntity endA = convert(la, aPos, ga, new PortalLink(pair, 0), p.a.name());
@@ -272,7 +272,9 @@ public final class GlobeLinking {
 				: Component.translatable("item.pocketglobes.portal_globe.named", name);
 		end.setComponents(DataComponentMap.builder().set(DataComponents.ITEM_NAME, itemName).set(PocketGlobes.PORTAL.get(), link).build());
 		end.setLink(link);
-		end.setStamp(PortalData.get(level.getServer()).place(link, GlobalPos.of(level.dimension(), pos)));
+		PortalData data = PortalData.get(level.getServer());
+		end.setStamp(data.place(link, GlobalPos.of(level.dimension(), pos)));
+		data.setName(link, name);   // kept for its item, should the pair be unlinked while it is carried
 		level.playSound(null, pos, SoundEvents.END_PORTAL_FRAME_FILL, SoundSource.BLOCKS, 1.0F, 1.0F);
 		level.sendParticles(ParticleTypes.PORTAL, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 40, 0.4, 0.4, 0.4, 0.3);
 		return end;

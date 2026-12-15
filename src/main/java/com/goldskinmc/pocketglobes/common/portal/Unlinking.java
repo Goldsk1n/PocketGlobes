@@ -7,6 +7,7 @@ import com.goldskinmc.pocketglobes.common.room.GlobeRef;
 import com.goldskinmc.pocketglobes.common.room.RoomData;
 import com.goldskinmc.pocketglobes.common.settings.ServerConfig;
 import com.goldskinmc.pocketglobes.common.sync.Payloads;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -28,9 +29,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * A portal globe's screen and its Unlink button (owner, Dec 15): unlinked, both ends go back to plain globes and the Globe
  * Link is not returned. Ends set down and loaded turn at once, each with a new empty room named as the end was; the others
- * when next seen (set down and loaded, carried, lying about, in a frame or a creature's hand) turn into fresh globes. A pair
- * may not be relinked: the Link refuses portal globes. Who may unlink follows {@code settings_editors} (everyone; owner: the
- * pair's maker and operators; operators), and only where the player may use the globe's block.
+ * when next seen (set down and loaded, carried, lying about, in a frame or a creature's hand) turn into plain globes, named
+ * ones with a new empty room of their name (from the pair's record, else the item's name), others fresh. A pair
+ * may not be relinked: the Link refuses portal globes. Who may unlink follows {@code settings_editors} (everyone; owner: either
+ * of the pair's makers, and operators; operators), and only where the player may use the globe's block.
  */
 public final class Unlinking {
 	/** How near a player must stand to the globe whose screen they act on. */
@@ -58,14 +60,14 @@ public final class Unlinking {
 		PortalData data = PortalData.get(server);
 		PortalLink link = end.link();
 		Component name = end.components().getOrDefault(DataComponents.ITEM_NAME, Component.translatable("block.pocketglobes.portal_globe"));
-		String owner = data.owner(link.pair()).map(u -> nameOf(server, u)).orElse("");
+		String owner = String.join(" and ", data.owners(link.pair()).stream().map(u -> nameOf(server, u)).toList());
 		Optional<GlobalPos> partner = data.end(link.partner());
 		String where = partner.map(p -> p.pos().getX() + ", " + p.pos().getY() + ", " + p.pos().getZ() + " in " + p.dimension().identifier()).orElse("");
 		String why = refusal(player, pos, end);
 		return new Payloads.PortalInfo(pos, name.getString(), owner, where, why == null, why == null ? "" : why);
 	}
 
-	private static String nameOf(MinecraftServer server, UUID id) {
+	static String nameOf(MinecraftServer server, UUID id) {
 		ServerPlayer online = server.getPlayerList().getPlayer(id);
 		if (online != null) {
 			return online.getScoreboardName();
@@ -84,7 +86,7 @@ public final class Unlinking {
 		boolean allowed = switch (ServerConfig.editors()) {
 			case EVERYONE -> true;
 			case OPERATORS -> operator;
-			case OWNER -> operator || PortalData.get(server).owner(link.pair()).map(player.getUUID()::equals).orElse(false);
+			case OWNER -> operator || PortalData.get(server).isOwner(link.pair(), player.getUUID());
 		};
 		if (!allowed) {
 			return "pocketglobes.unlink.refused.owner";
@@ -115,7 +117,7 @@ public final class Unlinking {
 		MinecraftServer server = level.getServer();
 		PortalData data = PortalData.get(server);
 		PortalLink link = end.link();
-		Optional<UUID> owner = data.owner(link.pair());
+		List<UUID> owner = data.owners(link.pair());
 		Optional<GlobalPos> partner = data.end(link.partner());
 		data.unlink(link.pair());
 		revertPlaced(level, pos, end);
@@ -127,12 +129,15 @@ public final class Unlinking {
 			}
 		});
 		player.sendOverlayMessage(Component.translatable("pocketglobes.unlink.done"));
-		PocketGlobes.LOG.info("{} unlinked portal pair {} (made by {})", player.getScoreboardName(), link.pair(), owner.map(UUID::toString).orElse("nobody"));
+		PocketGlobes.LOG.info("{} unlinked portal pair {} (made by {})", player.getScoreboardName(), link.pair(), owner.isEmpty() ? "nobody" : owner);
 	}
 
 	/** A set-down end of an unlinked pair turned into a plain globe, with a new empty room named as the end was. */
 	public static void revertPlaced(ServerLevel level, BlockPos pos, PortalGlobeBlockEntity end) {
-		String name = roomName(end.components().get(DataComponents.ITEM_NAME));
+		String name = end.link() == null ? "" : PortalData.get(level.getServer()).name(end.link());
+		if (name.isEmpty()) {
+			name = roomName(end.components().get(DataComponents.ITEM_NAME));
+		}
 		Optional<UUID> owner = Optional.empty();
 		level.setBlock(pos, PocketGlobes.GLOBE.get().defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS);
 		if (level.getBlockEntity(pos) instanceof GlobeBlockEntity globe) {
@@ -163,6 +168,18 @@ public final class Unlinking {
 		if (link == null || !PortalData.get(server).isUnlinked(link.pair())) {
 			return null;
 		}
-		return new ItemStack(PocketGlobes.GLOBE_ITEM.get(), stack.getCount());
+		ItemStack globe = new ItemStack(PocketGlobes.GLOBE_ITEM.get(), stack.getCount());
+		String name = PortalData.get(server).name(link);
+		if (name.isEmpty()) {
+			name = roomName(stack.get(DataComponents.ITEM_NAME));
+		}
+		if (!name.isEmpty()) {
+			// a named end: a new empty room of that name, made now, so the globe carries its name (set down, it takes the biome there)
+			int room = com.goldskinmc.pocketglobes.common.room.Rooms.create(server, GlobeBlock.DEFAULT_SIZE).id();
+			RoomData.get(server).setName(room, name);
+			globe.set(PocketGlobes.ROOM.get(), room);
+			com.goldskinmc.pocketglobes.common.settings.RoomSettings.name(globe, room, name);
+		}
+		return globe;
 	}
 }

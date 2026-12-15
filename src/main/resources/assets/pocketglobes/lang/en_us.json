@@ -155,5 +155,6 @@
   "pocketglobes.unlink.refused.gone": "This pair is not linked any more",
   "pocketglobes.unlink.refused.owner": "Only the pair's maker or an operator may unlink it",
   "pocketglobes.unlink.refused.protected": "You may not use blocks here",
-  "pocketglobes.unlink.refused.in_use": "Someone is going through this pair"
+  "pocketglobes.unlink.refused.in_use": "Someone is going through this pair",
+  "pocketglobes.link.limit.binder": "%s, who bound this Link, has made %s portal pairs, the most allowed here"
 }

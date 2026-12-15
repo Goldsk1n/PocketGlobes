@@ -30,13 +30,22 @@ import org.jspecify.annotations.Nullable;
  * still shows it.
  */
 public final class PortalData extends SavedData {
-	private record Pair(int pair, Optional<GlobalPos> a, Optional<GlobalPos> b, Optional<UUID> owner, List<Integer> stamps) {
+	private record Pair(int pair, Optional<GlobalPos> a, Optional<GlobalPos> b, Optional<UUID> owner, List<Integer> stamps, Optional<UUID> coOwner) {
 		static final Codec<Pair> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.INT.fieldOf("pair").forGetter(Pair::pair),
 				GlobalPos.CODEC.optionalFieldOf("a").forGetter(Pair::a),
 				GlobalPos.CODEC.optionalFieldOf("b").forGetter(Pair::b),
 				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Pair::owner),
-				Codec.INT.listOf().optionalFieldOf("stamps", List.of()).forGetter(Pair::stamps)).apply(i, Pair::new));
+				Codec.INT.listOf().optionalFieldOf("stamps", List.of()).forGetter(Pair::stamps),
+				UUIDUtil.CODEC.optionalFieldOf("co_owner").forGetter(Pair::coOwner)).apply(i, Pair::new));
+	}
+
+	/** The room names a Globe Link's pair took from its two globes, kept after an unlink so ends carried off keep them. */
+	private record Names(int pair, String a, String b) {
+		static final Codec<Names> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.INT.fieldOf("pair").forGetter(Names::pair),
+				Codec.STRING.optionalFieldOf("a", "").forGetter(Names::a),
+				Codec.STRING.optionalFieldOf("b", "").forGetter(Names::b)).apply(i, Names::new));
 	}
 
 	private record Frozen(int view, CompoundTag snapshot) {
@@ -49,10 +58,12 @@ public final class PortalData extends SavedData {
 			Codec.INT.fieldOf("next_pair").forGetter(d -> d.nextPair),
 			Pair.CODEC.listOf().fieldOf("pairs").forGetter(d -> d.pairs.entrySet().stream().map(e -> new Pair(e.getKey(),
 					Optional.ofNullable(e.getValue()[0]), Optional.ofNullable(e.getValue()[1]), Optional.ofNullable(d.owners.get(e.getKey())),
-					stampList(d.stamps.get(e.getKey())))).toList()),
+					stampList(d.stamps.get(e.getKey())), Optional.ofNullable(d.coOwners.get(e.getKey())))).toList()),
 			Frozen.CODEC.listOf().optionalFieldOf("frozen", List.of()).forGetter(d -> d.frozen.entrySet().stream()
 					.map(e -> new Frozen(e.getKey(), e.getValue())).toList()),
-			Codec.INT.listOf().optionalFieldOf("unlinked", List.of()).forGetter(d -> List.copyOf(d.unlinked))
+			Codec.INT.listOf().optionalFieldOf("unlinked", List.of()).forGetter(d -> List.copyOf(d.unlinked)),
+			Names.CODEC.listOf().optionalFieldOf("names", List.of()).forGetter(d -> d.names.entrySet().stream()
+					.map(e -> new Names(e.getKey(), e.getValue()[0], e.getValue()[1])).toList())
 	).apply(i, PortalData::new));
 
 	public static final SavedDataType<PortalData> TYPE = new SavedDataType<>(PocketGlobes.id("portals"), PortalData::new, CODEC,
@@ -61,6 +72,9 @@ public final class PortalData extends SavedData {
 	private int nextPair;
 	private final Map<Integer, GlobalPos[]> pairs = new HashMap<>();
 	private final Map<Integer, UUID> owners = new HashMap<>();
+	/** A Globe Link's pair has two makers (Dec 15): who bound the Link, and who used it up ({@link #owners}). */
+	private final Map<Integer, UUID> coOwners = new HashMap<>();
+	private final Map<Integer, String[]> names = new HashMap<>();
 	private final Map<Integer, CompoundTag> frozen = new HashMap<>();
 	/**
 	 * Each end's stamp: counted up whenever the end is set down, the block keeping the stamp it was set down with. Only the
@@ -75,17 +89,19 @@ public final class PortalData extends SavedData {
 		nextPair = 1;
 	}
 
-	private PortalData(int nextPair, List<Pair> pairs, List<Frozen> frozen, List<Integer> unlinked) {
+	private PortalData(int nextPair, List<Pair> pairs, List<Frozen> frozen, List<Integer> unlinked, List<Names> names) {
 		this.nextPair = nextPair;
 		for (Pair p : pairs) {
 			this.pairs.put(p.pair, new GlobalPos[] {p.a.orElse(null), p.b.orElse(null)});
 			p.owner.ifPresent(o -> owners.put(p.pair, o));
+			p.coOwner.ifPresent(o -> coOwners.put(p.pair, o));
 			if (p.stamps.size() == 2) {
 				stamps.put(p.pair, new int[] {p.stamps.get(0), p.stamps.get(1)});
 			}
 		}
 		frozen.forEach(f -> this.frozen.put(f.view, f.snapshot));
 		this.unlinked.addAll(unlinked);
+		names.forEach(n -> this.names.put(n.pair, new String[] {n.a, n.b}));
 	}
 
 	private static List<Integer> stampList(int @Nullable [] s) {
@@ -114,6 +130,7 @@ public final class PortalData extends SavedData {
 	public void unlink(int pair) {
 		pairs.remove(pair);
 		owners.remove(pair);
+		coOwners.remove(pair);
 		stamps.remove(pair);
 		frozen.remove(PortalLink.viewOf(pair, 0));
 		frozen.remove(PortalLink.viewOf(pair, 1));
@@ -125,9 +142,9 @@ public final class PortalData extends SavedData {
 		return unlinked.contains(pair);
 	}
 
-	/** How many linked pairs a player made. */
+	/** How many linked pairs a player made (alone, or as a Link's binder or user). */
 	public int pairsOf(UUID player) {
-		return (int) owners.entrySet().stream().filter(e -> e.getValue().equals(player) && pairs.containsKey(e.getKey())).count();
+		return (int) pairs.keySet().stream().filter(p -> isOwner(p, player)).count();
 	}
 
 	public static PortalData get(MinecraftServer server) {
@@ -136,13 +153,47 @@ public final class PortalData extends SavedData {
 
 	/** A new pair, neither end set down yet. */
 	public int create(@Nullable UUID owner) {
+		return create(owner, null);
+	}
+
+	/** A new pair with two makers (one of them may be null or the same as the other). */
+	public int create(@Nullable UUID owner, @Nullable UUID coOwner) {
 		int pair = nextPair++;
 		pairs.put(pair, new GlobalPos[2]);
 		if (owner != null) {
 			owners.put(pair, owner);
 		}
+		if (coOwner != null && !coOwner.equals(owner)) {
+			coOwners.put(pair, coOwner);
+		}
 		setDirty();
 		return pair;
+	}
+
+	/** Who made the pair: one player, or a Link's binder and user. */
+	public List<UUID> owners(int pair) {
+		List<UUID> out = new ArrayList<>(2);
+		Optional.ofNullable(owners.get(pair)).ifPresent(out::add);
+		Optional.ofNullable(coOwners.get(pair)).ifPresent(out::add);
+		return out;
+	}
+
+	public boolean isOwner(int pair, UUID player) {
+		return player.equals(owners.get(pair)) || player.equals(coOwners.get(pair));
+	}
+
+	/** The room name an end's globe had, or empty. */
+	public String name(PortalLink link) {
+		String[] n = names.get(link.pair());
+		return n == null || link.side() < 0 || link.side() > 1 ? "" : n[link.side()];
+	}
+
+	public void setName(PortalLink link, String name) {
+		if (link.side() < 0 || link.side() > 1 || name.isEmpty()) {
+			return;
+		}
+		names.computeIfAbsent(link.pair(), p -> new String[] {"", ""})[link.side()] = name;
+		setDirty();
 	}
 
 	public boolean exists(int pair) {

@@ -18,17 +18,20 @@ public final class PortalGlobeItem extends BlockItem {
 	@Override
 	public void inventoryTick(ItemStack stack, ServerLevel level, Entity owner, @Nullable EquipmentSlot slot) {
 		super.inventoryTick(stack, level, owner, slot);
-		ItemStack plain = Unlinking.plain(level.getServer(), stack);
-		if (plain == null) {
-			return;
-		}
+		// only where the stack can be swapped: a named end's plain globe gets a room of its own, made once
 		if (slot != null && owner instanceof net.minecraft.world.entity.LivingEntity living) {
-			living.setItemSlot(slot, plain);
+			ItemStack plain = Unlinking.plain(level.getServer(), stack);
+			if (plain != null) {
+				living.setItemSlot(slot, plain);
+			}
 		} else if (owner instanceof Player player) {
 			var inventory = player.getInventory();
 			for (int i = 0; i < inventory.getContainerSize(); i++) {
 				if (inventory.getItem(i) == stack) {
-					inventory.setItem(i, plain);
+					ItemStack plain = Unlinking.plain(level.getServer(), stack);
+					if (plain != null) {
+						inventory.setItem(i, plain);
+					}
 					return;
 				}
 			}
