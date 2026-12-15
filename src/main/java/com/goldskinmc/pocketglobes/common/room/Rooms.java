@@ -599,6 +599,11 @@ public final class Rooms {
 				teleport(player, fallback(server, player));
 			}
 		}
+		if (!walkOut && !NO_HOLD_IN) {
+			for (ServerPlayer player : List.copyOf(pocket.players())) {
+				holdIn(server, pocket, player);
+			}
+		}
 		// Walking out of a room, where the world allows it; otherwise the glass holds players in too (leaveBy)
 		for (ServerPlayer player : walkOut ? List.copyOf(pocket.players()) : List.<ServerPlayer>of()) {   // leaving takes them out of this list
 			if (player.isSpectator() || !settled(player)) {
@@ -759,6 +764,74 @@ public final class Rooms {
 			}
 		}
 		return -1;
+	}
+
+	/** For comparisons: {@code -Dpocketglobes.noHoldIn=true} leaves {@link #holdIn} out, as before Dec 15. */
+	private static final boolean NO_HOLD_IN = Boolean.getBoolean("pocketglobes.noHoldIn");
+
+	/** Where each player in a room last stood wholly inside it, room-local, with the room's id ({@link #holdIn}). */
+	private static final Map<UUID, Inside> lastInside = new HashMap<>();
+
+	private record Inside(int room, double x, double y, double z) {
+	}
+
+	/**
+	 * Keeps a player in the room while the walls hold players in (owner, Dec 15: an ender pearl thrown at the glass, then
+	 * walking on, went through). The game lets an entity move freely through a block it already overlaps, and a pearl, a
+	 * chorus fruit or any teleport can set a player down partly in the shell: a player whose box reaches into the shell is
+	 * pushed back so it no longer does; one whose middle is past it is put back where they last stood wholly inside.
+	 */
+	private static void holdIn(MinecraftServer server, ServerLevel pocket, ServerPlayer player) {
+		if (player.isSpectator() || player.isPassenger() || flights.containsKey(player.getUUID()) || !settled(player)) {
+			return;
+		}
+		int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
+		int size = id == ParaboxRules.INFINITY_ROOM ? INFINITY_SIZE : id < 0 ? 0 : RoomData.get(server).room(id).map(RoomData.Room::size).orElse(0);
+		if (size == 0) {
+			return;
+		}
+		RoomShape shape = id == ParaboxRules.INFINITY_ROOM ? null : shapeOf(server, id);
+		BlockPos o = origin(id);
+		double x = player.getX() - o.getX(), y = player.getY() - o.getY(), z = player.getZ() - o.getZ();
+		double hw = player.getBbWidth() / 2, h = player.getBbHeight();
+		final double in = 1e-3;
+		if (!roomCell(shape, size, x, y + h / 2, z)) {
+			Inside last = lastInside.get(player.getUUID());
+			Vec3 back = last != null && last.room() == id ? new Vec3(last.x(), last.y(), last.z()) : new Vec3(size / 2.0, 0, size / 2.0);
+			PocketGlobes.LOG.info("{} got into the shell of room {} (at {}): put back inside", player.getScoreboardName(), id,
+					player.blockPosition().toShortString());
+			player.teleportTo(pocket, o.getX() + back.x, o.getY() + back.y, o.getZ() + back.z, Set.of(), player.getYRot(), player.getXRot(), false);
+			return;
+		}
+		double nx = x, ny = y, nz = z;
+		double mid = y + h / 2;
+		if (!roomCell(shape, size, x + hw - in, mid, z)) {
+			nx = Math.floor(x + hw - in) - hw - in;
+		} else if (!roomCell(shape, size, x - hw + in, mid, z)) {
+			nx = Math.floor(x - hw + in) + 1 + hw + in;
+		}
+		if (!roomCell(shape, size, nx, mid, z + hw - in)) {
+			nz = Math.floor(z + hw - in) - hw - in;
+		} else if (!roomCell(shape, size, nx, mid, z - hw + in)) {
+			nz = Math.floor(z - hw + in) + 1 + hw + in;
+		}
+		if (!roomCell(shape, size, nx, y + h - in, nz)) {
+			ny = Math.floor(y + h - in) - h - in;
+		} else if (!roomCell(shape, size, nx, y + in, nz)) {
+			ny = Math.floor(y + in) + 1;
+		}
+		if (nx != x || ny != y || nz != z) {
+			player.teleportTo(pocket, o.getX() + nx, o.getY() + ny, o.getZ() + nz, Set.of(), player.getYRot(), player.getXRot(), false);
+		}
+		lastInside.put(player.getUUID(), new Inside(id, nx, ny, nz));
+	}
+
+	/** Whether a room-local point is in the room (for the infinity room, its one cube). */
+	private static boolean roomCell(@org.jspecify.annotations.Nullable RoomShape shape, int size, double x, double y, double z) {
+		if (shape == null || shape.single()) {
+			return RoomLayout.exitSide(size, x, y, z) < 0;
+		}
+		return shape.room(Mth.floor(x), Mth.floor(y), Mth.floor(z));
 	}
 
 	public static Set<Integer> ticketedRooms() {
