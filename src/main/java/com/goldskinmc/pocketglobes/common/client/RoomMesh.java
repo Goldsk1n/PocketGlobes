@@ -341,7 +341,7 @@ public final class RoomMesh {
 			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors, BlockPos seedOrigin,
 			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell) {
 		long t0 = System.nanoTime();
-		SnapshotGetter getter = new SnapshotGetter(snapshot, biome);
+		SnapshotGetter getter = new SnapshotGetter(snapshot, biome, seedOrigin);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
 		FluidRenderer fluidRenderer = new FluidRenderer(fluids);
 		int px = perSide(snapshot.sx()), py = perSide(snapshot.sy()), pz = perSide(snapshot.sz());

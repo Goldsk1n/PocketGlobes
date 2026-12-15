@@ -27,6 +27,10 @@ import net.minecraft.client.renderer.special.SpecialModelRenderers;
 public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FLOOR),
+				PocketGlobes.ROOM_FLOOR.get());
+		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FRAME),
+				PocketGlobes.ROOM_FRAME.get());
 		BlockEntityRenderers.register(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);
 		if (com.goldskinmc.pocketglobes.common.client.MeshedMiniatures.ENABLED) {   // spike, Dec 14
 			net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(ctx -> ctx.modifyBlockModelAfterBake().register(

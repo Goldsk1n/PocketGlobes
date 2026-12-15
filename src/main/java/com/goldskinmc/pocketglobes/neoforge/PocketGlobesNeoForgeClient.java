@@ -55,6 +55,10 @@ public final class PocketGlobesNeoForgeClient {
 		});
 		RoomEnvSync.onClient = ClientRoomEnvs::onState;
 		RoomRates.onRates = ClientRoomRates::accept;
+		modBus.addListener(net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.BlockTintSources.class, event -> {
+			event.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FLOOR), PocketGlobes.ROOM_FLOOR.get());
+			event.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FRAME), PocketGlobes.ROOM_FRAME.get());
+		});
 		modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
 				event -> {
 					event.registerBlockEntityRenderer(PocketGlobes.GLOBE_ENTITY.get(), RoomHolderRenderer::new);

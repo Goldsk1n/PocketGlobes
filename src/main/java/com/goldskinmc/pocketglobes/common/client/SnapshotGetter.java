@@ -22,10 +22,22 @@ import org.jspecify.annotations.Nullable;
 final class SnapshotGetter implements BlockAndTintGetter {
 	private final RoomSnapshot snapshot;
 	private final @Nullable Biome biome;
+	/** Where the snapshot's corner is in the world (in the pocket dimension for a room), for tints that follow the real place. */
+	private final BlockPos worldOrigin;
 
 	SnapshotGetter(RoomSnapshot snapshot, @Nullable Biome biome) {
+		this(snapshot, biome, BlockPos.ZERO);
+	}
+
+	SnapshotGetter(RoomSnapshot snapshot, @Nullable Biome biome, BlockPos worldOrigin) {
 		this.snapshot = snapshot;
 		this.biome = biome;
+		this.worldOrigin = worldOrigin;
+	}
+
+	/** The world place of a snapshot cell. */
+	BlockPos worldOf(BlockPos pos) {
+		return pos.offset(worldOrigin);
 	}
 
 	private boolean inside(BlockPos pos) {
