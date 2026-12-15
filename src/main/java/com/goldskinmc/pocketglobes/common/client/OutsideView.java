@@ -277,7 +277,13 @@ public final class OutsideView {
 	/** For tests: the outside left undrawn. */
 	public static boolean off;
 
+	/** Dev only, for finding what draws what: {@code -Dpocketglobes.debug.skip=outside} leaves this out. */
+	private static final boolean SKIP_OUTSIDE = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("outside");
+
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		if (SKIP_OUTSIDE) {
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		if (off || view == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
 			return;

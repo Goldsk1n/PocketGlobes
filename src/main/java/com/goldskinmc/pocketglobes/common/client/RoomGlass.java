@@ -124,7 +124,13 @@ public final class RoomGlass {
 	}
 
 	/** Draws the glass of the room the camera is in. The pose stack is the world's. */
+	/** Dev only, for finding what draws what: {@code -Dpocketglobes.debug.skip=glass} leaves this out. */
+	private static final boolean SKIP_GLASS = java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("glass");
+
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		if (SKIP_GLASS) {
+			return;
+		}
 		Look l = look;
 		Minecraft mc = Minecraft.getInstance();
 		if (l == Look.NONE || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {
