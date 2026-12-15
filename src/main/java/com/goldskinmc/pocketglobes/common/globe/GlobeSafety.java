@@ -33,10 +33,10 @@ import org.jspecify.annotations.Nullable;
 public final class GlobeSafety {
 	public static final TagKey<DamageType> RESISTS = TagKey.create(Registries.DAMAGE_TYPE, PocketGlobes.id("globe_resists"));
 
-	/** A globe item holding a room (or holding one that moved to another globe). */
+	/** A globe item holding a room (or holding one that moved to another globe), or one end of a portal pair. */
 	public static boolean holdsRoom(ItemStack stack) {
 		Integer room = stack.get(PocketGlobes.ROOM.get());
-		return room != null && room != 0;
+		return room != null && room != 0 || stack.has(PocketGlobes.PORTAL.get());   // a portal globe end too (Dec 15)
 	}
 
 	/** Whether the stack stands the damage: globes holding a room stand {@link #RESISTS}. */

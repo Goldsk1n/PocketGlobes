@@ -26,6 +26,7 @@ public final class PocketGlobesServer {
 		RoomWatch.tick(server);
 		com.goldskinmc.pocketglobes.common.sync.PortalWatch.tick(server);
 		com.goldskinmc.pocketglobes.common.portal.PortalTravel.tick(server);
+		com.goldskinmc.pocketglobes.common.portal.GlobeLinking.tick(server);
 		OutsideWatch.tick(server);
 		com.goldskinmc.pocketglobes.common.sound.GlobeSounds.tick(server);
 		RoomTimes.tick(server);
@@ -46,6 +47,7 @@ public final class PocketGlobesServer {
 		RoomWatch.serverStopped();
 		com.goldskinmc.pocketglobes.common.sync.PortalWatch.serverStopped();
 		com.goldskinmc.pocketglobes.common.portal.PortalTravel.serverStopped();
+		com.goldskinmc.pocketglobes.common.portal.GlobeLinking.serverStopped();
 		OutsideWatch.serverStopped();
 		HolderIndex.clear();
 	}

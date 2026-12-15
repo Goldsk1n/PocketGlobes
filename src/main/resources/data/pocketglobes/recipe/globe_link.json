@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "E": "minecraft:ender_eye",
+    "C": "minecraft:compass"
+  },
+  "pattern": [
+    "ECE"
+  ],
+  "result": {
+    "id": "pocketglobes:globe_link",
+    "count": 1
+  }
+}
