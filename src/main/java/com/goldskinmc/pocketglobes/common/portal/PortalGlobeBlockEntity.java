@@ -36,6 +36,8 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 	private int partner;
 	/** The way a carrier of the partner faces, as {@code Direction.get2DDataValue} (south 0, west 1, north 2, east 3). */
 	private int facing;
+	/** The stamp this end was set down with ({@link PortalData#place}): only the newest set down of an end's copies works. */
+	private int stamp;
 
 	public PortalGlobeBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.PORTAL_GLOBE_ENTITY.get(), pos, state);
@@ -63,6 +65,15 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 
 	public int facing() {
 		return facing;
+	}
+
+	public int stamp() {
+		return stamp;
+	}
+
+	public void setStamp(int stamp) {
+		this.stamp = stamp;
+		setChanged();
 	}
 
 	public void setPartner(int state, int facing) {
@@ -118,6 +129,7 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 		link = input.read("portal", PortalLink.CODEC).orElse(null);
 		partner = input.getIntOr("partner", GONE);
 		facing = input.getIntOr("facing", 0);
+		stamp = input.getIntOr("stamp", 0);
 	}
 
 	@Override
@@ -128,6 +140,7 @@ public final class PortalGlobeBlockEntity extends BlockEntity {
 		}
 		output.putInt("partner", partner);
 		output.putInt("facing", facing);
+		output.putInt("stamp", stamp);
 	}
 
 	@Override

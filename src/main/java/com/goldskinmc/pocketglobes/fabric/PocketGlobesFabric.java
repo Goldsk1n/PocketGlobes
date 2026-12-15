@@ -57,6 +57,9 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.clientboundPlay().register(Payloads.Settings.TYPE, Payloads.Settings.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Payloads.PortalInfo.TYPE, Payloads.PortalInfo.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.Unlink.TYPE, Payloads.Unlink.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.Unlink.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.portal.Unlinking.unlink(context.player(), payload.pos()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.OpenSettings.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(context.player(), payload.room()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.SettingsChange.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.TransitionChoice.TYPE,

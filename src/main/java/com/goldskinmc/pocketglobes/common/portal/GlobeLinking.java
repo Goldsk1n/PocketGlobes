@@ -272,7 +272,7 @@ public final class GlobeLinking {
 				: Component.translatable("item.pocketglobes.portal_globe.named", name);
 		end.setComponents(DataComponentMap.builder().set(DataComponents.ITEM_NAME, itemName).set(PocketGlobes.PORTAL.get(), link).build());
 		end.setLink(link);
-		PortalData.get(level.getServer()).setEnd(link, GlobalPos.of(level.dimension(), pos));
+		end.setStamp(PortalData.get(level.getServer()).place(link, GlobalPos.of(level.dimension(), pos)));
 		level.playSound(null, pos, SoundEvents.END_PORTAL_FRAME_FILL, SoundSource.BLOCKS, 1.0F, 1.0F);
 		level.sendParticles(ParticleTypes.PORTAL, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 40, 0.4, 0.4, 0.4, 0.3);
 		return end;

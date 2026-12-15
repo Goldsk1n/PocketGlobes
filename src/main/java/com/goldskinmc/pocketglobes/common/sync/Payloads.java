@@ -38,6 +38,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<Settings> onSettings = p -> {
 	};
+	public static java.util.function.Consumer<PortalInfo> onPortalInfo = p -> {
+	};
 	/** Sends a packet to the server; set by the client's entry point. */
 	public static java.util.function.Consumer<CustomPacketPayload> toServer = p -> {
 	};
@@ -88,6 +90,40 @@ public final class Payloads {
 		public static final Type<OpenSettings> TYPE = new Type<>(PocketGlobes.id("open_settings"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, OpenSettings> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
 				.map(OpenSettings::new, OpenSettings::room);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/**
+	 * A portal globe's screen (sneak + use with an empty hand): its name, who made the pair, where the partner stands (empty
+	 * when not set down), and whether this player may unlink it now, else why not (a translation key).
+	 */
+	public record PortalInfo(net.minecraft.core.BlockPos pos, String name, String owner, String partner, boolean canUnlink, String why)
+			implements CustomPacketPayload {
+		public static final Type<PortalInfo> TYPE = new Type<>(PocketGlobes.id("portal_info"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, PortalInfo> CODEC = StreamCodec.of((buf, v) -> {
+			buf.writeBlockPos(v.pos);
+			buf.writeUtf(v.name);
+			buf.writeUtf(v.owner);
+			buf.writeUtf(v.partner);
+			buf.writeBoolean(v.canUnlink);
+			buf.writeUtf(v.why);
+		}, buf -> new PortalInfo(buf.readBlockPos(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf()));
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	/** Client to server: the Unlink button on the screen of the portal globe at {@code pos}. */
+	public record Unlink(net.minecraft.core.BlockPos pos) implements CustomPacketPayload {
+		public static final Type<Unlink> TYPE = new Type<>(PocketGlobes.id("unlink"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Unlink> CODEC = net.minecraft.core.BlockPos.STREAM_CODEC.<RegistryFriendlyByteBuf>cast()
+				.map(Unlink::new, Unlink::pos);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

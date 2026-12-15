@@ -166,7 +166,7 @@ public final class PocketGlobes {
 
 		block(registrar, "portal_globe", PORTAL_GLOBE, com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlock::new, BlockBehaviour.Properties.of()
 				.mapColor(MapColor.NONE).strength(0.4F, 1200.0F).sound(SoundType.GLASS).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
-		registrar.register(Registries.ITEM, id("portal_globe"), () -> PORTAL_GLOBE_ITEM.set(new net.minecraft.world.item.BlockItem(PORTAL_GLOBE.get(),
+		registrar.register(Registries.ITEM, id("portal_globe"), () -> PORTAL_GLOBE_ITEM.set(new com.goldskinmc.pocketglobes.common.portal.PortalGlobeItem(PORTAL_GLOBE.get(),
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("portal_globe"))).useBlockDescriptionPrefix().stacksTo(1))));
 		registrar.register(Registries.ITEM, id("globe_link"), () -> GLOBE_LINK_ITEM.set(new com.goldskinmc.pocketglobes.common.portal.GlobeLinkItem(
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe_link"))).stacksTo(16))));

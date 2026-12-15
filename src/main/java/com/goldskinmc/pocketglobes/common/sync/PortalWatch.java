@@ -120,14 +120,28 @@ public final class PortalWatch {
 		// where every loaded end stands, and where its partner is: set down, carried, put away or not found
 		Map<Integer, GlobalPos> cubeOf = new HashMap<>();
 		Map<Integer, PortalFinder.Where> partnerOf = new HashMap<>();
+		List<PortalGlobeBlockEntity> unlinked = new ArrayList<>();
 		for (PortalGlobeBlockEntity end : PortalGlobeBlockEntity.LOADED) {
 			PortalLink link = end.link();
 			if (end.isRemoved() || link == null || !(end.getLevel() instanceof ServerLevel level)) {
 				continue;
 			}
+			if (data.isUnlinked(link.pair())) {
+				unlinked.add(end);   // its pair was unlinked while it was away: a plain globe again
+				continue;
+			}
+			if (!data.current(link, end.stamp())) {
+				end.setPartner(PortalGlobeBlockEntity.GONE, 0);   // an older copy: empty glass, leads nowhere
+				continue;
+			}
 			data.setEnd(link, GlobalPos.of(level.dimension(), end.getBlockPos()));
 			PortalFinder.Where w = resolve(server, link.view(), cubeOf, partnerOf);
 			end.setPartner(w.state(), w.holder() == null ? 0 : Direction.fromYRot(w.holder().getYRot()).get2DDataValue());
+		}
+		for (PortalGlobeBlockEntity end : unlinked) {
+			if (end.getLevel() instanceof ServerLevel level && !end.isRemoved()) {
+				com.goldskinmc.pocketglobes.common.portal.Unlinking.revertPlaced(level, end.getBlockPos(), end);
+			}
 		}
 		// what each player sees (with the owner's rule), the views inside those as deep as miniatures draw, and the ends near
 		// enough to be live
@@ -138,7 +152,7 @@ public final class PortalWatch {
 			for (PortalGlobeBlockEntity end : PortalGlobeBlockEntity.LOADED) {
 				PortalLink link = end.link();
 				if (end.isRemoved() || link == null || end.getLevel() != player.level() || !cubeOf.containsKey(link.view())
-						|| !Portals.mayAccess(server, link, player)) {
+						|| !data.current(link, end.stamp()) || !Portals.mayAccess(server, link, player)) {
 					continue;
 				}
 				double d = Math.sqrt(end.getBlockPos().distToCenterSqr(player.position()));

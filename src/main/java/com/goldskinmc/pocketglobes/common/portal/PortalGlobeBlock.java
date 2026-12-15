@@ -59,7 +59,7 @@ public final class PortalGlobeBlock extends BaseEntityBlock implements RoomHolde
 		super.setPlacedBy(level, pos, state, by, stack);
 		if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof PortalGlobeBlockEntity end && end.link() != null) {
 			PortalData data = PortalData.get(server.getServer());
-			data.setEnd(end.link(), GlobalPos.of(level.dimension(), pos));
+			end.setStamp(data.place(end.link(), GlobalPos.of(level.dimension(), pos)));   // the newest copy set down is the pair's
 			if (data.end(end.link().partner()).isPresent()) {
 				end.setPartner(PortalGlobeBlockEntity.PLACED, 0);
 			}
@@ -78,7 +78,13 @@ public final class PortalGlobeBlock extends BaseEntityBlock implements RoomHolde
 
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-		return player.isSecondaryUseActive() ? InteractionResult.PASS : enter(level, pos, player);
+		if (!player.isSecondaryUseActive()) {
+			return enter(level, pos, player);
+		}
+		if (player instanceof ServerPlayer serverPlayer) {
+			Unlinking.open(serverPlayer, pos);   // sneak + use with an empty hand: the globe's screen, with Unlink
+		}
+		return InteractionResult.SUCCESS;
 	}
 
 	private static InteractionResult enter(Level level, BlockPos pos, Player player) {

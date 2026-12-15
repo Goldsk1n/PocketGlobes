@@ -51,6 +51,7 @@ public final class GlobeCopies {
 	 * back through the entity, so its watchers see the change.
 	 */
 	public static void update(MinecraftServer server, net.minecraft.world.entity.Entity entity) {
+		unlinked(server, entity);
 		if (entity instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
 			ItemStack stack = frame.getItem().copy();
 			if (changes(server, stack)) {
@@ -66,6 +67,28 @@ public final class GlobeCopies {
 				ItemStack stack = living.getItemBySlot(slot).copy();
 				if (changes(server, stack)) {
 					living.setItemSlot(slot, stack);
+				}
+			}
+		}
+	}
+
+	/** Portal globe ends of unlinked pairs the entity has, as fresh globes (Dec 15). */
+	private static void unlinked(MinecraftServer server, net.minecraft.world.entity.Entity entity) {
+		if (entity instanceof net.minecraft.world.entity.decoration.ItemFrame frame) {
+			ItemStack p = com.goldskinmc.pocketglobes.common.portal.Unlinking.plain(server, frame.getItem());
+			if (p != null) {
+				frame.setItem(p, false);
+			}
+		} else if (entity instanceof net.minecraft.world.entity.item.ItemEntity item) {
+			ItemStack p = com.goldskinmc.pocketglobes.common.portal.Unlinking.plain(server, item.getItem());
+			if (p != null) {
+				item.setItem(p);
+			}
+		} else if (entity instanceof net.minecraft.world.entity.LivingEntity living && !(entity instanceof net.minecraft.world.entity.player.Player)) {
+			for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+				ItemStack p = com.goldskinmc.pocketglobes.common.portal.Unlinking.plain(server, living.getItemBySlot(slot));
+				if (p != null) {
+					living.setItemSlot(slot, p);
 				}
 			}
 		}

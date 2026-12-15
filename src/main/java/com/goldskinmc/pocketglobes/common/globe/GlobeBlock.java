@@ -103,7 +103,7 @@ public final class GlobeBlock extends BaseEntityBlock implements RoomHolderBlock
 	}
 
 	/** A 14³ room for a placed globe holding none, in the biome where it stands. */
-	private static void makeRoom(ServerLevel level, BlockPos pos, GlobeBlockEntity globe) {
+	public static void makeRoom(ServerLevel level, BlockPos pos, GlobeBlockEntity globe) {
 		globe.setRoom(Rooms.create(level.getServer(), DEFAULT_SIZE).id(), 0);
 		RoomEnvServer.biomeFrom(level.getServer(), globe.room(), level, pos);   // first set down: the biome here
 	}

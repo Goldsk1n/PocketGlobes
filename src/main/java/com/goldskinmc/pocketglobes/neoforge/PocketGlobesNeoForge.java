@@ -68,6 +68,12 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload))
 				.playToClient(Payloads.Rules.TYPE, Payloads.Rules.CODEC, (payload, context) -> Payloads.onRules.accept(payload))
 				.playToClient(Payloads.Settings.TYPE, Payloads.Settings.CODEC, (payload, context) -> Payloads.onSettings.accept(payload))
+				.playToClient(Payloads.PortalInfo.TYPE, Payloads.PortalInfo.CODEC, (payload, context) -> Payloads.onPortalInfo.accept(payload))
+				.playToServer(Payloads.Unlink.TYPE, Payloads.Unlink.CODEC, (payload, context) -> {
+					if (context.player() instanceof ServerPlayer player) {
+						com.goldskinmc.pocketglobes.common.portal.Unlinking.unlink(player, payload.pos());
+					}
+				})
 				.playToServer(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC, (payload, context) -> {
 					if (context.player() instanceof ServerPlayer player) {
 						com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(player, payload.room());

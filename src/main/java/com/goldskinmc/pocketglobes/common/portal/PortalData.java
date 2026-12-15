@@ -30,12 +30,13 @@ import org.jspecify.annotations.Nullable;
  * still shows it.
  */
 public final class PortalData extends SavedData {
-	private record Pair(int pair, Optional<GlobalPos> a, Optional<GlobalPos> b, Optional<UUID> owner) {
+	private record Pair(int pair, Optional<GlobalPos> a, Optional<GlobalPos> b, Optional<UUID> owner, List<Integer> stamps) {
 		static final Codec<Pair> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.INT.fieldOf("pair").forGetter(Pair::pair),
 				GlobalPos.CODEC.optionalFieldOf("a").forGetter(Pair::a),
 				GlobalPos.CODEC.optionalFieldOf("b").forGetter(Pair::b),
-				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Pair::owner)).apply(i, Pair::new));
+				UUIDUtil.CODEC.optionalFieldOf("owner").forGetter(Pair::owner),
+				Codec.INT.listOf().optionalFieldOf("stamps", List.of()).forGetter(Pair::stamps)).apply(i, Pair::new));
 	}
 
 	private record Frozen(int view, CompoundTag snapshot) {
@@ -47,9 +48,11 @@ public final class PortalData extends SavedData {
 	public static final Codec<PortalData> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Codec.INT.fieldOf("next_pair").forGetter(d -> d.nextPair),
 			Pair.CODEC.listOf().fieldOf("pairs").forGetter(d -> d.pairs.entrySet().stream().map(e -> new Pair(e.getKey(),
-					Optional.ofNullable(e.getValue()[0]), Optional.ofNullable(e.getValue()[1]), Optional.ofNullable(d.owners.get(e.getKey())))).toList()),
+					Optional.ofNullable(e.getValue()[0]), Optional.ofNullable(e.getValue()[1]), Optional.ofNullable(d.owners.get(e.getKey())),
+					stampList(d.stamps.get(e.getKey())))).toList()),
 			Frozen.CODEC.listOf().optionalFieldOf("frozen", List.of()).forGetter(d -> d.frozen.entrySet().stream()
-					.map(e -> new Frozen(e.getKey(), e.getValue())).toList())
+					.map(e -> new Frozen(e.getKey(), e.getValue())).toList()),
+			Codec.INT.listOf().optionalFieldOf("unlinked", List.of()).forGetter(d -> List.copyOf(d.unlinked))
 	).apply(i, PortalData::new));
 
 	public static final SavedDataType<PortalData> TYPE = new SavedDataType<>(PocketGlobes.id("portals"), PortalData::new, CODEC,
@@ -59,18 +62,72 @@ public final class PortalData extends SavedData {
 	private final Map<Integer, GlobalPos[]> pairs = new HashMap<>();
 	private final Map<Integer, UUID> owners = new HashMap<>();
 	private final Map<Integer, CompoundTag> frozen = new HashMap<>();
+	/**
+	 * Each end's stamp: counted up whenever the end is set down, the block keeping the stamp it was set down with. Only the
+	 * end with the latest stamp is the pair's (Dec 15, newest copy wins): a creative copy set down later takes over, and the
+	 * older block shows empty glass and leads nowhere until it is set down again.
+	 */
+	private final Map<Integer, int[]> stamps = new HashMap<>();
+	/** Pairs unlinked from a globe's screen: their ends still about turn into plain globes when next seen. */
+	private final java.util.Set<Integer> unlinked = new java.util.HashSet<>();
 
 	public PortalData() {
 		nextPair = 1;
 	}
 
-	private PortalData(int nextPair, List<Pair> pairs, List<Frozen> frozen) {
+	private PortalData(int nextPair, List<Pair> pairs, List<Frozen> frozen, List<Integer> unlinked) {
 		this.nextPair = nextPair;
 		for (Pair p : pairs) {
 			this.pairs.put(p.pair, new GlobalPos[] {p.a.orElse(null), p.b.orElse(null)});
 			p.owner.ifPresent(o -> owners.put(p.pair, o));
+			if (p.stamps.size() == 2) {
+				stamps.put(p.pair, new int[] {p.stamps.get(0), p.stamps.get(1)});
+			}
 		}
 		frozen.forEach(f -> this.frozen.put(f.view, f.snapshot));
+		this.unlinked.addAll(unlinked);
+	}
+
+	private static List<Integer> stampList(int @Nullable [] s) {
+		return s == null ? List.of() : List.of(s[0], s[1]);
+	}
+
+	/** An end set down at {@code pos}: it becomes the pair's, and its new stamp is given for the block to keep. */
+	public int place(PortalLink link, GlobalPos pos) {
+		if (link.side() < 0 || link.side() > 1 || !pairs.containsKey(link.pair())) {
+			return 0;
+		}
+		int[] s = stamps.computeIfAbsent(link.pair(), p -> new int[2]);
+		s[link.side()]++;
+		setEnd(link, pos);
+		setDirty();
+		return s[link.side()];
+	}
+
+	/** Whether a set-down end with this stamp is the pair's (the newest set down); ends from before stamps count while none is newer. */
+	public boolean current(PortalLink link, int stamp) {
+		int[] s = stamps.get(link.pair());
+		return s == null || link.side() < 0 || link.side() > 1 || s[link.side()] == stamp;
+	}
+
+	/** Forgets a pair: its ends turn into plain globes where they are found ({@link Unlinking}). */
+	public void unlink(int pair) {
+		pairs.remove(pair);
+		owners.remove(pair);
+		stamps.remove(pair);
+		frozen.remove(PortalLink.viewOf(pair, 0));
+		frozen.remove(PortalLink.viewOf(pair, 1));
+		unlinked.add(pair);
+		setDirty();
+	}
+
+	public boolean isUnlinked(int pair) {
+		return unlinked.contains(pair);
+	}
+
+	/** How many linked pairs a player made. */
+	public int pairsOf(UUID player) {
+		return (int) owners.entrySet().stream().filter(e -> e.getValue().equals(player) && pairs.containsKey(e.getKey())).count();
 	}
 
 	public static PortalData get(MinecraftServer server) {

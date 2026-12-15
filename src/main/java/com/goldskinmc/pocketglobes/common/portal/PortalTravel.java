@@ -46,6 +46,10 @@ public final class PortalTravel {
 		if (link == null || flights.containsKey(player.getUUID()) || !Rooms.settled(player)) {
 			return;
 		}
+		if (!PortalData.get(server).current(link, end.stamp())) {
+			refuse(player, "pocketglobes.portal.copy");   // another copy of this end was set down later
+			return;
+		}
 		if (!Portals.mayAccess(server, link, player)) {
 			// an empty glass to this player: it takes them nowhere
 			refuse(player, "pocketglobes.portal.owner_only");
@@ -202,6 +206,11 @@ public final class PortalTravel {
 
 	private static void callOff(ServerPlayer player, Flight f) {
 		PocketGlobes.platform.send(player, new Payloads.Zoom(f.link().view(), f.from().pos(), 0, 0, 0, 0, 0, Optional.empty()));
+	}
+
+	/** Whether anyone is flying through the pair now. */
+	public static boolean pairInUse(int pair) {
+		return flights.values().stream().anyMatch(f -> f.link().pair() == pair);
 	}
 
 	/** Whether a player is flying into a portal globe now. */

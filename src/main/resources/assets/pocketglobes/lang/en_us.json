@@ -141,5 +141,19 @@
   "pocketglobes.link.gone": "%s was moved or is gone. The Link is cleared",
   "pocketglobes.link.changed": "That globe changed. Try again",
   "pocketglobes.link.unreachable": "%s could not be reached. Try again",
-  "pocketglobes.link.done": "Linked %s and %s"
+  "pocketglobes.link.done": "Linked %s and %s",
+  "pocketglobes.link.limit": "You have made %s portal pairs, the most allowed here",
+  "pocketglobes.portal.copy": "A copy of this Portal Globe was set down later; only that one works",
+  "pocketglobes.portal_screen.owner": "Made by %s",
+  "pocketglobes.portal_screen.partner": "Its partner stands at %s",
+  "pocketglobes.portal_screen.partner.away": "Its partner is not set down anywhere",
+  "pocketglobes.portal_screen.unlink": "Unlink",
+  "pocketglobes.portal_screen.unlink.sure": "Unlink: press again",
+  "pocketglobes.portal_screen.unlink.what": "Turns both globes back into plain globes",
+  "pocketglobes.portal_screen.unlink.warning": "Both globes become plain globes with empty rooms. The Globe Link is not returned.",
+  "pocketglobes.unlink.done": "Unlinked: both globes are plain globes again",
+  "pocketglobes.unlink.refused.gone": "This pair is not linked any more",
+  "pocketglobes.unlink.refused.owner": "Only the pair's maker or an operator may unlink it",
+  "pocketglobes.unlink.refused.protected": "You may not use blocks here",
+  "pocketglobes.unlink.refused.in_use": "Someone is going through this pair"
 }
