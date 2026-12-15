@@ -688,6 +688,10 @@ public final class Rooms {
 			return false;
 		});
 		for (int id : reached) {
+			// a room of several sections made before Dec 15 has its biome in its globe's chunks only: written over the rest once
+			if (!data.room(id).orElseThrow().shape().single() && biomeCovered.add(id)) {
+				com.goldskinmc.pocketglobes.common.env.RoomEnvServer.coverShape(server, id);
+			}
 			List<ChunkPos> chunks = interiorChunks(id, data.room(id).orElseThrow().shape());
 			List<ChunkPos> had = ticketed.get(id);
 			if (!chunks.equals(had)) {   // newly reached, or its shape changed
@@ -765,6 +769,9 @@ public final class Rooms {
 		}
 		return -1;
 	}
+
+	/** The rooms of several sections whose biome was written over all their chunks this session ({@link #updateTickets}). */
+	private static final Set<Integer> biomeCovered = new HashSet<>();
 
 	/** For comparisons: {@code -Dpocketglobes.noHoldIn=true} leaves {@link #holdIn} out, as before Dec 15. */
 	private static final boolean NO_HOLD_IN = Boolean.getBoolean("pocketglobes.noHoldIn");
@@ -855,6 +862,7 @@ public final class Rooms {
 		lastMove.clear();
 		flights.clear();
 		ticketed.clear();
+		biomeCovered.clear();
 		toldWalkOut.clear();
 		RoomShellBlock.serverWalkOut = false;
 	}

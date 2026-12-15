@@ -271,6 +271,17 @@ public final class RoomSnapshot {
 	 * glass stand exactly where that block's model is drawn giant (owner, Dec 11: they fought), and that block alone apart.
 	 */
 	public RoomSnapshot split(int cell, boolean only) {
+		return split(new int[] {cell}, only);
+	}
+
+	/** As {@link #split(int, boolean)}, for several cells (a joined room's globe and extensions). */
+	public RoomSnapshot split(int[] keep, boolean only) {
+		java.util.Set<Integer> chosen = new java.util.HashSet<>();
+		for (int k : keep) {
+			if (k >= 0) {
+				chosen.add(k);
+			}
+		}
 		List<BlockState> p = new ArrayList<>(palette);
 		int air = p.indexOf(net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
 		if (air < 0) {
@@ -279,7 +290,7 @@ public final class RoomSnapshot {
 		}
 		int[] c = new int[cells.length];
 		for (int i = 0; i < c.length; i++) {
-			c[i] = (i == cell) != only ? air : cells[i];
+			c[i] = chosen.contains(i) != only ? air : cells[i];
 		}
 		return new RoomSnapshot(room, size, version, p, c, light, holderCells, holderRooms, dataCells, data, shape);
 	}

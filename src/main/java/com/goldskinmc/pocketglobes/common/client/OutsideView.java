@@ -1,6 +1,7 @@
 package com.goldskinmc.pocketglobes.common.client;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
+import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.holder.MiniatureFrame;
 import com.goldskinmc.pocketglobes.common.holder.RoomHolderBlock;
 import com.goldskinmc.pocketglobes.common.room.RoomLayout;
@@ -71,6 +72,9 @@ public final class OutsideView {
 		int s = area.size();
 		int[] cells = area.holderCells();
 		int[] rooms = area.holderRooms();
+		if (java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("outsideglobes")) {
+			return;
+		}
 		for (int i = 0; i < cells.length; i++) {
 			if (rooms[i] <= 0 || rooms[i] == v.room()) {
 				continue;
@@ -82,7 +86,7 @@ public final class OutsideView {
 			int x = cells[i] % s, z = cells[i] / s % s, y = cells[i] / (s * s);
 			pose.pushPose();
 			pose.translate(x, y, z);
-			MiniatureRenderer.submit(rooms[i], inner, pose, collector, camera);
+			MiniatureRenderer.submitPlaced(rooms[i], inner, pose, collector, camera);
 			pose.popPose();
 		}
 	}
@@ -115,6 +119,9 @@ public final class OutsideView {
 		return view;
 	}
 
+	/** The room and its section count the latest bake left out its own blocks for (its snapshot may come after its outside). */
+	private static int ownFor, ownSections;
+
 	public static void onOutside(Payloads.Outside payload) {
 		Payloads.Outside before = view;
 		view = payload;
@@ -130,9 +137,22 @@ public final class OutsideView {
 		var area = payload.area().withRoom(standIn(payload.room()));
 		int c = area.size() / 2;
 		boolean placed = !payload.held() && RoomHolderBlock.frameOf(area.state(c, c, c)) != null;
-		int cell = area.index(c, c, c);
-		var world = RoomMesh.prepare(placed ? area.split(cell, false) : area, same ? mesh : null, payload.min());
-		var globe = placed ? RoomMesh.prepare(area.split(cell, true), same ? globeMesh : null, payload.min()) : null;
+		// the globe's block and, for a joined room, its extensions: drawn giant they fall exactly on the room's own shell (owner,
+		// Dec 15: a joined room's extensions drawn giant over its own walls, the ground under them showing through)
+		RoomShape shape = LeaveHold.shapeOf(payload.room());
+		int[] own = new int[shape.sections().length];
+		for (int i = 0; i < own.length; i++) {
+			int s = shape.sections()[i];
+			int x = c + RoomShape.x(s), y = c + RoomShape.y(s), z = c + RoomShape.z(s);
+			own[i] = x < 0 || y < 0 || z < 0 || x >= area.size() || y >= area.size() || z >= area.size() ? -1 : area.index(x, y, z);
+		}
+		if (own.length == 0) {
+			own = new int[] {area.index(c, c, c)};
+		}
+		ownFor = payload.room();
+		ownSections = shape.sections().length;
+		var world = RoomMesh.prepare(placed ? area.split(own, false) : area, same ? mesh : null, payload.min());
+		var globe = placed ? RoomMesh.prepare(area.split(own, true), same ? globeMesh : null, payload.min()) : null;
 		bakingFor = payload;
 		baking = CompletableFuture.supplyAsync(() -> new Baked(world.get(), globe == null ? null : globe.get()), Util.backgroundExecutor()).exceptionally(e -> {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
@@ -306,6 +326,9 @@ public final class OutsideView {
 		if (v == null || mesh == null || RoomLayout.roomAt(Mth.floor(cam.x), Mth.floor(cam.z)) != v.room()) {
 			return;
 		}
+		if (view == v && !v.held() && ownFor == v.room() && baking == null && LeaveHold.shapeOf(v.room()).sections().length != ownSections) {
+			onOutside(v);   // the room's shape came after its outside: bake again without its extensions
+		}
 		int r = v.area().size() / 2;   // the area is centred on the globe
 		MiniatureFrame frame = v.held() ? MiniatureFrame.GLOBE : RoomHolderBlock.frameOf(v.area().state(r, r, r));
 		if (frame == null) {
@@ -331,7 +354,9 @@ public final class OutsideView {
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
 			MiniatureGpu.deferTranslucent();
-			MiniatureRenderer.submitBlocks(mesh, pose, collector, false, true);
+			if (!java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("outsidemesh")) {
+				MiniatureRenderer.submitBlocks(mesh, pose, collector, false, true);
+			}
 			submitGlobes(v, pose, collector, camera);
 			Payloads.Outside outer = beyond(v.room());
 			if (outer != null) {

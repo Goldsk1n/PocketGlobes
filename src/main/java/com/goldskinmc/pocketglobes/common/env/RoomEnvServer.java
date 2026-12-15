@@ -513,9 +513,13 @@ public final class RoomEnvServer {
 			return false;
 		}
 		int x0 = RoomLayout.originX(room), z0 = RoomLayout.originZ(room);
+		// every section's chunks, not only the globe's (owner, Dec 15: a thunderstorm fell only in the globe's section of a room
+		// with extensions; rain and snow fall where the biome has them)
+		com.goldskinmc.pocketglobes.common.room.RoomShape shape = com.goldskinmc.pocketglobes.common.room.Rooms.shapeOf(server, room);
+		int bx0 = x0 + 16 * shape.minX - 1, bx1 = x0 + 16 * shape.maxX + env.size, bz0 = z0 + 16 * shape.minZ - 1, bz1 = z0 + 16 * shape.maxZ + env.size;
 		List<ChunkAccess> chunks = new java.util.ArrayList<>();
-		for (int cz = SectionPos.blockToSectionCoord(z0 - 1); cz <= SectionPos.blockToSectionCoord(z0 + env.size); cz++) {
-			for (int cx = SectionPos.blockToSectionCoord(x0 - 1); cx <= SectionPos.blockToSectionCoord(x0 + env.size); cx++) {
+		for (int cz = SectionPos.blockToSectionCoord(bz0); cz <= SectionPos.blockToSectionCoord(bz1); cz++) {
+			for (int cx = SectionPos.blockToSectionCoord(bx0); cx <= SectionPos.blockToSectionCoord(bx1); cx++) {
 				ChunkAccess chunk = pocket.getChunk(cx, cz);
 				chunk.fillBiomesFromNoise((qx, qy, qz) -> biome);
 				chunk.markUnsaved();
@@ -528,6 +532,16 @@ public final class RoomEnvServer {
 		env.build(server.registryAccess());
 		changed(server, env);
 		return true;
+	}
+
+	/** Writes the room's biome again into the chunks its sections cover: after a section is added, taken off or turned. */
+	public static void coverShape(MinecraftServer server, int room) {
+		RoomEnv env = env(server, room);
+		if (env == null || env.biome == null) {
+			return;
+		}
+		server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME).get(env.biome)
+				.ifPresent(biome -> setBiome(server, room, biome));
 	}
 
 	/** A new room takes the biome where its globe is set down (or the box it swapped in stood), in that world or room. */

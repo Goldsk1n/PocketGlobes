@@ -83,6 +83,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 			switch (phase) {
 				case 1 -> collector.submitCustom(SubmitRenderPhases.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
 				case 2 -> collector.submitCustom(SubmitRenderPhases.AFTER_TERRAIN, node);
+				case 3 -> collector.submitCustom(SubmitRenderPhases.SHADOWS, node);
 				default -> collector.submitCustom(SubmitRenderPhases.SOLID, node);
 			}
 		};

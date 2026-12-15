@@ -59,12 +59,28 @@ public final class MiniatureRenderer {
 	}
 
 	public static void submit(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		submit(room, frame, pose, collector, camera, true);
+	}
+
+	/**
+	 * A globe set down in the world round a room, giant from inside it: a room of several sections each where its block
+	 * stands, not fitted into the globe's block as a carried globe is (owner, Dec 15: a joined room beside a small room's
+	 * globe showed shrunk, its weather only in the globe's section).
+	 */
+	public static void submitPlaced(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		submit(room, frame, pose, collector, camera, OUTSIDE_FITTED);
+	}
+
+	/** For comparisons: {@code -Dpocketglobes.outsideFitted=true} fits placed joined rooms into their globe's block, as before. */
+	private static final boolean OUTSIDE_FITTED = Boolean.getBoolean("pocketglobes.outsideFitted");
+
+	private static void submit(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, boolean fit) {
 		if (depthNow > 0) {
 			// a globe inside a miniature: dropped on its floor, in a creature's hand, in a frame. One level deeper, as placed ones
 			// are, so a room's own globe lying in it ends at MAX_DEPTH (owner, Dec 10: thrown in its room, it drew itself in
 			// itself until the stack ran out, and the game stopped on the pushes left behind)
 			if (depthNow < MAX_DEPTH) {
-				submitRoom(room, frame, pose, collector, camera, depthNow + 1, true);
+				submitRoom(room, frame, pose, collector, camera, depthNow + 1, fit);
 			}
 			return;
 		}
@@ -73,7 +89,7 @@ public final class MiniatureRenderer {
 			if (!SKIP.contains("all")) {
 				tops++;
 				nearestTop = Math.min(nearestTop, distance(pose));
-				submitRoom(room, frame, pose, collector, camera, 1, true);
+				submitRoom(room, frame, pose, collector, camera, 1, fit);
 			}
 		} finally {
 			frameNanos += System.nanoTime() - t0;

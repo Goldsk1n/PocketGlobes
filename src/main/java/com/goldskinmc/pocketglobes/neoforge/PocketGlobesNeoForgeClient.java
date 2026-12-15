@@ -71,6 +71,7 @@ public final class PocketGlobesNeoForgeClient {
 			switch (phase) {
 				case 1 -> collector.submitSpecial(RenderPhaseKeys.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
 				case 2 -> collector.submitSpecial(RenderPhaseKeys.AFTER_TERRAIN, node);
+				case 3 -> collector.submitSpecial(RenderPhaseKeys.SHADOWS, node);
 				default -> collector.submitSpecial(RenderPhaseKeys.SOLID, node);
 			}
 		};

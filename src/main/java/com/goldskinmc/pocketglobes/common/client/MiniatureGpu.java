@@ -91,6 +91,12 @@ public final class MiniatureGpu {
 
 	/** Where a node is drawn: with the solid features, the translucent ones, or after the world's translucent blocks. */
 	static final int SOLID = 0, TRANSLUCENT = 1, AFTER_TERRAIN = 2;
+	/**
+	 * After everything solid, before every translucent feature (the room's glass walls among them), in the order submitted:
+	 * the game's shadow phase. Drawn with the solid ones, the outside's glass came before the sky boxes of the globes standing
+	 * there and hid them (owner, Dec 15: a joined room's thunderstorm beside a small room's globe never showed).
+	 */
+	static final int BEFORE_TRANSLUCENT = 3;
 
 	/** While the outside view is submitted: the translucent layers held back, in the order they came. */
 	private static java.util.@Nullable List<MiniatureFeatureRenderer.Submit> deferred;
@@ -105,8 +111,9 @@ public final class MiniatureGpu {
 	}
 
 	/**
-	 * Submits the held-back translucent layers after everything solid, before the level's own translucent blocks (the room's
-	 * glass walls, which would cut them away), innermost first: a room's water before the glass of the globe it is in.
+	 * Submits the held-back translucent layers after everything solid ({@link #BEFORE_TRANSLUCENT}), before the level's own
+	 * translucent blocks (the room's glass walls, which would cut them away), innermost first: a room's water before the glass
+	 * of the globe it is in.
 	 */
 	static void flushDeferred(SubmitNodeCollector collector) {
 		var held = deferred;
@@ -115,8 +122,21 @@ public final class MiniatureGpu {
 		if (held == null || out == null) {
 			return;
 		}
-		for (int i = held.size() - 1; i >= 0; i--) {
-			out.submit(collector, held.get(i), SOLID);
+		// rooms innermost first; one mesh's cubes farthest first, since they write depth (owner, Dec 15: seen from a joined
+		// room, a globe's glass cube came before the ice cube behind it and cut the ice away, the ground under it showing)
+		int end = held.size();
+		while (end > 0) {
+			int start = end - 1;
+			RoomMesh mesh = held.get(start).mesh();
+			while (start > 0 && held.get(start - 1).mesh() == mesh) {
+				start--;
+			}
+			var group = new java.util.ArrayList<>(held.subList(start, end));
+			group.sort(java.util.Comparator.comparingDouble((MiniatureFeatureRenderer.Submit n) -> n.distanceToCameraSq()).reversed());
+			for (var node : group) {
+				out.submit(collector, node, BEFORE_TRANSLUCENT);
+			}
+			end = start;
 		}
 	}
 

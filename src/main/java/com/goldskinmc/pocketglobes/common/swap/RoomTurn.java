@@ -124,6 +124,7 @@ public final class RoomTurn {
 				Swap.moveHolders(data, cubes.get(i), PocketGlobes.POCKET, from, Rotation.NONE, PocketGlobes.POCKET, to, rotation);
 			}
 			data.setShape(room, after);
+			com.goldskinmc.pocketglobes.common.env.RoomEnvServer.coverShape(server, room);
 			for (ServerPlayer player : List.copyOf(pocket.players())) {
 				if (RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) != room) {
 					continue;
