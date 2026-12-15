@@ -96,6 +96,11 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 	}
 
 	@Override
+	public net.minecraft.world.item.CreativeModeTab.Builder creativeTab() {
+		return net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab.builder();
+	}
+
+	@Override
 	public boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos) {
 		var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
 		var result = net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker()

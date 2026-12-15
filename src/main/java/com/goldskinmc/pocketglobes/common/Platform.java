@@ -28,4 +28,7 @@ public interface Platform {
 	 * the main hand. Handlers other than vetoes run as for a real use; the block's own use does not.
 	 */
 	boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos);
+
+	/** A creative tab builder the loader places among the tabs (vanilla's own needs a row and column). */
+	net.minecraft.world.item.CreativeModeTab.Builder creativeTab();
 }

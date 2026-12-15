@@ -67,11 +67,11 @@ public final class PocketGlobesNeoForgeClient {
 		// Rooms' blocks drawn from buffers on the graphics card: a renderer for each dispatcher that asks
 		NeoForge.EVENT_BUS.addListener(RegisterFeatureRenderersEvent.class,
 				event -> event.register(MiniatureFeatureRenderer.TYPE, new MiniatureFeatureRenderer()));
-		MiniatureGpu.submitter = (collector, node, translucent) -> {
-			if (translucent) {
-				collector.submitSpecial(RenderPhaseKeys.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
-			} else {
-				collector.submitSpecial(RenderPhaseKeys.SOLID, node);
+		MiniatureGpu.submitter = (collector, node, phase) -> {
+			switch (phase) {
+				case 1 -> collector.submitSpecial(RenderPhaseKeys.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
+				case 2 -> collector.submitSpecial(RenderPhaseKeys.AFTER_TERRAIN, node);
+				default -> collector.submitSpecial(RenderPhaseKeys.SOLID, node);
 			}
 		};
 	}

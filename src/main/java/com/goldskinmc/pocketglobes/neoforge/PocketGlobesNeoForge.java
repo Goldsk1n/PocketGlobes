@@ -131,6 +131,11 @@ public final class PocketGlobesNeoForge implements Platform {
 	}
 
 	@Override
+	public net.minecraft.world.item.CreativeModeTab.Builder creativeTab() {
+		return net.minecraft.world.item.CreativeModeTab.builder();
+	}
+
+	@Override
 	public boolean mayUse(ServerPlayer player, ServerLevel level, BlockPos pos) {
 		var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false);
 		return !CommonHooks.onRightClickBlock(player, net.minecraft.world.InteractionHand.MAIN_HAND, pos, hit).isCanceled();

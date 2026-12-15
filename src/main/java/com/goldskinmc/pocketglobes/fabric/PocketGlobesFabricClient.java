@@ -79,11 +79,11 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> ClientRooms.tick());
 		// Rooms' blocks drawn from buffers on the graphics card
 		FeatureRendererRegistry.register(MiniatureFeatureRenderer.TYPE, MiniatureFeatureRenderer::new);
-		MiniatureGpu.submitter = (collector, node, translucent) -> {
-			if (translucent) {
-				collector.submitCustom(SubmitRenderPhases.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
-			} else {
-				collector.submitCustom(SubmitRenderPhases.SOLID, node);
+		MiniatureGpu.submitter = (collector, node, phase) -> {
+			switch (phase) {
+				case 1 -> collector.submitCustom(SubmitRenderPhases.TRANSLUCENT_BLOCKS_AND_ITEMS, node);
+				case 2 -> collector.submitCustom(SubmitRenderPhases.AFTER_TERRAIN, node);
+				default -> collector.submitCustom(SubmitRenderPhases.SOLID, node);
 			}
 		};
 	}

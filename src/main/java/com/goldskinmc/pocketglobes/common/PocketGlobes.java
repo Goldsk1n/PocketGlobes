@@ -170,6 +170,15 @@ public final class PocketGlobes {
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("portal_globe"))).useBlockDescriptionPrefix().stacksTo(1))));
 		registrar.register(Registries.ITEM, id("globe_link"), () -> GLOBE_LINK_ITEM.set(new com.goldskinmc.pocketglobes.common.portal.GlobeLinkItem(
 				new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id("globe_link"))).stacksTo(16))));
+		// Our creative tab (Dec 15): the globe, its extension and the Globe Link (portal globes come only from a Link)
+		registrar.register(Registries.CREATIVE_MODE_TAB, id("pocket_globes"), () -> platform.creativeTab()
+				.title(net.minecraft.network.chat.Component.translatable("itemGroup.pocketglobes"))
+				.icon(() -> new net.minecraft.world.item.ItemStack(GLOBE_ITEM.get()))
+				.displayItems((parameters, out) -> {
+					out.accept(GLOBE_ITEM.get());
+					out.accept(GLOBE_EXTENSION_ITEM.get());
+					out.accept(GLOBE_LINK_ITEM.get());
+				}).build());
 		registrar.register(Registries.BLOCK_ENTITY_TYPE, id("portal_globe"), () -> PORTAL_GLOBE_ENTITY.set(new BlockEntityType<>(
 				com.goldskinmc.pocketglobes.common.portal.PortalGlobeBlockEntity::new, Set.of(PORTAL_GLOBE.get()))));
 	}

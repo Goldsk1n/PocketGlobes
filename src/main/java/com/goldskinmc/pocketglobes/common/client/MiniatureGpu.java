@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 public final class MiniatureGpu {
 	/** Hands a node to the frame's collector in the solid or translucent phase; set by the loader layer. */
 	public interface Submitter {
-		void submit(SubmitNodeCollector collector, MiniatureFeatureRenderer.Submit node, boolean translucent);
+		void submit(SubmitNodeCollector collector, MiniatureFeatureRenderer.Submit node, int phase);
 	}
 
 	public static @Nullable Submitter submitter;
@@ -71,8 +71,13 @@ public final class MiniatureGpu {
 						var node = new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer);
 						if (deferred != null && layer == ChunkSectionLayer.TRANSLUCENT) {
 							deferred.add(node);
+						} else if (layer != ChunkSectionLayer.TRANSLUCENT || early) {
+							out.submit(collector, node, SOLID);
 						} else {
-							out.submit(collector, node, !early && layer == ChunkSectionLayer.TRANSLUCENT);
+							// a shaped room's glass is in its mesh, not in the world's terrain as a lone globe's is: drawn with the
+							// level's translucent features it came before the world's ice and water and hid them where they stood
+							// behind it, showing the ground under them (owner, Dec 15: dirt in a stacked globe on ice)
+							out.submit(collector, node, mesh.hasShell ? AFTER_TERRAIN : TRANSLUCENT);
 						}
 					}
 				}
@@ -83,6 +88,9 @@ public final class MiniatureGpu {
 			return false;
 		}
 	}
+
+	/** Where a node is drawn: with the solid features, the translucent ones, or after the world's translucent blocks. */
+	static final int SOLID = 0, TRANSLUCENT = 1, AFTER_TERRAIN = 2;
 
 	/** While the outside view is submitted: the translucent layers held back, in the order they came. */
 	private static java.util.@Nullable List<MiniatureFeatureRenderer.Submit> deferred;
@@ -108,7 +116,7 @@ public final class MiniatureGpu {
 			return;
 		}
 		for (int i = held.size() - 1; i >= 0; i--) {
-			out.submit(collector, held.get(i), false);
+			out.submit(collector, held.get(i), SOLID);
 		}
 	}
 
