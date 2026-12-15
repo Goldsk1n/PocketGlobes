@@ -125,7 +125,7 @@
   "item.pocketglobes.globe_link.at": "%s, %s, %s in %s",
   "item.pocketglobes.portal_globe.named": "Portal Globe: %s",
   "pocketglobes.link.globe_at": "the globe at %s, %s, %s",
-  "pocketglobes.link.bound": "Bound to %s. Now use the Link on a second empty globe",
+  "pocketglobes.link.bound": "Linked to %s. Now use it on a second globe",
   "pocketglobes.link.cleared": "The Globe Link is cleared",
   "pocketglobes.link.aim": "Link with %s",
   "pocketglobes.link.aim_self": "Use again to clear the Link",

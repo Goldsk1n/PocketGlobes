@@ -77,7 +77,15 @@ public final class GlobeLinking {
 			lastMessage = t.getKey();
 		}
 		player.sendOverlayMessage(line);
+		SAID.put(player.getUUID(), player.level().getServer().getTickCount());
 	}
+
+	/**
+	 * When each player was last told something by a Link's use: the aim line waits {@link #SAID_TICKS} after it (owner, Dec 15:
+	 * the bind message showed for a split second, the line for aiming at the same globe replacing it at once).
+	 */
+	private static final Map<UUID, Integer> SAID = new HashMap<>();
+	private static final int SAID_TICKS = 60;
 
 	/** A Link used on a globe, an extension or a portal globe at {@code pos}. */
 	public static void click(ServerPlayer player, InteractionHand hand, BlockPos pos) {
@@ -127,7 +135,7 @@ public final class GlobeLinking {
 			}
 			stack.set(PocketGlobes.LINK.get(), new LinkBinding(here, room, name, Optional.of(player.getUUID())));
 			say(player, Component.translatable("pocketglobes.link.bound", label));
-			level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.2F);
+			level.playSound(null, pos, SoundEvents.LODESTONE_COMPASS_LOCK, SoundSource.PLAYERS, 1.0F, 1.0F);   // as a compass binds to a lodestone
 			return;
 		}
 		// the second globe: load what is needed, then check and convert in one tick
@@ -255,6 +263,9 @@ public final class GlobeLinking {
 			endB.setPartner(PortalGlobeBlockEntity.PLACED, 0);
 		}
 		stack.consume(1, player);
+		if (!stack.isEmpty() && GlobeLinkItem.is(stack)) {
+			stack.remove(PocketGlobes.LINK.get());   // not used up (creative): a fresh Link, not one bound to a globe now a portal
+		}
 		say(player, Component.translatable("pocketglobes.link.done", p.a.label(), LinkBinding.label(p.nameB, p.b)));
 		PocketGlobes.LOG.info("{} linked {} (room {}) and {} (room {}) as portal pair {}", player.getScoreboardName(), p.a.pos(), p.a.room(),
 				p.b, p.roomB, pair);
@@ -392,6 +403,11 @@ public final class GlobeLinking {
 		String key = at.toString() + line.getString();
 		Shown last = SHOWN.get(player.getUUID());
 		int now = level.getServer().getTickCount();
+		Integer said = SAID.get(player.getUUID());
+		if (said != null && now - said < SAID_TICKS) {
+			SHOWN.remove(player.getUUID());   // shown once the message has had its time
+			return;
+		}
 		if (last == null || !last.key.equals(key) || now - last.tick >= 40) {
 			lastAim = ((net.minecraft.network.chat.contents.TranslatableContents) line.getContents()).getKey();
 			player.sendOverlayMessage(line);
@@ -402,5 +418,6 @@ public final class GlobeLinking {
 	public static void serverStopped() {
 		PENDING.clear();
 		SHOWN.clear();
+		SAID.clear();
 	}
 }
