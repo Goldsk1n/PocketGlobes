@@ -384,6 +384,14 @@ public final class ClientRooms {
 			entity.setPose(s.has(EntitySnap.CROUCHING) ? Pose.CROUCHING : Pose.STANDING);
 			entity.setShiftKeyDown(s.has(EntitySnap.CROUCHING));
 		}
+		if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
+			if (s.has(EntitySnap.HURT) && living.hurtTime == 0) {
+				living.hurtDuration = 10;
+				living.hurtTime = 10;   // the red flash, as a hit starts it
+			} else if (!s.has(EntitySnap.HURT) && living.hurtTime > 0 && living.getHealth() > 0) {
+				living.hurtTime = 0;
+			}
+		}
 		if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.showArms() != s.has(EntitySnap.ARMS)) {
 			stand.setShowArms(s.has(EntitySnap.ARMS));
 		}

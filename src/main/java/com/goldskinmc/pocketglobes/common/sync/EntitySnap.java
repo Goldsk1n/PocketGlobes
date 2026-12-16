@@ -33,6 +33,8 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 	public static final byte ARMS = 8;
 	/** Everything about it: a client without its stand-in makes one only from such a snap. */
 	public static final byte FULL = 16;
+	/** Hurt in the last half second: its stand-in flashes red as the creature does (owner, Dec 16: a burning zombie). */
+	public static final byte HURT = 32;
 	private static final StreamCodec<RegistryFriendlyByteBuf, EntityType<?>> TYPE = ByteBufCodecs.registry(Registries.ENTITY_TYPE);
 
 	/** An entity as seen from {@code origin}: its place in blocks from there, its facing, and who it is when a player. */
@@ -52,6 +54,9 @@ public record EntitySnap(int id, @Nullable EntityType<?> type, float x, float y,
 		float body = e instanceof net.minecraft.world.entity.LivingEntity living ? living.yBodyRot : e.getYRot();
 		if (e instanceof net.minecraft.world.entity.LivingEntity living && living.isSwinging()) {
 			flags |= SWINGING;
+		}
+		if (e instanceof net.minecraft.world.entity.LivingEntity living && living.hurtTime > 0) {
+			flags |= HURT;
 		}
 		if (e instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.showArms()) {
 			flags |= ARMS;

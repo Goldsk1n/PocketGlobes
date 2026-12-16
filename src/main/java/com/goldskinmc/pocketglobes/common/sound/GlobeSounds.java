@@ -51,6 +51,8 @@ public final class GlobeSounds {
 	private static int carriedTick = -1;
 	/** Sounds carried since the server started, each way, for tests. */
 	public static int out, in;
+	/** Explosions offered to the glass since the server started, for tests. */
+	public static int explosions;
 	/** Discs stopped through the glass since the server started, for tests. */
 	public static int discStops;
 

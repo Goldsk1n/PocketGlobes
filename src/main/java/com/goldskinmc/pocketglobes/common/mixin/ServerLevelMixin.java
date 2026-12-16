@@ -121,6 +121,24 @@ abstract class ServerLevelMixin implements LightningTargets {
 		GlobeSounds.played((ServerLevel) (Object) this, except, x, y, z, sound, source, volume, pitch, seed);
 	}
 
+	/**
+	 * Explosions: the game sends their sound inside the explosion's own message, past {@code playSeededSound}, so they are
+	 * carried here, as loud and low as the client plays them (owner, Dec 16: TNT went unheard through the glass).
+	 */
+	@Inject(method = "explode(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;Lnet/minecraft/world/level/ExplosionDamageCalculator;DDDFZLnet/minecraft/world/level/Level$ExplosionInteraction;Lnet/minecraft/core/particles/ParticleOptions;Lnet/minecraft/core/particles/ParticleOptions;Lnet/minecraft/util/random/WeightedList;Lnet/minecraft/core/Holder;)V",
+			at = @At("TAIL"), require = 0)
+	private void pocketglobes$explosionSound(Entity source, net.minecraft.world.damagesource.DamageSource damage,
+			net.minecraft.world.level.ExplosionDamageCalculator calculator, double x, double y, double z, float r, boolean fire,
+			net.minecraft.world.level.Level.ExplosionInteraction interaction, net.minecraft.core.particles.ParticleOptions small,
+			net.minecraft.core.particles.ParticleOptions large, net.minecraft.util.random.WeightedList<?> particles, Holder<SoundEvent> sound,
+			CallbackInfo ci) {
+		if (source == null || !source.isSilent()) {
+			ServerLevel self = (ServerLevel) (Object) this;
+			GlobeSounds.explosions++;
+			GlobeSounds.played(self, null, x, y, z, sound, SoundSource.BLOCKS, 4.0F, 0.7F, self.getRandom().nextLong());
+		}
+	}
+
 	@Inject(method = "playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
 			at = @At("TAIL"))
 	private void pocketglobes$soundOf(Entity except, Entity from, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed,
