@@ -190,7 +190,12 @@ public final class MiniatureRenderer {
 				pose.pushPose();
 				pose.translate(snapshot.boxX(), snapshot.boxY(), snapshot.boxZ());
 				if (!SKIP.contains("blocks")) {
-					submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room, false, only);
+					MiniatureGpu.shellLight = light;
+					try {
+						submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room, false, only);
+					} finally {
+						MiniatureGpu.shellLight = net.minecraft.util.LightCoordsUtil.FULL_BRIGHT;
+					}
 				}
 				if (snapshot.dataCells().length > 0 && !SKIP.contains("blockentities") && pixels(pose) >= SnapshotBlockEntities.MIN_PIXELS) {
 					SnapshotBlockEntities.submit(snapshot, room, pose, collector, camera, cx, cy, cz);

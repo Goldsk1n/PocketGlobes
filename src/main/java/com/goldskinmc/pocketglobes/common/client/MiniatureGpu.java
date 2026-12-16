@@ -68,7 +68,7 @@ public final class MiniatureGpu {
 					}
 					RoomMesh.Layer data = sections[i].layer(layer);
 					if (data != null && data.vertices() > 0) {
-						var node = new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer);
+						var node = new MiniatureFeatureRenderer.Submit(matrix, mesh, i, layer, shellLight);
 						if (deferred != null && layer == ChunkSectionLayer.TRANSLUCENT) {
 							deferred.add(node);
 						} else if (layer != ChunkSectionLayer.TRANSLUCENT || early) {
@@ -88,6 +88,9 @@ public final class MiniatureGpu {
 			return false;
 		}
 	}
+
+	/** The world's light where the globe being drawn stands, for a shaped room's frame and glass (set round its submit). */
+	static int shellLight = net.minecraft.util.LightCoordsUtil.FULL_BRIGHT;
 
 	/** Where a node is drawn: with the solid features, the translucent ones, or after the world's translucent blocks. */
 	static final int SOLID = 0, TRANSLUCENT = 1, AFTER_TERRAIN = 2;

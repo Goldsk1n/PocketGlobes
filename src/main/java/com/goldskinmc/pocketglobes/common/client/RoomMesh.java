@@ -51,7 +51,11 @@ public final class RoomMesh {
 		float[] floats = new float[5 * 256];
 		int[] ints = new int[3 * 256];
 		int vertices;
-		/** The first quad of each group, and the quad count at the end: {@code BUCKETS + 1} entries. */
+		/**
+		 * The first quad of each group, and the end of the room's own quads: {@code BUCKETS + 1} entries. A shaped room's
+		 * frame and glass follow them, to the layer's end: they are drawn in the light where the globe stands, not the room's
+		 * (owner, Dec 16: a joined room's frame drew dark and blue at night beside a lone globe's).
+		 */
 		final int[] bucketStart = new int[BUCKETS + 1];
 
 		void add(float x, float y, float z, float u, float v, int color, int light, int normal) {
@@ -139,11 +143,14 @@ public final class RoomMesh {
 		 */
 		void replay(VertexConsumer out, float @Nullable [] table, float scale) {
 			int overlay = OverlayTexture.NO_OVERLAY;
+			int shellFrom = bucketStart[BUCKETS] * 4;
 			for (int v = 0; v < vertices; v++) {
 				int f = v * 5;
 				int i = v * 3;
 				int color = ints[i], light = ints[i + 1], packed = ints[i + 2];
-				if (table != null) {
+				if (v >= shellFrom) {
+					light = LightCoordsUtil.FULL_BRIGHT;   // the shell: lit per globe at draw time (MiniatureFeatureRenderer)
+				} else if (table != null) {
 					color = MiniatureSky.relitColour(table, color, light);
 					light = LightCoordsUtil.FULL_BRIGHT;
 				}
@@ -407,21 +414,30 @@ public final class RoomMesh {
 				}
 			}
 		}
+		Map<ChunkSectionLayer, Layer> shellParts = new EnumMap<>(ChunkSectionLayer.class);
 		if (shell != null) {
-			addShell(parts, snapshot, x0, y0, z0, shell);
+			addShell(shellParts, snapshot, x0, y0, z0, shell);
 		}
 		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
-		parts.forEach((layer, buckets) -> {
+		for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+			Layer[] buckets = parts.get(layer);
+			Layer shellPart = shellParts.get(layer);
+			if (buckets == null && shellPart == null) {
+				continue;
+			}
 			Layer joined = new Layer();
 			for (int b = 0; b < Layer.BUCKETS; b++) {
 				joined.bucketStart[b] = joined.vertices / 4;
-				if (buckets[b] != null) {
+				if (buckets != null && buckets[b] != null) {
 					joined.append(buckets[b]);
 				}
 			}
 			joined.bucketStart[Layer.BUCKETS] = joined.vertices / 4;
+			if (shellPart != null) {
+				joined.append(shellPart);
+			}
 			layers.put(layer, joined);
-		});
+		}
 		return new Section(x0, y0, z0, span, layers);
 	}
 
@@ -429,7 +445,7 @@ public final class RoomMesh {
 	 * A shaped room's frame and glass round the cube at box (x0, y0, z0): frame and floor in the cutout layer, glass in the
 	 * translucent one, shaded by direction as the game shades blocks, lit by the room's light in the shell's own cell.
 	 */
-	private static void addShell(Map<ChunkSectionLayer, Layer[]> parts, RoomSnapshot snapshot, int x0, int y0, int z0,
+	private static void addShell(Map<ChunkSectionLayer, Layer> parts, RoomSnapshot snapshot, int x0, int y0, int z0,
 			net.minecraft.client.renderer.texture.TextureAtlasSprite sprite) {
 		int bx = snapshot.boxX(), by = snapshot.boxY(), bz = snapshot.boxZ();
 		int section = com.goldskinmc.pocketglobes.common.room.RoomShape.pack((x0 + bx + 1) >> 4, (y0 + by + 1) >> 4, (z0 + bz + 1) >> 4);
@@ -458,8 +474,7 @@ public final class RoomMesh {
 				int colour = 0xFF000000 | c << 16 | c << 8 | c;
 
 				int packedNormal = ((byte) Math.round(nx * 127) & 0xFF) | ((byte) Math.round(ny * 127) & 0xFF) << 8 | ((byte) Math.round(nz * 127) & 0xFF) << 16;
-				Layer[] buckets = parts.computeIfAbsent(layer, l -> new Layer[Layer.BUCKETS]);
-				Layer target = buckets[b] == null ? (buckets[b] = new Layer()) : buckets[b];
+				Layer target = parts.computeIfAbsent(layer, l -> new Layer());
 				for (int k = 0; k < 4; k++) {
 					int i = q + 8 * k;
 					target.add(v[i] - bx, v[i + 1] - by, v[i + 2] - bz, sprite.getU(v[i + 3] / 16), sprite.getV(v[i + 4] / 16), colour, light, packedNormal);

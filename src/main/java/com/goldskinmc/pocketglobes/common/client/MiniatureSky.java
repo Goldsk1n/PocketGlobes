@@ -133,6 +133,16 @@ public final class MiniatureSky {
 		collector.submitCustomGeometry(pose, all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
 			alpha = all;
 			skip = skipWalls;
+			if (shape != null && !shape.single()) {
+				// the sunset glow is the room's, not each section's (owner, Dec 16: a glow on every section of a joined room):
+				// measured from the middle of the whole room's floor, its height over the whole room
+				MiniatureFrame g = MiniatureFrame.GLOBE;
+				glowX = (shape.minX + g.skyMinX() + shape.maxX + g.skyMaxX()) / 2 - RoomShape.x(section);
+				glowZ = (shape.minZ + g.skyMinZ() + shape.maxZ + g.skyMaxZ()) / 2 - RoomShape.z(section);
+				glowBottom = shape.minY + g.skyBottom() - RoomShape.y(section);
+				glowTop = shape.maxY + g.skyTop() - RoomShape.y(section);
+				glowShape = true;
+			}
 			try {
 				backdrop(f, p, out, sky, sunrise, sunAngle);
 				if (stars > 0) {
@@ -150,9 +160,14 @@ public final class MiniatureSky {
 				}
 			} finally {
 				skip = 0;
+				glowShape = false;
 			}
 		});
 	}
+
+	/** The sunset glow's middle and height span while a section of a joined room is drawn, in its frame's units. */
+	private static boolean glowShape;
+	private static float glowX, glowZ, glowBottom, glowTop;
 
 	/**
 	 * Behind an inventory icon of a room that follows the world's sky (owner, Dec 11): the sky the viewer stands under now, so
@@ -252,8 +267,8 @@ public final class MiniatureSky {
 		int[] colours = new int[4];
 		for (int k = 0; k < 4; k++) {
 			float x = v[k * 3], y = v[k * 3 + 1], z = v[k * 3 + 2];
-			float h = (y - f.skyBottom()) / (f.skyTop() - f.skyBottom());
-			float dx = x - f.skyCentreX(), dz = z - f.skyCentreZ();
+			float h = glowShape ? Mth.clamp((y - glowBottom) / (glowTop - glowBottom), 0, 1) : (y - f.skyBottom()) / (f.skyTop() - f.skyBottom());
+			float dx = x - (glowShape ? glowX : f.skyCentreX()), dz = z - (glowShape ? glowZ : f.skyCentreZ());
 			float toward = Math.max(0, dx * side / (float) Math.sqrt(dx * dx + dz * dz + 1e-6F));
 			float glow = Mth.clamp(sunrise.w() * toward * (1 - h) * (1 - h) * 1.4F, 0, 1);
 			colours[k] = ARGB.colorFromFloat(1, Mth.lerp(glow, sky.x(), sunrise.x()), Mth.lerp(glow, sky.y(), sunrise.y()), Mth.lerp(glow, sky.z(), sunrise.z()));
@@ -638,6 +653,19 @@ public final class MiniatureSky {
 			viewerGamma = gamma;
 		}
 		return viewer;
+	}
+
+	/**
+	 * The colour the viewer's world gives a white block at this packed light: a joined room's frame and glass, drawn at full
+	 * light from the room's mesh, take it as the draw's colour, so they are lit as a lone globe's are.
+	 */
+	static org.joml.Vector4f worldLightColour(int light) {
+		float[] t = viewerTable();
+		if (t == null || light == net.minecraft.util.LightCoordsUtil.FULL_BRIGHT) {
+			return new org.joml.Vector4f(1, 1, 1, 1);
+		}
+		int c = relitColour(t, 0xFFFFFFFF, light);
+		return new org.joml.Vector4f(ARGB.redFloat(c), ARGB.greenFloat(c), ARGB.blueFloat(c), 1);
 	}
 
 	private static float luma(float[] t, int block, int sky) {

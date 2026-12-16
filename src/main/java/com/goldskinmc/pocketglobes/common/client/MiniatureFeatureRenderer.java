@@ -42,7 +42,11 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 	public static final FeatureRendererType<Submit> TYPE = FeatureRendererType.create("Pocket Globes miniature");
 
 	/** One layer of a room under a pose (room-local blocks to the camera). */
-	public record Submit(Matrix4f pose, RoomMesh mesh, int section, ChunkSectionLayer layer) implements TranslucentSubmit {
+	public record Submit(Matrix4f pose, RoomMesh mesh, int section, ChunkSectionLayer layer, int shellLight) implements TranslucentSubmit {
+		public Submit(Matrix4f pose, RoomMesh mesh, int section, ChunkSectionLayer layer) {
+			this(pose, mesh, section, layer, net.minecraft.util.LightCoordsUtil.FULL_BRIGHT);
+		}
+
 		@Override
 		public float distanceToCameraSq() {
 			RoomMesh.Section cube = mesh.sections()[section];
@@ -97,12 +101,18 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 					continue;
 				}
 				int[] ranges = facingRanges(buffer.bucketStart(), submit.pose(), submit.mesh().sections()[submit.section()]);
-				if (ranges.length == 0) {
-					continue;
+				if (ranges.length > 0) {
+					GpuBufferSlice transform = transform(view, submit.pose(), submit.mesh().worldScale, null);
+					draws.add(new Draw(buffer.vertices(), buffer.indexCount(), ranges, format, submit.layer(), transform));
+					indices = Math.max(indices, buffer.indexCount());
 				}
-				GpuBufferSlice transform = transform(view, submit.pose(), submit.mesh().worldScale);
-				draws.add(new Draw(buffer.vertices(), buffer.indexCount(), ranges, format, submit.layer(), transform));
-				indices = Math.max(indices, buffer.indexCount());
+				// a shaped room's frame and glass, after the room's quads: in the light where the globe stands
+				int shellFrom = buffer.bucketStart()[RoomMesh.Layer.BUCKETS], quads = buffer.indexCount() / 6;
+				if (quads > shellFrom) {
+					GpuBufferSlice transform = transform(view, submit.pose(), submit.mesh().worldScale, MiniatureSky.worldLightColour(submit.shellLight()));
+					draws.add(new Draw(buffer.vertices(), buffer.indexCount(), new int[] {shellFrom, quads - shellFrom}, format, submit.layer(), transform));
+					indices = Math.max(indices, buffer.indexCount());
+				}
 			}
 			if (indices > 0) {
 				RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(indices);   // grown here, outside the pass
@@ -207,14 +217,15 @@ public final class MiniatureFeatureRenderer implements FeatureRenderer<Miniature
 	 * at {@code worldScale}) is placed so the block shader's fog, which measures from {@code Position + ModelOffset}, measures
 	 * from the camera in real blocks: the offset is the camera in the mesh's own space, and the view takes it back off.
 	 */
-	private static GpuBufferSlice transform(Matrix4f view, Matrix4f pose, float worldScale) {
+	private static GpuBufferSlice transform(Matrix4f view, Matrix4f pose, float worldScale, @Nullable Vector4f colour) {
 		if (worldScale <= 0) {
-			return RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(pose));
+			return colour == null ? RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(pose))
+					: RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(view).mul(pose), colour, new Vector3f(), IDENTITY);
 		}
 		Matrix4f placed = new Matrix4f(pose).scale(1 / worldScale);
 		Vector3f camera = new Matrix4f(placed).invert().transformPosition(new Vector3f());
 		Matrix4f modelView = new Matrix4f(view).mul(placed).translate(camera);
-		return RenderSystem.getDynamicUniforms().writeTransform(modelView, WHITE, camera.negate(new Vector3f()), IDENTITY);
+		return RenderSystem.getDynamicUniforms().writeTransform(modelView, colour == null ? WHITE : colour, camera.negate(new Vector3f()), IDENTITY);
 	}
 
 	private static RenderPipeline pipeline(ChunkSectionLayer layer, @Nullable OitStage stage) {
