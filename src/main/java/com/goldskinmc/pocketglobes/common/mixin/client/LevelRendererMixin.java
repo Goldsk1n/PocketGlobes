@@ -1,26 +1,45 @@
 package com.goldskinmc.pocketglobes.common.mixin.client;
 
 import com.goldskinmc.pocketglobes.common.room.RoomShellBlock;
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.core.Direction;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** No outline box round the room's glass under the crosshair: the glass is drawn by {@code RoomGlass}, the box would be a wire cube in the air. */
+/**
+ * The outline round the room's glass under the crosshair is the face looked at, lying flat on the glass (owner, Dec 16):
+ * the glass is drawn as a surface at the room's edge, and the whole block's box was a wire cube reaching out into the view
+ * past it. The floor and frame keep the game's own outline.
+ */
 @Mixin(LevelRenderer.class)
 abstract class LevelRendererMixin {
-	@Inject(method = "submitBlockOutline", at = @At("HEAD"), cancellable = true)
-	private void pocketglobes$noGlassOutline(PoseStack pose, SubmitNodeCollector collector, LevelRenderState state, CallbackInfo ci) {
+	/** How thick the flat outline's box is: thin enough to read as one square. */
+	private static final double FLAT = 0.002;
+
+	@ModifyArg(method = "submitHitOutline", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitShapeOutline(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/phys/shapes/VoxelShape;Lnet/minecraft/client/renderer/rendertype/RenderType;IFZ)V"),
+			index = 1, require = 0)
+	private VoxelShape pocketglobes$flatGlassOutline(VoxelShape shape) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.level != null && mc.hitResult instanceof BlockHitResult hit
-				&& mc.level.getBlockState(hit.getBlockPos()).getBlock() instanceof RoomShellBlock shell && !shell.isFloor()) {
-			ci.cancel();
+		if (mc.level == null || !(mc.hitResult instanceof BlockHitResult hit)
+				|| !(mc.level.getBlockState(hit.getBlockPos()).getBlock() instanceof RoomShellBlock shell) || !shell.isGlass()) {
+			return shape;
 		}
+		return face(hit.getDirection());
+	}
+
+	/** The block's face on side {@code d}, as a thin box lying on it. */
+	private static VoxelShape face(Direction d) {
+		double lo = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 - FLAT : 0, hi = lo + FLAT;
+		return switch (d.getAxis()) {
+			case X -> Shapes.box(lo, 0, 0, hi, 1, 1);
+			case Y -> Shapes.box(0, lo, 0, 1, hi, 1);
+			case Z -> Shapes.box(0, 0, lo, 1, 1, hi);
+		};
 	}
 }

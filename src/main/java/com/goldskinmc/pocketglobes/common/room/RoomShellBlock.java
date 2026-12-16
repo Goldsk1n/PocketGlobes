@@ -57,6 +57,11 @@ public final class RoomShellBlock extends Block {
 		return floor;
 	}
 
+	/** Whether this is the walls' and roof's glass (drawn by the room's glass, not as a block). */
+	public boolean isGlass() {
+		return kind == Kind.GLASS;
+	}
+
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		return Shapes.block();
