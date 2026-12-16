@@ -114,6 +114,28 @@ public final class RoomWatch {
 		}
 	}
 
+	/**
+	 * Lightning in the pocket (Dec 16): every player watching the room it struck in is told, so the miniature flashes and
+	 * shows the bolt, which lives too short to be caught by the room's twice-a-second reads.
+	 */
+	public static void struck(ServerLevel pocket, BlockPos at) {
+		int room = com.goldskinmc.pocketglobes.common.room.RoomLayout.roomAt(at.getX(), at.getZ());
+		if (room <= 0) {
+			return;
+		}
+		BlockPos o = com.goldskinmc.pocketglobes.common.room.Rooms.origin(room);
+		Payloads.Strike strike = new Payloads.Strike(room, at.getX() - o.getX(), at.getY() - o.getY(), at.getZ() - o.getZ());
+		lastStrike = strike;
+		for (ServerPlayer player : pocket.getServer().getPlayerList().getPlayers()) {
+			if (watching.getOrDefault(player.getUUID(), Set.of()).contains(room)) {
+				PocketGlobes.platform.send(player, strike);
+			}
+		}
+	}
+
+	/** The last strike told to viewers, for tests. */
+	public static volatile Payloads.@org.jspecify.annotations.Nullable Strike lastStrike;
+
 	private static void send(ServerPlayer player, Payloads.Snapshot payload, boolean snapshot) {
 		PocketGlobes.platform.send(player, payload);
 		if (snapshot) {

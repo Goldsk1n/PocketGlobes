@@ -32,6 +32,7 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
+		Payloads.onStrike = com.goldskinmc.pocketglobes.common.client.MiniatureSky::strike;
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
 		Payloads.onOutsideDiff = OutsideView::onDiff;

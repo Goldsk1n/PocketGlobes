@@ -20,6 +20,8 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<SwapEffect> onSwapEffect = p -> {
 	};
+	public static java.util.function.Consumer<Strike> onStrike = p -> {
+	};
 	public static java.util.function.Consumer<Outside> onOutside = p -> {
 	};
 	public static java.util.function.Consumer<OutsideMove> onOutsideMove = p -> {
@@ -228,6 +230,18 @@ public final class Payloads {
 	 * room's ({@code out}, turned as they will be placed) grow out of it into the box whose lowest corner is {@code min}. Sent
 	 * before the swap's block changes, so it arrives first.
 	 */
+	/** Lightning struck in {@code room} at room-local {@code (x, y, z)}: its miniature flashes and shows the bolt (Dec 16). */
+	public record Strike(int room, int x, int y, int z) implements CustomPacketPayload {
+		public static final Type<Strike> TYPE = new Type<>(PocketGlobes.id("strike"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Strike> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Strike::room,
+				ByteBufCodecs.VAR_INT, Strike::x, ByteBufCodecs.VAR_INT, Strike::y, ByteBufCodecs.VAR_INT, Strike::z, Strike::new);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	public record SwapEffect(int holder, BlockPos min, RoomSnapshot in, RoomSnapshot out) implements CustomPacketPayload {
 		public static final Type<SwapEffect> TYPE = new Type<>(PocketGlobes.id("swap_effect"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, SwapEffect> CODEC = StreamCodec.composite(

@@ -43,6 +43,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
+		Payloads.onStrike = com.goldskinmc.pocketglobes.common.client.MiniatureSky::strike;
 		Payloads.onOutside = OutsideView::onOutside;
 		Payloads.onOutsideMove = OutsideView::onMove;
 		Payloads.onOutsideDiff = OutsideView::onDiff;
@@ -61,6 +62,7 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Entities.TYPE, (payload, context) -> Payloads.onEntities.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.SwapEffect.TYPE, (payload, context) -> Payloads.onSwapEffect.accept(payload));
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.Strike.TYPE, (payload, context) -> Payloads.onStrike.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Outside.TYPE, (payload, context) -> Payloads.onOutside.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideMove.TYPE, (payload, context) -> Payloads.onOutsideMove.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.OutsideDiff.TYPE, (payload, context) -> Payloads.onOutsideDiff.accept(payload));

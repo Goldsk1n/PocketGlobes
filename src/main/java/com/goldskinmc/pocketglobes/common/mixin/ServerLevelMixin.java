@@ -42,6 +42,15 @@ abstract class ServerLevelMixin implements LightningTargets {
 		return findLightningTargetAround(spot);
 	}
 
+	/** Lightning in a room: its miniature's viewers are told (Dec 16). */
+	@Inject(method = "addFreshEntity", at = @At("HEAD"))
+	private void pocketglobes$strike(net.minecraft.world.entity.Entity entity, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+		ServerLevel self = (ServerLevel) (Object) this;
+		if (entity instanceof net.minecraft.world.entity.LightningBolt && self.dimension() == PocketGlobes.POCKET) {
+			com.goldskinmc.pocketglobes.common.sync.RoomWatch.struck(self, entity.blockPosition());
+		}
+	}
+
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void pocketglobes$tagSystem(CallbackInfo ci) {
 		ServerLevel self = (ServerLevel) (Object) this;

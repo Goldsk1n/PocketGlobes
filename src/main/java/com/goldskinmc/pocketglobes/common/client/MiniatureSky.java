@@ -129,6 +129,20 @@ public final class MiniatureSky {
 		Biome.Precipitation falling = env.weather.precipitation();
 		var level = Minecraft.getInstance().level;
 		float time = (level == null ? 0 : level.getGameTime()) + partial;
+		// lightning struck in the room: the sky flashes white and fades, the bolt shows for its first ticks
+		Struck struck = STRUCK.get(room);
+		float age = struck == null ? Float.MAX_VALUE : time - struck.time;
+		if (struck != null && (age > FLASH_TICKS || age < -2)) {
+			STRUCK.remove(room, struck);
+			struck = null;
+		}
+		float flash = struck == null ? 0 : Mth.clamp(1 - age / FLASH_TICKS, 0, 1);
+		if (flash > 0) {
+			sky = new Vector3f(sky).lerp(new Vector3f(0.92F, 0.94F, 1.0F), 0.75F * flash);
+		}
+		Vector3fc skyNow = sky;
+		Struck bolt = struck != null && age < BOLT_TICKS ? struck : null;
+		int sec = shape == null || shape.single() ? RoomShape.CORE : section;
 		float all = fade;
 		collector.submitCustomGeometry(pose, all < 1 ? RenderTypes.entityTranslucent(WHITE) : RenderTypes.entitySolid(WHITE), (p, out) -> {
 			alpha = all;
@@ -144,19 +158,22 @@ public final class MiniatureSky {
 				glowShape = true;
 			}
 			try {
-				backdrop(f, p, out, sky, sunrise, sunAngle);
+				backdrop(f, p, out, skyNow, sunrise, sunAngle);
 				if (stars > 0) {
-					stars(f, p, out, sky, stars * (1 - rain));
+					stars(f, p, out, skyNow, stars * (1 - rain));
 				}
 				if (shape == null || shape.single()) {   // one section: the frame's own sky box, as before
-					body(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
-					body(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
+					body(f, p, out, skyNow, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain);
+					body(f, p, out, skyNow, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F);
 				} else {
-					bodyOnShape(f, p, out, sky, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain, shape, section);
-					bodyOnShape(f, p, out, sky, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F, shape, section);
+					bodyOnShape(f, p, out, skyNow, sunAngle, 0.07F, 0xFFFFF4B8, 1 - rain, shape, section);
+					bodyOnShape(f, p, out, skyNow, moonAngle, 0.05F, 0xFFDDE4F2, (1 - rain) * 0.9F, shape, section);
 				}
 				if (falling != Biome.Precipitation.NONE && rain > 0) {
-					precipitation(f, p, out, falling, rain, time);
+					precipitation(f, p, out, falling, rain, time, room, sec);
+				}
+				if (bolt != null) {
+					bolt(f, p, out, bolt, sec);
 				}
 			} finally {
 				skip = 0;
@@ -390,8 +407,124 @@ public final class MiniatureSky {
 		}
 	}
 
-	/** Flakes (or drops) falling through the room, each a small cross seen from both sides. */
-	private static void precipitation(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Biome.Precipitation kind, float level, float time) {
+	/** A strike in a room: when (client game time) and where (room-local). */
+	private record Struck(float time, int x, int y, int z) {
+	}
+
+	private static final Map<Integer, Struck> STRUCK = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final float FLASH_TICKS = 10, BOLT_TICKS = 6;
+
+	/** Lightning struck in a room ({@code Payloads.Strike}, Dec 16): its miniatures flash and show the bolt. */
+	public static void strike(com.goldskinmc.pocketglobes.common.sync.Payloads.Strike s) {
+		var level = Minecraft.getInstance().level;
+		STRUCK.put(s.room(), new Struck(level == null ? 0 : level.getGameTime(), s.x(), s.y(), s.z()));
+		strikesSeen++;
+	}
+
+	/** Strikes the client was told of, for tests. */
+	public static volatile int strikesSeen;
+
+	/** For tests: the room-local height drops stop at in a column (the block above the highest that stops rain). */
+	public static int rainStop(int room, int x, int z) {
+		Tops t = tops(room);
+		int hit = t == null ? Integer.MIN_VALUE : t.at(x, z);
+		return Math.max(hit + 1, 0);
+	}
+
+	/** For tests: whether a room's miniature is flashing now. */
+	public static boolean flashing(int room) {
+		return STRUCK.containsKey(room);
+	}
+
+	/**
+	 * The bolt: a jagged white line from the top of the sky down to where it struck, in the section whose columns hold the
+	 * strike (the part of it in a section above is drawn by that section).
+	 */
+	private static void bolt(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Struck s, int section) {
+		float block = f.roomWidth() / RoomShape.INTERIOR;
+		int sx = RoomShape.SECTION * RoomShape.x(section), sy = RoomShape.SECTION * RoomShape.y(section), sz = RoomShape.SECTION * RoomShape.z(section);
+		float bx = s.x - sx + 0.5F, bz = s.z - sz + 0.5F, by = s.y - sy;
+		if (bx < 0 || bz < 0 || bx > RoomShape.INTERIOR || bz > RoomShape.INTERIOR || by >= RoomShape.INTERIOR) {
+			return;
+		}
+		float bottom = f.roomY() + Math.max(by, 0) * block, top = f.skyTop() - 0.2F / 16 * f.scale();
+		if (top - bottom < block) {
+			return;
+		}
+		int n = 6;
+		float w = 0.35F * block;
+		int[] cols = {0xFFF2F5FF, 0xFFF2F5FF, 0xFFF2F5FF, 0xFFF2F5FF};
+		int seed = (int) s.time * 31 + s.x * 7 + s.z;
+		float px = f.roomX() + bx * block, pz = f.roomZ() + bz * block, py = bottom;
+		for (int i = 1; i <= n; i++) {
+			float t = i / (float) n;
+			float y = Mth.lerp(t, bottom, top);
+			float jx = i == n ? 0 : (hash(seed + i, 11) - 0.5F) * 1.2F * block;
+			float jz = i == n ? 0 : (hash(seed + i, 12) - 0.5F) * 1.2F * block;
+			float x = f.roomX() + bx * block + jx * (i < n ? 1 : 0), z = f.roomZ() + bz * block + jz;
+			float[] a = {px - w, py, pz, px + w, py, pz, x + w, y, z, x - w, y, z};
+			float[] b = {px, py, pz - w, px, py, pz + w, x, y, z + w, x, y, z - w};
+			quad(p, out, a, cols, 0, 0, 1);
+			quad(p, out, a, cols, 0, 0, -1);
+			quad(p, out, b, cols, 1, 0, 0);
+			quad(p, out, b, cols, -1, 0, 0);
+			px = x;
+			py = y;
+			pz = z;
+		}
+	}
+
+	/** Each room's highest blocking block per column (room-local y), by snapshot version, for where drops stop. */
+	private record Tops(int version, int minX, int minZ, int width, int depth, int[] top) {
+		int at(int x, int z) {
+			int i = x - minX, k = z - minZ;
+			return i < 0 || k < 0 || i >= width || k >= depth ? Integer.MIN_VALUE : top[k * width + i];
+		}
+	}
+
+	private static final Map<Integer, Tops> TOPS = new HashMap<>();
+
+	/** The highest block that stops rain in each room-local column (not the room's own shell), worked out once per snapshot. */
+	private static @Nullable Tops tops(int room) {
+		var sn = ClientRooms.snapshot(room);
+		if (sn == null) {
+			return null;
+		}
+		Tops t = TOPS.get(room);
+		if (t != null && t.version == sn.version()) {
+			return t;
+		}
+		int[] top = new int[sn.sx() * sn.sz()];
+		java.util.Arrays.fill(top, Integer.MIN_VALUE);
+		for (int z = 0; z < sn.sz(); z++) {
+			for (int x = 0; x < sn.sx(); x++) {
+				for (int y = sn.sy() - 1; y >= 0; y--) {
+					var state = sn.state(x, y, z);
+					if (state.isAir() || state.getBlock() instanceof com.goldskinmc.pocketglobes.common.room.RoomShellBlock) {
+						continue;
+					}
+					if (net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING.isOpaque().test(state)) {   // as the rain inside stops
+						top[z * sn.sx() + x] = sn.boxY() + y;
+						break;
+					}
+				}
+			}
+		}
+		t = new Tops(sn.version(), sn.boxX(), sn.boxZ(), sn.sx(), sn.sz(), top);
+		TOPS.put(room, t);
+		return t;
+	}
+
+	/**
+	 * Flakes (or drops) falling through the room, each a small cross seen from both sides: each in a column of the room, from
+	 * the sky down to the highest block there that stops rain (Dec 16: they fell through roofs), none where a block covers
+	 * the column at the section's top.
+	 */
+	private static void precipitation(MiniatureFrame f, PoseStack.Pose p, VertexConsumer out, Biome.Precipitation kind, float level, float time,
+			int room, int section) {
+		Tops tops = tops(room);
+		float block = f.roomWidth() / RoomShape.INTERIOR;
+		int ox = RoomShape.SECTION * RoomShape.x(section), oy = RoomShape.SECTION * RoomShape.y(section), oz = RoomShape.SECTION * RoomShape.z(section);
 		boolean snow = kind == Biome.Precipitation.SNOW;
 		int count = (int) (FLAKES * level);
 		float top = f.skyTop();
@@ -402,12 +535,22 @@ public final class MiniatureSky {
 		int col = snow ? 0xFFFFFFFF : 0xFF8AA4D8;
 		int[] cols = {col, col, col, col};
 		for (int i = 0; i < count; i++) {
+			int cx = (int) (hash(i, 6) * RoomShape.INTERIOR), cz = (int) (hash(i, 7) * RoomShape.INTERIOR);
+			int hit = tops == null ? Integer.MIN_VALUE : tops.at(ox + cx, oz + cz);
+			if (hit + 1 >= oy + RoomShape.INTERIOR) {
+				continue;   // covered at this section's top
+			}
+			float floor = f.roomY() + Math.max(hit + 1 - oy, 0) * block;
+			float span = top - h - floor;
+			if (span <= 0) {
+				continue;
+			}
 			float speed = (snow ? 0.0025F : 0.022F) * k * (0.75F + 0.5F * hash(i, 4));
-			float fall = (time * speed + hash(i, 5) * height) % height;
+			float fall = (time * speed + hash(i, 5) * height) % span;
 			float y = top - h - fall;
 			float sway = snow ? Mth.sin(time * 0.05F + i) * 0.25F / 16 * k : 0;
-			float x = Mth.lerp(hash(i, 6), f.skyMinX() + 0.4F / 16 * k, f.skyMaxX() - 0.4F / 16 * k) + sway;
-			float z = Mth.lerp(hash(i, 7), f.skyMinZ() + 0.4F / 16 * k, f.skyMaxZ() - 0.4F / 16 * k) + sway * 0.6F;
+			float x = f.roomX() + (cx + 0.15F + 0.7F * hash(i, 8)) * block + sway;
+			float z = f.roomZ() + (cz + 0.15F + 0.7F * hash(i, 9)) * block + sway * 0.6F;
 			float[] a = {x - w, y, z, x + w, y, z, x + w, y + h, z, x - w, y + h, z};
 			float[] b = {x, y, z - w, x, y, z + w, x, y + h, z + w, x, y + h, z - w};
 			quad(p, out, a, cols, 0, 0, 1);

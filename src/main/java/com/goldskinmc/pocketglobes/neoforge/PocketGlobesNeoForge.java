@@ -57,6 +57,7 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(Payloads.Snapshot.TYPE, Payloads.Snapshot.CODEC, (payload, context) -> Payloads.onSnapshot.accept(payload))
 				.playToClient(Payloads.Entities.TYPE, Payloads.Entities.CODEC, (payload, context) -> Payloads.onEntities.accept(payload))
 				.playToClient(Payloads.SwapEffect.TYPE, Payloads.SwapEffect.CODEC, (payload, context) -> Payloads.onSwapEffect.accept(payload))
+				.playToClient(Payloads.Strike.TYPE, Payloads.Strike.CODEC, (payload, context) -> Payloads.onStrike.accept(payload))
 				.playToClient(Payloads.Outside.TYPE, Payloads.Outside.CODEC, (payload, context) -> Payloads.onOutside.accept(payload))
 				.playToClient(Payloads.OutsideMove.TYPE, Payloads.OutsideMove.CODEC, (payload, context) -> Payloads.onOutsideMove.accept(payload))
 				.playToClient(Payloads.OutsideDiff.TYPE, Payloads.OutsideDiff.CODEC, (payload, context) -> Payloads.onOutsideDiff.accept(payload))
