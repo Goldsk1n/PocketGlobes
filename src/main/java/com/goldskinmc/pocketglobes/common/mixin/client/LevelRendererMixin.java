@@ -33,6 +33,21 @@ abstract class LevelRendererMixin {
 		return face(hit.getDirection());
 	}
 
+	/** In a room, the world's clouds from the place beside its globe matching the eye ({@code RoomClouds}). */
+	@ModifyArg(method = "prepareTranslucents", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/CloudRenderer;prepare(ILnet/minecraft/client/CloudStatus;FILnet/minecraft/world/phys/Vec3;JF)V"), index = 4)
+	private net.minecraft.world.phys.Vec3 pocketglobes$cloudCamera(net.minecraft.world.phys.Vec3 cam) {
+		net.minecraft.world.phys.Vec3 at = com.goldskinmc.pocketglobes.common.client.RoomClouds.camera(cam);
+		return at == null ? cam : at;
+	}
+
+	/** ... and none at all in a room with no giant view to match. */
+	@ModifyArg(method = "prepareTranslucents", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/CloudRenderer;prepare(ILnet/minecraft/client/CloudStatus;FILnet/minecraft/world/phys/Vec3;JF)V"), index = 0)
+	private int pocketglobes$cloudColour(int colour, net.minecraft.client.CloudStatus status, float bottom, int range, net.minecraft.world.phys.Vec3 cam, long time, float partial) {
+		return com.goldskinmc.pocketglobes.common.client.RoomClouds.camera(cam) == null ? 0 : colour;
+	}
+
 	/** The block's face on side {@code d}, as a thin box lying on it. */
 	private static VoxelShape face(Direction d) {
 		double lo = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 - FLAT : 0, hi = lo + FLAT;

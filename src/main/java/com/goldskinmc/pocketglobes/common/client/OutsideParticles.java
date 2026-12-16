@@ -43,6 +43,11 @@ public final class OutsideParticles {
 			return new Vec3(baseX + k * lx, baseY + k * ly, baseZ + k * lz);
 		}
 
+		/** The world place matching a pocket place (undoing {@link #place}; only for an unturned view). */
+		Vec3 back(double x, double y, double z) {
+			return new Vec3(min.getX() + offX + (x - baseX) / k, min.getY() + offY + (y - baseY) / k, min.getZ() + offZ + (z - baseZ) / k);
+		}
+
 		Vec3 turnMotion(double x, double y, double z) {
 			if (turn == 0) {
 				return new Vec3(x * k, y * k, z * k);
