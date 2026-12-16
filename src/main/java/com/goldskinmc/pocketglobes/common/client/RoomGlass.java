@@ -154,7 +154,7 @@ public final class RoomGlass {
 		}
 		pose.pushPose();
 		pose.translate(RoomLayout.originX(room) - cam.x, RoomLayout.FLOOR_Y - cam.y, RoomLayout.originZ(room) - cam.z);
-		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+		collector.submitCustomGeometry(pose, AssemblyShell.glass(), (p, out) -> {
 			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 			// walls and roof, faces turned inward; where a hold to leave is under way an opening grows in it (LeaveHold)
 			LeaveHold.Aim hold = LeaveHold.holdAim();
@@ -222,7 +222,7 @@ public final class RoomGlass {
 			int sx = RoomShape.x(section), sy = RoomShape.y(section), sz = RoomShape.z(section);
 			pose.pushPose();
 			pose.translate(RoomLayout.originX(room) + 16 * sx - cam.x, RoomLayout.FLOOR_Y + 16 * sy - cam.y, RoomLayout.originZ(room) + 16 * sz - cam.z);
-			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+			collector.submitCustomGeometry(pose, AssemblyShell.glass(), (p, out) -> {
 				for (int side = 0; side < 5; side++) {
 					if (!exposed(shape, sx, sy, sz, side)) {
 						continue;
@@ -506,7 +506,7 @@ public final class RoomGlass {
 		int glass = glassColour(l);
 		float e = 0.004F;
 		if (!shellGlassOff) {
-			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(SHEET), (p, out) -> {
+			collector.submitCustomGeometry(pose, AssemblyShell.glass(), (p, out) -> {
 				for (int side = 0; side < 5; side++) {
 					rect(p, out, side, s, 0, s, 0, s, e, side == 0 ? ROOF : WALL, glass, GLASS_LIGHT);
 				}

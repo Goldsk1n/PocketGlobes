@@ -353,6 +353,8 @@ public final class OutsideView {
 				pose.rotateDegrees(Axis.YP, turn);
 			}
 			pose.translate(-(frame.roomX() + w + ax), -(frame.roomY() + w + ay), -(frame.roomZ() + w + az));
+			OutsideParticles.placing = new OutsideParticles.Placing(v.room(), v.min(), RoomLayout.originX(v.room()) + half, RoomLayout.FLOOR_Y + half,
+					RoomLayout.originZ(v.room()) + half, frame.roomX() + w + ax, frame.roomY() + w + ay, frame.roomZ() + w + az, k, turn);
 			MiniatureGpu.deferTranslucent();
 			if (!java.util.Set.of(System.getProperty("pocketglobes.debug.skip", "").split(",")).contains("outsidemesh")) {
 				MiniatureRenderer.submitBlocks(mesh, pose, collector, false, true);

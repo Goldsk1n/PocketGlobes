@@ -46,6 +46,7 @@
 		"client.MinecraftMixin",
 		"client.MouseHandlerMixin",
 		"client.MultiPlayerGameModeMixin",
+		"client.ParticleAccessor",
 		"client.SkyRendererMixin"
 	],
 	"injectors": {

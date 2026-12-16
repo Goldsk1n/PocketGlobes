@@ -369,10 +369,12 @@ final class AssemblyShell {
 	/**
 	 * The shell's glass: as {@code entityTranslucent}, but writing no depth. Glass is drawn with the other custom geometry,
 	 * before the rooms' translucent blocks, and writing depth it hid the water and glass of the section behind it (Dec 13).
+	 * A room's own glass too (Dec 16): see-through particles are drawn after it, and the giant view's campfire smoke behind
+	 * the glass was hidden.
 	 */
 	private static net.minecraft.client.renderer.rendertype.@org.jspecify.annotations.Nullable RenderType glassType;
 
-	private static net.minecraft.client.renderer.rendertype.RenderType glass() {
+	static net.minecraft.client.renderer.rendertype.RenderType glass() {
 		if (glassType == null) {
 			var pipeline = com.mojang.renderpearl.api.pipeline.RenderPipeline.builder(net.minecraft.client.renderer.RenderPipelines.ENTITY_SNIPPET)
 					.withLocation(PocketGlobes.id("pipeline/assembly_glass")).withShaderDefine("ALPHA_CUTOUT", 0.1F).withShaderDefine("PER_FACE_LIGHTING")
