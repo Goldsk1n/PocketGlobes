@@ -415,8 +415,18 @@ public final class MiniatureRenderer {
 				continue;
 			}
 			RoomMesh.Layer data = sections[i].layer(layer);
-			if (data != null && data.vertices() > 0) {
-				collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, data::write));
+			if (data == null || data.vertices() == 0) {
+				continue;
+			}
+			int shellFrom = mesh.hasShell ? data.bucketStart(RoomMesh.Layer.BUCKETS) * 4 : data.vertices();
+			if (shellFrom > 0) {
+				collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, (p, out) -> data.write(p, out, 0, shellFrom, -1)));
+			}
+			if (shellFrom < data.vertices()) {
+				// a joined room's frame and glass in the world's light where the globe stands, as on the graphics card's route
+				// (owner, Dec 16: flying in and out of a joined room, its frame went dark in the room's own night)
+				int light = MiniatureGpu.shellLight;
+				collector.submitCustomGeometry(pose, type, (p, out) -> data.write(p, out, shellFrom, data.vertices(), light));
 			}
 		}
 	}

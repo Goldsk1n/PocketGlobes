@@ -110,12 +110,17 @@ public final class RoomMesh {
 
 		/** Writes the layer under a pose (camera-relative, scaled), as the custom geometry callback asks. */
 		public void write(PoseStack.Pose pose, VertexConsumer out) {
+			write(pose, out, 0, vertices, -1);
+		}
+
+		/** The vertices {@code from} to {@code to}; {@code light} at or above 0 in place of each vertex's own. */
+		public void write(PoseStack.Pose pose, VertexConsumer out, int from, int to, int light) {
 			Matrix4f m = pose.pose();
 			Matrix3f n = pose.normal();
 			float m00 = m.m00(), m01 = m.m01(), m02 = m.m02(), m10 = m.m10(), m11 = m.m11(), m12 = m.m12();
 			float m20 = m.m20(), m21 = m.m21(), m22 = m.m22(), m30 = m.m30(), m31 = m.m31(), m32 = m.m32();
 			int overlay = OverlayTexture.NO_OVERLAY;
-			for (int v = 0; v < vertices; v++) {
+			for (int v = from; v < to; v++) {
 				int f = v * 5;
 				int i = v * 3;
 				float x = floats[f], y = floats[f + 1], z = floats[f + 2];
@@ -133,7 +138,7 @@ public final class RoomMesh {
 					ty /= len;
 					tz /= len;
 				}
-				out.addVertex(px, py, pz, ints[i], floats[f + 3], floats[f + 4], overlay, ints[i + 1], tx, ty, tz);
+				out.addVertex(px, py, pz, ints[i], floats[f + 3], floats[f + 4], overlay, light >= 0 ? light : ints[i + 1], tx, ty, tz);
 			}
 		}
 
