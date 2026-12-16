@@ -57,11 +57,6 @@ public final class GlobeLinkItem extends Item {
 	}
 
 	@Override
-	public boolean isFoil(ItemStack stack) {
-		return stack.has(PocketGlobes.LINK.get()) || super.isFoil(stack);
-	}
-
-	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> out, TooltipFlag flag) {
 		super.appendHoverText(stack, context, display, out, flag);
 		LinkBinding bound = stack.get(PocketGlobes.LINK.get());
