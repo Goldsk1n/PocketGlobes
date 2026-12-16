@@ -85,6 +85,7 @@ public final class RoomEnvServer {
 	/** A new pocket level, so a new server (singleplayer opens one per world): the last one's rooms are dropped. */
 	public static void pocketCreated(ServerLevel pocket) {
 		RoomEnvs.SERVER.clear();
+		RoomEnvs.SERVER.shapes = id -> com.goldskinmc.pocketglobes.common.room.Rooms.shapeOf(pocket.getServer(), id);
 		RoomEnvSync.reset();
 		((PocketSystem) pocket.environmentAttributes()).pocketglobes$setRooms(RoomEnvs.SERVER);
 	}
@@ -342,13 +343,18 @@ public final class RoomEnvServer {
 			if (!env.weather.thundering() || pocket.getRandom().nextInt(STRIKE_ODDS) != 0) {
 				continue;
 			}
-			BlockPos spot = new BlockPos(RoomLayout.originX(env.room) + pocket.getRandom().nextInt(env.size), RoomLayout.FLOOR_Y,
-					RoomLayout.originZ(env.room) + pocket.getRandom().nextInt(env.size));
+			// a spot in any of the room's sections (a joined room's storm strikes all of it)
+			int[] sections = RoomEnvs.SERVER.shapes.apply(env.room).sections();
+			int section = sections[pocket.getRandom().nextInt(sections.length)];
+			BlockPos spot = new BlockPos(RoomLayout.originX(env.room) + com.goldskinmc.pocketglobes.common.room.RoomShape.SECTION
+					* com.goldskinmc.pocketglobes.common.room.RoomShape.x(section) + pocket.getRandom().nextInt(env.size), RoomLayout.FLOOR_Y,
+					RoomLayout.originZ(env.room) + com.goldskinmc.pocketglobes.common.room.RoomShape.SECTION
+					* com.goldskinmc.pocketglobes.common.room.RoomShape.z(section) + pocket.getRandom().nextInt(env.size));
 			if (!pocket.shouldTickBlocksAt(spot)) {
 				continue;   // nobody keeps the room loaded
 			}
 			BlockPos pos = rod(pocket, env).orElseGet(() -> ((LightningTargets) pocket).pocketglobes$lightningTarget(spot));
-			if (!env.covers(pos.getX(), pos.getZ(), 0) || !pocket.isRainingAt(pos)) {
+			if (!RoomEnvs.SERVER.covers(env, pos.getX(), pos.getZ(), 0) || !pocket.isRainingAt(pos)) {
 				continue;
 			}
 			RoomEnvs.inRoom(pocket, pos.getX(), pos.getZ(), () -> {
@@ -386,9 +392,10 @@ public final class RoomEnvServer {
 	private static Optional<BlockPos> rod(ServerLevel pocket, RoomEnv env) {
 		BlockPos centre = BlockPos.containing(env.centre());
 		return pocket.getPoiManager().findClosest(p -> p.is(PoiTypes.LIGHTNING_ROD),
-				rod -> env.covers(rod.getX(), rod.getZ(), 0)
+				rod -> RoomEnvs.SERVER.covers(env, rod.getX(), rod.getZ(), 0)
 						&& rod.getY() == pocket.getHeight(Heightmap.Types.MOTION_BLOCKING, rod.getX(), rod.getZ()) - 1,
-				centre, env.size, PoiManager.Occupancy.ANY).map(BlockPos::above);
+				centre, env.size + com.goldskinmc.pocketglobes.common.room.RoomShape.SECTION * Math.max(RoomEnvs.SERVER.shapes.apply(env.room).spanX(),
+						RoomEnvs.SERVER.shapes.apply(env.room).spanZ()), PoiManager.Occupancy.ANY).map(BlockPos::above);
 	}
 
 	/** Strikes since the server started, for tests. */
@@ -400,7 +407,7 @@ public final class RoomEnvServer {
 	 */
 	public static void precipitate(ServerLevel level, BlockPos column) {
 		RoomEnv env = RoomEnvs.SERVER.at(column.getX(), column.getZ());
-		if (env == null || !env.covers(column.getX(), column.getZ(), 0)) {
+		if (env == null || !RoomEnvs.SERVER.covers(env, column.getX(), column.getZ(), 0)) {
 			return;
 		}
 		BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);

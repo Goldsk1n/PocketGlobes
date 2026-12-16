@@ -27,6 +27,7 @@ public final class ClientRoomEnvs {
 			session = level.registryAccess();
 			RoomEnvs.CLIENT.clear();
 		}
+		RoomEnvs.CLIENT.shapes = LeaveHold::shapeOf;
 		if (level.dimension() == PocketGlobes.POCKET) {
 			((PocketSystem) level.environmentAttributes()).pocketglobes$setRooms(RoomEnvs.CLIENT);
 		}

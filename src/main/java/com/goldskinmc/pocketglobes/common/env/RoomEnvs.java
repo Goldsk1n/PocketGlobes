@@ -20,6 +20,30 @@ import org.jspecify.annotations.Nullable;
 public final class RoomEnvs {
 	public static final RoomEnvs SERVER = new RoomEnvs();
 	public static final RoomEnvs CLIENT = new RoomEnvs();
+
+	/** Each room's shape on this side (Dec 16: rain fell in a joined room's first section only); one section until set. */
+	public volatile java.util.function.IntFunction<com.goldskinmc.pocketglobes.common.room.RoomShape> shapes =
+			id -> com.goldskinmc.pocketglobes.common.room.RoomShape.SINGLE;
+
+	/**
+	 * Whether a column of the pocket is in the room's weather: inside any of its sections or an open join between them
+	 * ({@code margin} 0), or also in its shell ({@code margin} 1). A one-section room as {@link RoomEnv#covers}.
+	 */
+	public boolean covers(RoomEnv env, int x, int z, int margin) {
+		var shape = shapes.apply(env.room);
+		if (shape.single()) {
+			return env.covers(x, z, margin);
+		}
+		int lx = x - RoomLayout.originX(env.room), lz = z - RoomLayout.originZ(env.room);
+		for (int s : shape.sections()) {
+			var kind = shape.kind(lx, com.goldskinmc.pocketglobes.common.room.RoomShape.SECTION * com.goldskinmc.pocketglobes.common.room.RoomShape.y(s) + 5, lz);
+			if (kind == com.goldskinmc.pocketglobes.common.room.RoomShape.Kind.ROOM
+					|| (margin > 0 && kind != com.goldskinmc.pocketglobes.common.room.RoomShape.Kind.NONE)) {
+				return true;
+			}
+		}
+		return false;
+	}
 	/** The client's camera, for client reads with no position (rain level); set by the client mixin. */
 	public static volatile Supplier<@Nullable Vec3> camera = () -> null;
 
@@ -121,7 +145,7 @@ public final class RoomEnvs {
 	 */
 	public Biome.Precipitation precipitationAt(Level level, BlockPos pos) {
 		RoomEnv env = at(pos.getX(), pos.getZ());
-		if (env == null || !env.covers(pos.getX(), pos.getZ(), 1)) {
+		if (env == null || !covers(env, pos.getX(), pos.getZ(), 1)) {
 			return Biome.Precipitation.NONE;
 		}
 		Biome.Precipitation falling = env.weather.falling();
@@ -149,7 +173,7 @@ public final class RoomEnvs {
 	/** H10: what the client draws falling in this column of the pocket. */
 	public static Biome.Precipitation clientPrecipitationAt(BlockPos pos) {
 		RoomEnv env = CLIENT.at(pos.getX(), pos.getZ());
-		if (env == null || !env.covers(pos.getX(), pos.getZ(), 1)) {
+		if (env == null || !CLIENT.covers(env, pos.getX(), pos.getZ(), 1)) {
 			return Biome.Precipitation.NONE;
 		}
 		return env.weather.precipitation();

@@ -124,7 +124,7 @@ public final class LeaveHold {
 	}
 
 	/** The shape of the room the client has, as its snapshot says: one section until one comes. */
-	static RoomShape shapeOf(int room) {
+	public static RoomShape shapeOf(int room) {
 		var snapshot = room > 0 ? ClientRooms.snapshot(room) : null;
 		return snapshot == null || !snapshot.shaped() ? RoomShape.SINGLE : RoomShape.of(snapshot.shape());
 	}
