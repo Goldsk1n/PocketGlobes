@@ -324,6 +324,7 @@ public final class RoomMesh {
 		BlockPos origin = seedOrigin.immutable();
 		net.minecraft.client.renderer.texture.TextureAtlasSprite shell = !snapshot.shaped() || NO_SHELL ? null
 				: mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(AssemblyShell.SPRITE);
+		LONE_FLOOR = mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(com.goldskinmc.pocketglobes.common.PocketGlobes.id("block/room_floor_top"));
 		return () -> {
 			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin, shell);
 			mesh.biomeKey = biomeKey;
@@ -418,6 +419,9 @@ public final class RoomMesh {
 		if (shell != null) {
 			addShell(shellParts, snapshot, x0, y0, z0, shell);
 		}
+		if (!snapshot.shaped() && y0 == 0 && LONE_FLOOR != null && !BASE_FLOOR) {
+			addLoneFloor(parts, snapshot, x0, z0, span);
+		}
 		Map<ChunkSectionLayer, Layer> layers = new EnumMap<>(ChunkSectionLayer.class);
 		for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
 			Layer[] buckets = parts.get(layer);
@@ -439,6 +443,36 @@ public final class RoomMesh {
 			layers.put(layer, joined);
 		}
 		return new Section(x0, y0, z0, span, layers);
+	}
+
+	/** The floor block's top, for a lone room's floor in its miniature (looked up on the render thread). */
+	static volatile net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite LONE_FLOOR;
+	/** The globe's painted base as a lone room's floor, as before Dec 16 (for comparisons). */
+	static final boolean BASE_FLOOR = Boolean.getBoolean("pocketglobes.loneBaseFloor");
+	/** How far above the globe's base the floor is laid, in room blocks: clear of it, under anything standing on it. */
+	private static final float LONE_FLOOR_LIFT = 0.004F;
+
+	/**
+	 * A lone room's floor, as a joined room's is drawn: the room's own floor blocks' tops (tinted as in the room) in the
+	 * room's light, laid just over the globe's painted base, which the world lights (owner, Dec 16: at night a lone globe's
+	 * floor was lit by a lantern beside it, a joined room's dark). The base's rim under the walls stays the model's.
+	 */
+	private static void addLoneFloor(Map<ChunkSectionLayer, Layer[]> parts, RoomSnapshot snapshot, int x0, int z0, int span) {
+		net.minecraft.client.renderer.texture.TextureAtlasSprite sprite = LONE_FLOOR;
+		Layer[] buckets = parts.computeIfAbsent(ChunkSectionLayer.SOLID, l -> new Layer[Layer.BUCKETS]);
+		Layer target = buckets[1] == null ? (buckets[1] = new Layer()) : buckets[1];
+		int up = 127 << 8;
+		float y = LONE_FLOOR_LIFT;
+		for (int z = z0; z < Math.min(z0 + span, snapshot.sz()); z++) {
+			for (int x = x0; x < Math.min(x0 + span, snapshot.sx()); x++) {
+				int light = snapshot.blockLight(x, 0, z) << 4 | snapshot.skyLight(x, 0, z) << 20;
+				int colour = 0xFF000000 | ShellTint.loneFloor(x, z);
+				target.add(x, y, z, sprite.getU0(), sprite.getV0(), colour, light, up);
+				target.add(x, y, z + 1, sprite.getU0(), sprite.getV1(), colour, light, up);
+				target.add(x + 1, y, z + 1, sprite.getU1(), sprite.getV1(), colour, light, up);
+				target.add(x + 1, y, z, sprite.getU1(), sprite.getV0(), colour, light, up);
+			}
+		}
 	}
 
 	/**

@@ -108,6 +108,11 @@ public final class ShellTint implements BlockTintSource {
 		return sheet[(FLOOR_V + v) * 64 + FLOOR_U + u] & 0xFFFFFF;
 	}
 
+	/** A lone room's floor block at room-local (x, z), as it is tinted in the room (for a lone globe's miniature floor). */
+	static int loneFloor(int x, int z) {
+		return FLOOR.scaled(floorTexel((a, b, c) -> false, x, -1, z));
+	}
+
 	/** The art's texel (0-13) over the 16 blocks of a section's cube that a block's middle falls on. */
 	private static int cell(int l) {
 		int inCube = Math.floorMod(l + 1, 16);   // the cube runs from the shell (-1) to the far shell (14)
