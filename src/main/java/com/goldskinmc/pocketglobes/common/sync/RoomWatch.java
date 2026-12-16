@@ -242,6 +242,7 @@ public final class RoomWatch {
 		}
 		capturedAt.put(room, now);
 		RoomShape shape = info.get().shape();
+		com.goldskinmc.pocketglobes.common.room.RoomSkyLight.check(pocket, room, shape, now);
 		int[] packed = shape.sections();
 		RoomSnapshot old = latest.get(room);
 		// read again only the sections that changed since (PocketChanges); a room nobody changes costs nothing. As a safety
@@ -380,6 +381,7 @@ public final class RoomWatch {
 		PocketChanges.clear();
 		latest.clear();
 		capturedAt.clear();
+		com.goldskinmc.pocketglobes.common.room.RoomSkyLight.forget();
 		sentVersions.clear();
 		watching.clear();
 		viewTicketed.clear();

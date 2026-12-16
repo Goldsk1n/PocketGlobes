@@ -563,12 +563,12 @@ public final class MiniatureSky {
 	}
 
 	/** The room's light table for meshes uploaded with it baked in ({@link GpuRoomMeshes}); null while the room's sky is unknown. */
-	static float @Nullable [] lightTable(int room) {
+	public static float @Nullable [] lightTable(int room) {
 		return table(room);
 	}
 
 	/** A vertex colour lit by the room's light table at the vertex's (smooth) light coordinates, to be drawn at full light. */
-	static int relitColour(float[] table, int color, int light) {
+	public static int relitColour(float[] table, int color, int light) {
 		// smooth light: block and sky levels times 16 in the low and high halves
 		float bl = Mth.clamp((light & 0xFFFF) / 16.0F, 0, 15), sl = Mth.clamp((light >>> 16 & 0xFFFF) / 16.0F, 0, 15);
 		int b0 = (int) bl, s0 = (int) sl, b1 = Math.min(b0 + 1, 15), s1 = Math.min(s0 + 1, 15);
@@ -659,7 +659,7 @@ public final class MiniatureSky {
 	 * The colour the viewer's world gives a white block at this packed light: a joined room's frame and glass, drawn at full
 	 * light from the room's mesh, take it as the draw's colour, so they are lit as a lone globe's are.
 	 */
-	static org.joml.Vector4f worldLightColour(int light) {
+	public static org.joml.Vector4f worldLightColour(int light) {
 		float[] t = viewerTable();
 		if (t == null || light == net.minecraft.util.LightCoordsUtil.FULL_BRIGHT) {
 			return new org.joml.Vector4f(1, 1, 1, 1);
