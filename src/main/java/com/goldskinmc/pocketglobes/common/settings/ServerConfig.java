@@ -36,7 +36,8 @@ public final class ServerConfig {
 	private static volatile int sectionsPerRoom = SECTIONS_PER_ROOM;
 	private static volatile boolean portalViewsOwnerOnly;
 	private static volatile boolean portalViewsRun = true;
-	public static final int PORTAL_PAIRS_PER_PLAYER = 8;
+	/** No limit (owner, Dec 16): -1. */
+	public static final int PORTAL_PAIRS_PER_PLAYER = -1;
 	private static volatile int portalPairsPerPlayer = PORTAL_PAIRS_PER_PLAYER;
 	private static long checkedAt;
 	private static long modified = -1;
@@ -46,7 +47,7 @@ public final class ServerConfig {
 		return editors;
 	}
 
-	/** The most portal pairs one player may make with Globe Links (Dec 15). */
+	/** The most portal pairs one player may make with Globe Links (Dec 15); below 0, no limit (the default since Dec 16). */
 	public static int portalPairsPerPlayer() {
 		refresh();
 		return portalPairsPerPlayer;
@@ -181,14 +182,14 @@ public final class ServerConfig {
 			portalViewsOwnerOnly = p.getProperty("portal_views", "everyone").trim().equalsIgnoreCase("owner");
 			portalViewsRun = !p.getProperty("portal_views_run", "true").trim().equalsIgnoreCase("false");
 			try {
-				portalPairsPerPlayer = Math.clamp(Integer.parseInt(p.getProperty("portal_pairs_per_player", "" + PORTAL_PAIRS_PER_PLAYER).trim()), 0, 10_000);
+				portalPairsPerPlayer = Math.clamp(Integer.parseInt(p.getProperty("portal_pairs_per_player", "" + PORTAL_PAIRS_PER_PLAYER).trim()), -1, 10_000);
 			} catch (NumberFormatException e) {
 				portalPairsPerPlayer = PORTAL_PAIRS_PER_PLAYER;
 			}
 			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}, "
 					+ "sections per room {}, portal views for {}, portal views run {}, portal pairs per player {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id(),
 					outsideSimulation ? "on" : "off", roomsRunFromInside, sectionsPerRoom, portalViewsOwnerOnly ? "owner" : "everyone", portalViewsRun ? "on" : "off",
-					portalPairsPerPlayer);
+					portalPairsPerPlayer < 0 ? "no limit" : portalPairsPerPlayer);
 		} catch (IOException e) {
 			PocketGlobes.LOG.warn("could not read {}: {}", file, e.toString());
 		}
@@ -241,8 +242,9 @@ public final class ServerConfig {
 					# only as it is while someone else has it loaded, and its last look otherwise.
 					portal_views_run=true
 
-					# The most portal pairs one player may make with Globe Links. Unlinked pairs do not count. 0: none.
-					portal_pairs_per_player=8
+					# The most portal pairs one player may make with Globe Links. Unlinked pairs do not count. -1: no limit,
+					# 0: none.
+					portal_pairs_per_player=-1
 					""");
 		}
 	}
