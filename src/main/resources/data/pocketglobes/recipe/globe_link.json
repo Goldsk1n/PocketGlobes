@@ -2,11 +2,14 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "E": "minecraft:ender_eye",
-    "C": "minecraft:compass"
+    "A": "minecraft:amethyst_shard",
+    "I": "minecraft:iron_ingot",
+    "E": "minecraft:ender_eye"
   },
   "pattern": [
-    "ECE"
+    "A A",
+    "IEI",
+    " I "
   ],
   "result": {
     "id": "pocketglobes:globe_link",
