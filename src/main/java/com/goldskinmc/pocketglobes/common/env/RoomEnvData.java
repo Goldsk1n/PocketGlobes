@@ -32,7 +32,8 @@ public final class RoomEnvData extends SavedData {
 			Codec.INT.listOf().optionalFieldOf("own_sky", List.of()).forGetter(d -> List.copyOf(d.ownSky)),
 			Codec.unboundedMap(Codec.STRING, ResourceKey.codec(Registries.BIOME)).optionalFieldOf("biomes", Map.of())
 					.forGetter(RoomEnvData::biomesByName),
-			Codec.INT.listOf().optionalFieldOf("biome_unsettled", List.of()).forGetter(d -> List.copyOf(d.unsettled))).apply(i, RoomEnvData::new));
+			Codec.INT.listOf().optionalFieldOf("biome_unsettled", List.of()).forGetter(d -> List.copyOf(d.unsettled)),
+			Codec.INT.listOf().optionalFieldOf("biome_follows", List.of()).forGetter(d -> List.copyOf(d.follows))).apply(i, RoomEnvData::new));
 	// As RoomData: saved data of a mod has no fixer of its own
 	public static final SavedDataType<RoomEnvData> TYPE = new SavedDataType<>(PocketGlobes.id("room_env"), RoomEnvData::new, CODEC,
 			DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
@@ -43,12 +44,18 @@ public final class RoomEnvData extends SavedData {
 	private final Map<Integer, ResourceKey<Biome>> biomes = new TreeMap<>();
 	/** Rooms whose biome is still to come from where their globe is first set down (made by {@code give}). */
 	private final java.util.Set<Integer> unsettled = new java.util.TreeSet<>();
+	/**
+	 * Rooms whose biome follows where their globe stands, taken again each time it is set down (owner, Dec 17); the others
+	 * hold theirs. Rooms made before then hold the biome they had.
+	 */
+	private final java.util.Set<Integer> follows = new java.util.TreeSet<>();
 
 	public RoomEnvData() {
 	}
 
-	private RoomEnvData(List<Entry> entries, List<Integer> ownSky, Map<String, ResourceKey<Biome>> biomes, List<Integer> unsettled) {
+	private RoomEnvData(List<Entry> entries, List<Integer> ownSky, Map<String, ResourceKey<Biome>> biomes, List<Integer> unsettled, List<Integer> follows) {
 		entries.forEach(e -> rooms.put(e.room, e));
+		this.follows.addAll(follows);
 		this.ownSky.addAll(ownSky);
 		this.unsettled.addAll(unsettled);
 		biomes.forEach((room, biome) -> this.biomes.put(Integer.parseInt(room), biome));
@@ -68,6 +75,17 @@ public final class RoomEnvData extends SavedData {
 	/** Whether the room's biome waits for its globe to be set down. */
 	public boolean unsettled(int room) {
 		return unsettled.contains(room);
+	}
+
+	/** Whether the room's biome follows where its globe is set down (else it holds the biome it has). */
+	public boolean biomeFollows(int room) {
+		return follows.contains(room);
+	}
+
+	public void setBiomeFollows(int room, boolean follow) {
+		if (follow ? follows.add(room) : follows.remove(room)) {
+			setDirty();
+		}
 	}
 
 	public void markUnsettled(int room) {

@@ -56,7 +56,7 @@ public final class GlobeExtensionBlock extends BaseEntityBlock {
 			return InteractionResult.PASS;   // a Globe Link has every use on a globe, and never starts an entry
 		}
 		if (com.goldskinmc.pocketglobes.common.settings.RoomSettings.opens(stack)) {
-			return openSettings(level, pos, player);   // a clock: the room's settings
+			return openSettings(level, pos, player, stack);   // a clock or compass: the room's settings, or holding its sky or biome
 		}
 		return player.isSecondaryUseActive() ? InteractionResult.TRY_WITH_EMPTY_HAND : enter(level, pos, player);
 	}
@@ -66,12 +66,12 @@ public final class GlobeExtensionBlock extends BaseEntityBlock {
 		return enter(level, pos, player);   // sneaking too, as a chest opens to a sneaking player with an empty hand
 	}
 
-	private static InteractionResult openSettings(Level level, BlockPos pos, Player player) {
+	private static InteractionResult openSettings(Level level, BlockPos pos, Player player, ItemStack stack) {
 		if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer) {
 			GlobeBlockEntity globe = Assemblies.globeOf(level, pos);
 			int room = globe == null ? 0 : globe.check();
 			if (room > 0) {
-				com.goldskinmc.pocketglobes.common.settings.RoomSettings.open(serverPlayer, room);
+				com.goldskinmc.pocketglobes.common.settings.GlobeCapture.use(serverPlayer, room, stack);
 			} else if (room < 0) {
 				serverPlayer.sendOverlayMessage(GlobeCopies.refusal(room));
 			}

@@ -167,6 +167,8 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 		globeId = components.get(PocketGlobes.GLOBE_ID.get());
 		components.get(net.minecraft.core.component.DataComponents.ITEM_NAME);   // read, so not kept: the name comes from the room when dropped
 		components.get(PocketGlobes.SHAPE.get());   // read, so not kept: the shape comes from the room when placed
+		components.get(PocketGlobes.HELD.get());   // read, so not kept: what the room holds is the room's
+		components.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME);   // an anvil's name goes to the room when set down
 	}
 
 	@Override
@@ -193,8 +195,12 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 			if (copy > 0) {
 				components.set(PocketGlobes.COPY.get(), copy);
 			}
-			// the room's name on the item (its settings screen names it); only the server knows it
+			// the room's name on the item (its settings screen names it), and what it holds; only the server knows them
 			if (level instanceof net.minecraft.server.level.ServerLevel server) {
+				com.goldskinmc.pocketglobes.common.settings.Held held = held(server.getServer(), room);
+				if (held != null) {
+					components.set(PocketGlobes.HELD.get(), held);
+				}
 				String name = com.goldskinmc.pocketglobes.common.room.RoomData.get(server.getServer()).room(room)
 						.map(com.goldskinmc.pocketglobes.common.room.RoomData.Room::name).orElse("");
 				if (!name.isEmpty()) {
@@ -203,6 +209,22 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 				}
 			}
 		}
+	}
+
+	/** What the room holds, for its item's tooltip: its own sky and a held biome; null when it holds neither. */
+	private static com.goldskinmc.pocketglobes.common.settings.@org.jspecify.annotations.Nullable Held held(net.minecraft.server.MinecraftServer server, int room) {
+		var data = com.goldskinmc.pocketglobes.common.env.RoomEnvData.get(server);
+		var env = com.goldskinmc.pocketglobes.common.env.RoomEnvServer.env(server, room);
+		int time = -1;
+		String weather = "";
+		boolean running = false;
+		if (data.ownSky(room) && env != null && env.fixed == null) {
+			time = (int) Math.floorMod(env.clock.dayTime(), 24000L);
+			weather = com.goldskinmc.pocketglobes.common.settings.GlobeCapture.weather(env);
+			running = !env.clock.isPaused();
+		}
+		String biome = data.biomeFollows(room) ? "" : data.biome(room).identifier().toString();
+		return time < 0 && biome.isEmpty() ? null : new com.goldskinmc.pocketglobes.common.settings.Held(time, weather, running, biome);
 	}
 
 	@Override

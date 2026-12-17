@@ -197,7 +197,7 @@ public final class LeaveHold {
 		boolean sneaking = player != null && player.isSecondaryUseActive();
 		if (down && !wasDown) {
 			if (now != null && com.goldskinmc.pocketglobes.common.settings.RoomSettings.holdsClock(player)) {
-				Payloads.toServer.accept(new Payloads.OpenSettings(now.room()));   // a clock on the glass: the room's settings
+				Payloads.toServer.accept(new Payloads.OpenSettings(now.room()));   // a clock or compass on the glass: settings, or holding
 				settingsAsked++;
 				holding = false;
 			} else {
@@ -282,7 +282,8 @@ public final class LeaveHold {
 		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : keyLabel(KEY);
 		Component how = handsFree(player) ? Component.translatable("pocketglobes.hint.hold", use) : Component.translatable("pocketglobes.hint.empty_hand", use);
 		// the clock's part only when the line has room for it (with "Empty hand, then..." it ran past a small screen)
-		Component line = Component.translatable(handsFree(player) ? "pocketglobes.hint.line_clock" : "pocketglobes.hint.line", how,
+		String withTool = com.goldskinmc.pocketglobes.common.settings.RoomSettings.screenByMode(player) ? "pocketglobes.hint.line_clock" : "pocketglobes.hint.line_hold";
+		Component line = Component.translatable(handsFree(player) ? withTool : "pocketglobes.hint.line", how,
 				Component.translatable(KEY.getName()), key);
 		player.sendOverlayMessage(line);
 		lastHint = line.getString();

@@ -2,6 +2,7 @@ package com.goldskinmc.pocketglobes.common.settings;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
 import com.goldskinmc.pocketglobes.common.env.RoomEnv;
+import com.goldskinmc.pocketglobes.common.env.RoomEnvData;
 import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.env.RoomSleep;
 import com.goldskinmc.pocketglobes.common.env.RoomWeather;
@@ -51,12 +52,38 @@ public final class RoomSettings {
 	 * + use with an empty hand, which in vanilla means "do not open this").
 	 */
 	public static boolean opens(net.minecraft.world.item.ItemStack stack) {
-		return stack.is(net.minecraft.world.item.Items.CLOCK);
+		return stack.is(net.minecraft.world.item.Items.CLOCK) || stack.is(net.minecraft.world.item.Items.COMPASS);
 	}
 
-	/** Whether the player holds a clock in either hand. */
+	/** Whether the player holds a clock or a compass in either hand: use then never enters or leaves. */
 	public static boolean holdsClock(net.minecraft.world.entity.player.Player player) {
 		return opens(player.getMainHandItem()) || opens(player.getOffhandItem());
+	}
+
+	/** The clock or compass the player uses: the main hand's, else the off hand's. */
+	public static net.minecraft.world.item.ItemStack tool(net.minecraft.world.entity.player.Player player) {
+		return opens(player.getMainHandItem()) ? player.getMainHandItem() : player.getOffhandItem();
+	}
+
+	/**
+	 * Whether a clock opens the settings screen for the player (owner, Dec 17): in creative mode, an operator, or
+	 * {@code settings_screen=everyone}. Others hold the sky with a clock and the biome with a compass.
+	 */
+	public static boolean screenFor(ServerPlayer player) {
+		return ServerConfig.screenForEveryone() || screenByMode(player);
+	}
+
+	/** Creative mode or an operator: the screen whatever the server's setting (also asked on the client, for hints). */
+	public static boolean screenByMode(net.minecraft.world.entity.player.Player player) {
+		return player.isCreative() || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+	}
+
+	/** Names the room, as its screen's name box does (an anvil-renamed globe set down, too). */
+	public static void rename(MinecraftServer server, int room, String value) {
+		String name = value.replaceAll("§.", "").strip();
+		name = name.length() > NAME_LENGTH ? name.substring(0, NAME_LENGTH) : name;
+		RoomData.get(server).setName(room, name);
+		renameItems(server, room, name);
 	}
 
 	/** Sends the room's settings to the player, asking their client to open the screen. */
@@ -71,7 +98,7 @@ public final class RoomSettings {
 	public static void openFromInside(ServerPlayer player, int room) {
 		if (player.level().dimension() == PocketGlobes.POCKET && room > 0 && RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room
 				&& holdsClock(player)) {
-			open(player, room);
+			GlobeCapture.use(player, room, tool(player));
 		}
 	}
 
@@ -144,7 +171,9 @@ public final class RoomSettings {
 			return;
 		}
 		boolean connected = player.connection != null;   // the tests' stand-in players have none
-		if (!canEdit(player, room)) {
+		if (!screenFor(player)) {
+			refused++;   // the screen's changes come only from those who get the screen
+		} else if (!canEdit(player, room)) {
 			refused++;
 			if (connected) {
 				player.sendSystemMessage(Component.translatable("pocketglobes.settings.refused"));
@@ -167,10 +196,7 @@ public final class RoomSettings {
 	private static boolean apply(MinecraftServer server, int room, String key, String value) {
 		switch (key) {
 			case "name" -> {
-				String name = value.replaceAll("§.", "").strip();
-				name = name.length() > NAME_LENGTH ? name.substring(0, NAME_LENGTH) : name;
-				RoomData.get(server).setName(room, name);
-				renameItems(server, room, name);
+				rename(server, room, value);
 				return true;
 			}
 			case "sky" -> {
@@ -212,6 +238,7 @@ public final class RoomSettings {
 				};
 			}
 			case "biome" -> {
+				RoomEnvData.get(server).setBiomeFollows(room, false);   // chosen on the screen: held
 				if (value.equals("here")) {
 					GlobeStand at = globeStands(server, room);
 					if (at == null) {
@@ -241,11 +268,11 @@ public final class RoomSettings {
 		}
 	}
 
-	private record GlobeStand(ServerLevel level, BlockPos pos) {
+	record GlobeStand(ServerLevel level, BlockPos pos) {
 	}
 
 	/** Where the room's globe stands: its home globe if placed, else where its holder stands; null when neither is known. */
-	private static @Nullable GlobeStand globeStands(MinecraftServer server, int room) {
+	static @Nullable GlobeStand globeStands(MinecraftServer server, int room) {
 		Optional<GlobeRef> home = RoomData.get(server).room(room).flatMap(RoomData.Room::home);
 		if (home.isEmpty()) {
 			return null;

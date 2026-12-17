@@ -11,7 +11,8 @@
               "pocketglobes:room",
               "pocketglobes:copy",
               "minecraft:item_name",
-              "pocketglobes:shape"
+              "pocketglobes:shape",
+              "pocketglobes:held"
             ],
             "source": "block_entity"
           },

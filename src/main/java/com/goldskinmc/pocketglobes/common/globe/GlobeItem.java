@@ -114,11 +114,30 @@ public final class GlobeItem extends BlockItem {
 		return blocked.isEmpty();
 	}
 
+	/** The player on this client, for the tooltip's hint (set by the client's setup; null on a server). */
+	public static java.util.function.Supplier<net.minecraft.world.entity.player.@org.jspecify.annotations.Nullable Player> clientPlayer = () -> null;
+
 	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display,
 			java.util.function.Consumer<net.minecraft.network.chat.Component> out, net.minecraft.world.item.TooltipFlag flag) {
 		super.appendHoverText(stack, context, display, out, flag);
-		out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.clock_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
+		com.goldskinmc.pocketglobes.common.settings.Held held = stack.get(PocketGlobes.HELD.get());
+		if (held != null && held.time() >= 0) {
+			out.accept(net.minecraft.network.chat.Component.translatable(held.running() ? "item.pocketglobes.globe.own_sky" : "item.pocketglobes.globe.holds_sky",
+					com.goldskinmc.pocketglobes.common.settings.GlobeCapture.time(held.time()),
+					net.minecraft.network.chat.Component.translatable("pocketglobes.settings.weather." + held.weather())).withStyle(net.minecraft.ChatFormatting.BLUE));
+		}
+		if (held != null && !held.biome().isEmpty()) {
+			net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(held.biome());
+			if (id != null) {
+				out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.holds_biome", com.goldskinmc.pocketglobes.common.settings.GlobeCapture
+						.biomeName(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, id))).withStyle(net.minecraft.ChatFormatting.BLUE));
+			}
+		}
+		net.minecraft.world.entity.player.Player viewer = clientPlayer.get();
+		boolean screen = viewer != null && com.goldskinmc.pocketglobes.common.settings.RoomSettings.screenByMode(viewer);
+		out.accept(net.minecraft.network.chat.Component.translatable(screen ? "item.pocketglobes.globe.clock_hint" : "item.pocketglobes.globe.capture_hint")
+				.withStyle(net.minecraft.ChatFormatting.GRAY));
 		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
 		if (sections != null && sections.size() > 1) {
 			out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.folded", sections.size())

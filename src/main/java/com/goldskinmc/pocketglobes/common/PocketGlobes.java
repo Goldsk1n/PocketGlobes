@@ -61,6 +61,8 @@ public final class PocketGlobes {
 	public static final Ref<BlockEntityType<GlobeBlockEntity>> GLOBE_ENTITY = new Ref<>();
 	/** The room a globe item opens: only an id, never the room's contents. */
 	public static final Ref<DataComponentType<Integer>> ROOM = new Ref<>();
+	/** On a globe item: what its room holds, for the tooltip. */
+	public static final Ref<DataComponentType<com.goldskinmc.pocketglobes.common.settings.Held>> HELD = new Ref<>();
 	/** A folded globe's room shape (its sections, packed), for the client's ghost outline and placing check. */
 	public static final Ref<DataComponentType<java.util.List<Integer>>> SHAPE = new Ref<>();
 	/** Quarter turns clockwise a folded room's globe will be set down with (Dec 14; 0 to 3, absent for none). */
@@ -117,6 +119,8 @@ public final class PocketGlobes {
 				.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("shape"), () -> SHAPE.set(DataComponentType.<java.util.List<Integer>>builder()
 				.persistent(Codec.INT.listOf()).networkSynchronized(ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(com.goldskinmc.pocketglobes.common.globe.Assemblies.MAX_REACHABLE))).build()));
+		registrar.register(Registries.DATA_COMPONENT_TYPE, id("held"), () -> HELD.set(DataComponentType.<com.goldskinmc.pocketglobes.common.settings.Held>builder()
+				.persistent(com.goldskinmc.pocketglobes.common.settings.Held.CODEC).networkSynchronized(com.goldskinmc.pocketglobes.common.settings.Held.STREAM_CODEC).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("turn"), () -> TURN.set(DataComponentType.<Integer>builder()
 				.persistent(Codec.intRange(0, 3)).networkSynchronized(ByteBufCodecs.VAR_INT).build()));
 		registrar.register(Registries.DATA_COMPONENT_TYPE, id("copy"), () -> COPY.set(DataComponentType.<Integer>builder()

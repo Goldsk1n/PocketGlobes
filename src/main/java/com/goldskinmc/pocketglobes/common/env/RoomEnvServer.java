@@ -563,6 +563,33 @@ public final class RoomEnvServer {
 		setBiome(server, room, level.getBiome(at));
 	}
 
+	/**
+	 * Holds the sky as it is now where the room's globe stands (owner, Dec 17): the time of day, stopped, and the weather,
+	 * lasting. False where there is no sky to hold (a world with no night, the Nether's fixed sky).
+	 */
+	public static boolean holdSky(MinecraftServer server, int room) {
+		RoomEnv env = env(server, room);
+		RoomEnvData.Entry entry = RoomEnvData.get(server).get(room);
+		if (env == null || entry == null || follow(server, entry) != null) {
+			return false;
+		}
+		entry.clock().setPaused(true);   // follow copied the weather as lasting while it rains, and none while it does not
+		ownSky(server, env, true);
+		changed(server, env);
+		return true;
+	}
+
+	/** Lets a held sky go: the room follows the world round its globe again, its clock running. */
+	public static void releaseSky(MinecraftServer server, int room) {
+		RoomEnv env = env(server, room);
+		if (env == null) {
+			return;
+		}
+		env.clock.setPaused(false);
+		ownSky(server, env, false);
+		changed(server, env);
+	}
+
 	/** Gives the room a sky of its own, or lets it follow the world round its globe again. */
 	public static boolean setOwnSky(MinecraftServer server, int room, boolean own) {
 		RoomEnv env = env(server, room);

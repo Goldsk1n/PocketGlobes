@@ -29,6 +29,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = PocketGlobes.ID, dist = Dist.CLIENT)
 public final class PocketGlobesNeoForgeClient {
 	public PocketGlobesNeoForgeClient(IEventBus modBus) {
+		com.goldskinmc.pocketglobes.common.globe.GlobeItem.clientPlayer = () -> net.minecraft.client.Minecraft.getInstance().player;
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
