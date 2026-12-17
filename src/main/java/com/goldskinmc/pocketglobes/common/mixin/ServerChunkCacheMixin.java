@@ -25,6 +25,7 @@ abstract class ServerChunkCacheMixin {
 	private void pocketglobes$blockChanged(BlockPos pos, CallbackInfo ci) {
 		if (level.dimension() == PocketGlobes.POCKET) {
 			PocketChanges.mark(SectionPos.asLong(pos));
+			PocketChanges.blockChanged(SectionPos.asLong(pos));
 		}
 	}
 

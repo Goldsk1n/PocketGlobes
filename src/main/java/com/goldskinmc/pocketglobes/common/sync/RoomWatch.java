@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -253,10 +254,25 @@ public final class RoomWatch {
 		return rooms;
 	}
 
+	/**
+	 * Reads waiting for the light engine (owner, Dec 17: a blinking redstone lamp in a globe drawn lit over a dark room, and
+	 * off over a lit one, for long stretches). The game works light out a tick or so after the blocks change, on its own
+	 * thread, so a read made at once could pair a lamp's new state with its old light; a blink in step with the reads kept
+	 * catching the same mismatch. A read now waits until the light engine has caught up with the room's chunks, and runs
+	 * between ticks, when no block changes.
+	 */
+	private static final Map<Integer, Integer> settling = new HashMap<>();
+	/** For comparisons: {@code -Dpocketglobes.readAtOnce=true} reads at once, as before. */
+	private static final boolean READ_AT_ONCE = Boolean.getBoolean("pocketglobes.readAtOnce");
+
 	private static void capture(ServerLevel pocket, RoomData data, int room, int now) {
 		Integer at = capturedAt.get(room);
 		if (at != null && now - at < CAPTURE_TICKS) {
 			return;
+		}
+		Integer waiting = settling.get(room);
+		if (waiting != null && now - waiting < 40) {
+			return;   // a read is waiting for the light engine (given up after 2 s, in case it never answers)
 		}
 		Optional<RoomData.Room> info = data.room(room);
 		if (info.isEmpty() || !loaded(pocket, room, info.get().size(), info.get().shape())) {
@@ -285,9 +301,60 @@ public final class RoomWatch {
 			}
 			reread[shape.single() ? 0 : Math.floorMod(pass, packed.length)] = true;
 		}
+		if (READ_AT_ONCE) {
+			read(pocket, room, info.get(), shape, whole, reread);
+			return;
+		}
+		settling.put(room, now);
+		settle(pocket, room, shape, whole, reread, 0);
+	}
+
+	/**
+	 * Waits for the light engine to finish what is queued for the room's chunks, then, between ticks, reads the room; when
+	 * its blocks changed while it waited (their light queued after the wait), waits again, at most 4 times.
+	 */
+	private static void settle(ServerLevel pocket, int room, RoomShape shape, boolean whole, boolean[] reread, int tries) {
+		var engine = pocket.getChunkSource().getLightEngine();
+		List<net.minecraft.world.level.ChunkPos> chunks = Rooms.interiorChunks(room, shape);
+		CompletableFuture<?>[] waits = new CompletableFuture<?>[chunks.size()];
+		for (int i = 0; i < waits.length; i++) {
+			waits[i] = engine.waitForPendingTasks(chunks.get(i).x(), chunks.get(i).z());
+		}
+		int changes = blockChanges(room, shape);
+		CompletableFuture.allOf(waits).thenRunAsync(() -> {
+			if (!settling.containsKey(room)) {
+				return;   // forgotten meanwhile (server stopping, or given up)
+			}
+			if (blockChanges(room, shape) != changes && tries < 4) {
+				settle(pocket, room, shape, whole, reread, tries + 1);
+				return;
+			}
+			settling.remove(room);
+			settleTries[Math.min(tries, settleTries.length - 1)]++;
+			Optional<RoomData.Room> again = RoomData.get(pocket.getServer()).room(room);
+			if (again.isPresent() && again.get().shape().equals(shape) && loaded(pocket, room, again.get().size(), shape)) {
+				read(pocket, room, again.get(), shape, whole, reread);
+			}
+		}, pocket.getServer());
+	}
+
+	/** How many reads waited 0, 1, ... 4 times again, for tests. */
+	public static final int[] settleTries = new int[5];
+
+	private static int blockChanges(int room, RoomShape shape) {
+		int n = 0;
+		for (int packed : shape.sections()) {
+			n += PocketChanges.blockChanges(PocketChanges.sectionOf(room, packed));
+		}
+		return n;
+	}
+
+	private static void read(ServerLevel pocket, int room, RoomData.Room info, RoomShape shape, boolean whole, boolean[] reread) {
+		RoomSnapshot old = latest.get(room);
+		whole |= old == null;
 		long t0 = System.nanoTime();
-		RoomSnapshot fresh = whole || shape.single() ? RoomSnapshot.capture(pocket, room, info.get().size(), shape)
-				: RoomSnapshot.recapture(pocket, old, room, info.get().size(), shape, reread);
+		RoomSnapshot fresh = whole || shape.single() ? RoomSnapshot.capture(pocket, room, info.size(), shape)
+				: RoomSnapshot.recapture(pocket, old, room, info.size(), shape, reread);
 		long took = System.nanoTime() - t0;
 		captureNanos += took;
 		captures++;
@@ -403,6 +470,7 @@ public final class RoomWatch {
 		PocketChanges.clear();
 		latest.clear();
 		capturedAt.clear();
+		settling.clear();
 		com.goldskinmc.pocketglobes.common.room.RoomSkyLight.forget();
 		sentVersions.clear();
 		watching.clear();

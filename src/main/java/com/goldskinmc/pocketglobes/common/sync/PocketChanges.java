@@ -22,6 +22,17 @@ public final class PocketChanges {
 		DIRTY.add(section);
 	}
 
+	/** Block changes per section since the server started: whether a room changed while its read waited for the light. */
+	private static final java.util.Map<Long, Integer> BLOCK_CHANGES = new java.util.concurrent.ConcurrentHashMap<>();
+
+	public static void blockChanged(long section) {
+		BLOCK_CHANGES.merge(section, 1, Integer::sum);
+	}
+
+	public static int blockChanges(long section) {
+		return BLOCK_CHANGES.getOrDefault(section, 0);
+	}
+
 	/** Whether this chunk section changed since last asked; forgets it. */
 	public static boolean take(long section) {
 		return DIRTY.remove(section);
@@ -37,6 +48,7 @@ public final class PocketChanges {
 
 	public static void clear() {
 		DIRTY.clear();
+		BLOCK_CHANGES.clear();
 	}
 
 	private PocketChanges() {
