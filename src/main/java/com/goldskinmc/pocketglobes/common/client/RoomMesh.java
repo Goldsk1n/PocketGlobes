@@ -314,6 +314,16 @@ public final class RoomMesh {
 
 	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before, BlockPos seedOrigin,
 			ResourceKey<Biome> biomeKey) {
+		return prepare(snapshot, before, seedOrigin, biomeKey, null);
+	}
+
+	/**
+	 * As above; the blocks at {@code unshifted} (snapshot indices) leave out their model's random offset: the giant world's
+	 * plants next to a globe, which shifted up to a quarter block, 4 blocks at the giant scale, reached through the room's
+	 * glass (owner, Dec 17: a snowy taiga's fern inside the room).
+	 */
+	public static java.util.function.Supplier<RoomMesh> prepare(RoomSnapshot snapshot, @Nullable RoomMesh before, BlockPos seedOrigin,
+			ResourceKey<Biome> biomeKey, java.util.@Nullable BitSet unshifted) {
 		Minecraft mc = Minecraft.getInstance();
 		Biome biome = mc.level == null ? null : mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(biomeKey)
 				.or(() -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME).get(Biomes.PLAINS)).map(h -> h.value()).orElse(null);
@@ -331,7 +341,7 @@ public final class RoomMesh {
 				: mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(AssemblyShell.SPRITE);
 		LONE_FLOOR = mc.getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS).getSprite(com.goldskinmc.pocketglobes.common.PocketGlobes.id("block/room_floor_top"));
 		return () -> {
-			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin, shell);
+			RoomMesh mesh = bake(snapshot, keep, biome, models, fluids, ao, cutoutLeaves, colors, origin, shell, unshifted);
 			mesh.biomeKey = biomeKey;
 			return mesh;
 		};
@@ -352,7 +362,7 @@ public final class RoomMesh {
 
 	private static RoomMesh bake(RoomSnapshot snapshot, @Nullable RoomMesh before, Biome biome, BlockStateModelSet models, FluidStateModelSet fluids,
 			boolean ao, boolean cutoutLeaves, net.minecraft.client.color.block.BlockColors colors, BlockPos seedOrigin,
-			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell) {
+			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell, java.util.@Nullable BitSet unshifted) {
 		long t0 = System.nanoTime();
 		SnapshotGetter getter = new SnapshotGetter(snapshot, biome, seedOrigin);
 		ModelBlockRenderer renderer = new ModelBlockRenderer(ao, true, colors);
@@ -376,7 +386,7 @@ public final class RoomMesh {
 						continue;
 					}
 					sections[index] = bakeSection(snapshot, getter, renderer, fluidRenderer, models, cutoutLeaves, sx * span, sy * span, sz * span, span,
-							seedOrigin, shell);
+							seedOrigin, shell, unshifted);
 					baked++;
 				}
 			}
@@ -391,7 +401,7 @@ public final class RoomMesh {
 
 	private static Section bakeSection(RoomSnapshot snapshot, SnapshotGetter getter, ModelBlockRenderer renderer, FluidRenderer fluidRenderer,
 			BlockStateModelSet models, boolean cutoutLeaves, int x0, int y0, int z0, int span, BlockPos seedOrigin,
-			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell) {
+			net.minecraft.client.renderer.texture.@Nullable TextureAtlasSprite shell, java.util.@Nullable BitSet unshifted) {
 		BlockPos.MutableBlockPos world = new BlockPos.MutableBlockPos();
 		Map<ChunkSectionLayer, Layer[]> parts = new EnumMap<>(ChunkSectionLayer.class);
 		BlockQuadOutput out = (x, y, z, quad, instance) -> put(parts, quad.materialInfo().layer(), x, y, z, quad, instance);
@@ -415,8 +425,13 @@ public final class RoomMesh {
 					if (state.getRenderShape() != RenderShape.MODEL) {
 						continue;
 					}
-					renderer.tesselateBlock(ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? solid : out, x, y, z, getter, pos, state,
-							models.get(state), state.getSeed(world.setWithOffset(seedOrigin, x, y, z)));
+					BlockQuadOutput to = ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? solid : out;
+					if (unshifted != null && unshifted.get(snapshot.index(x, y, z))) {
+						BlockQuadOutput shifted = to;
+						int bx = x, by = y, bz = z;
+						to = (fx, fy, fz, quad, instance) -> shifted.put(bx, by, bz, quad, instance);
+					}
+					renderer.tesselateBlock(to, x, y, z, getter, pos, state, models.get(state), state.getSeed(world.setWithOffset(seedOrigin, x, y, z)));
 				}
 			}
 		}

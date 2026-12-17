@@ -150,7 +150,7 @@ public final class GlobeItem extends BlockItem {
 						.biomeName(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, id))).withStyle(net.minecraft.ChatFormatting.BLUE));
 			}
 		}
-		out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.capture_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
+		com.goldskinmc.pocketglobes.common.TooltipLines.wrap(out, "item.pocketglobes.globe.capture_hint", net.minecraft.ChatFormatting.GRAY);
 		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
 		if (sections != null && sections.size() > 1) {
 			out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.folded", sections.size())

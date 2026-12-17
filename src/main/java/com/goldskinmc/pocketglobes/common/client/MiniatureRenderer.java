@@ -381,8 +381,14 @@ public final class MiniatureRenderer {
 	}
 
 	/** As above, only the mesh's cube {@code only} ({@code -1}: all). */
+	/**
+	 * Set while an item's room is submitted (held, in an inventory, in a frame): drawn the old way. On the graphics card's
+	 * route a held globe lost its glass blocks and redstone dust, though not its rails or flowers (owner, Dec 17).
+	 */
+	static boolean itemPass;
+
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact, boolean early, int only) {
-		if (exact || !MiniatureGpu.submit(mesh, pose, collector, early, only)) {
+		if (exact || itemPass || !MiniatureGpu.submit(mesh, pose, collector, early, only)) {
 			// the old way: every vertex written again this frame
 			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector, only);
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector, only);

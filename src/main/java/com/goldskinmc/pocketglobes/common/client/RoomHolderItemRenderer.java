@@ -69,7 +69,12 @@ public final class RoomHolderItemRenderer implements SpecialModelRenderer<RoomHo
 			if (backdrop && BACKDROP_ON && !MiniatureSky.ownSkyNow(room.id())) {
 				MiniatureSky.submitViewerSky(frame, pose, collector, 1);
 			}
-			MiniatureRenderer.submit(room.id(), frame, pose, collector, camera);
+			MiniatureRenderer.itemPass = true;
+			try {
+				MiniatureRenderer.submit(room.id(), frame, pose, collector, camera);
+			} finally {
+				MiniatureRenderer.itemPass = false;
+			}
 		}
 	}
 

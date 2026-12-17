@@ -141,18 +141,40 @@ public final class OutsideView {
 		// Dec 15: a joined room's extensions drawn giant over its own walls, the ground under them showing through)
 		RoomShape shape = LeaveHold.shapeOf(payload.room());
 		int[] own = new int[shape.sections().length];
+		java.util.List<int[]> ownAt = new java.util.ArrayList<>();
 		for (int i = 0; i < own.length; i++) {
 			int s = shape.sections()[i];
 			int x = c + RoomShape.x(s), y = c + RoomShape.y(s), z = c + RoomShape.z(s);
 			own[i] = x < 0 || y < 0 || z < 0 || x >= area.size() || y >= area.size() || z >= area.size() ? -1 : area.index(x, y, z);
+			ownAt.add(new int[] {x, y, z});
 		}
 		if (own.length == 0) {
 			own = new int[] {area.index(c, c, c)};
+			ownAt.add(new int[] {c, c, c});
 		}
 		ownFor = payload.room();
 		ownSections = shape.sections().length;
-		var world = RoomMesh.prepare(placed ? area.split(own, false) : area, same ? mesh : null, payload.min());
-		var globe = placed ? RoomMesh.prepare(area.split(own, true), same ? globeMesh : null, payload.min()) : null;
+		// coloured for the biome where the globe stands, not plains (owner, Dec 17: a snowy taiga's fern bright green)
+		var outside = OutsideLook.env(payload.room());
+		var biome = outside != null ? outside.biome : net.minecraft.world.level.biome.Biomes.PLAINS;
+		// the blocks round the globe's own: drawn without their random offset, or giant plants beside it reach into the room
+		java.util.BitSet unshifted = new java.util.BitSet();
+		int n = area.size();
+		for (int[] o : ownAt) {
+			int ox = o[0], oy = o[1], oz = o[2];
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dz = -1; dz <= 1; dz++) {
+						int x = ox + dx, y = oy + dy, z = oz + dz;
+						if (x >= 0 && y >= 0 && z >= 0 && x < n && y < n && z < n && area.index(x, y, z) >= 0) {
+							unshifted.set(area.index(x, y, z));
+						}
+					}
+				}
+			}
+		}
+		var world = RoomMesh.prepare(placed ? area.split(own, false) : area, same ? mesh : null, payload.min(), biome, Boolean.getBoolean("pocketglobes.outsideShifted") ? null : unshifted);
+		var globe = placed ? RoomMesh.prepare(area.split(own, true), same ? globeMesh : null, payload.min(), biome) : null;
 		bakingFor = payload;
 		baking = CompletableFuture.supplyAsync(() -> new Baked(world.get(), globe == null ? null : globe.get()), Util.backgroundExecutor()).exceptionally(e -> {
 			PocketGlobes.LOG.error("baking the outside of room {} failed", payload.room(), e);
@@ -303,6 +325,15 @@ public final class OutsideView {
 	public static void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		if (SKIP_OUTSIDE) {
 			return;
+		}
+		// the biome where the globe stands may come after its blocks: baked again for it once known
+		Payloads.Outside v0 = view;
+		RoomMesh m0 = mesh;
+		if (v0 != null && m0 != null && baking == null) {
+			var outside = OutsideLook.env(v0.room());
+			if (outside != null && !outside.biome.equals(m0.biomeKey)) {
+				onOutside(v0);
+			}
 		}
 		Minecraft mc = Minecraft.getInstance();
 		if (off || view == null || mc.level == null || mc.level.dimension() != PocketGlobes.POCKET) {

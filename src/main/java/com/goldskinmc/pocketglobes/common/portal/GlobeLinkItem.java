@@ -61,7 +61,7 @@ public final class GlobeLinkItem extends Item {
 		super.appendHoverText(stack, context, display, out, flag);
 		LinkBinding bound = stack.get(PocketGlobes.LINK.get());
 		if (bound == null) {
-			out.accept(Component.translatable("item.pocketglobes.globe_link.hint").withStyle(ChatFormatting.GRAY));
+			com.goldskinmc.pocketglobes.common.TooltipLines.wrap(out, "item.pocketglobes.globe_link.hint", ChatFormatting.GRAY);
 			return;
 		}
 		out.accept(Component.translatable("item.pocketglobes.globe_link.bound", bound.label()).withStyle(ChatFormatting.GRAY));
