@@ -141,7 +141,7 @@ public final class GlobeLinking {
 			}
 			stack.set(PocketGlobes.LINK.get(), new LinkBinding(here, room, name, Optional.of(player.getUUID())));
 			say(player, Component.translatable("pocketglobes.link.bound", label));
-			level.playSound(null, pos, SoundEvents.LODESTONE_COMPASS_LOCK, SoundSource.PLAYERS, 1.0F, 1.0F);   // as a compass binds to a lodestone
+			sound(level, pos, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.0F, 1.0F);   // the fork struck (owner, Dec 17)
 			return;
 		}
 		// the second globe: load what is needed, then check and convert in one tick
@@ -159,11 +159,22 @@ public final class GlobeLinking {
 		tickPending(server);
 	}
 
+	/** For tests: the Link's and unlinking's sounds, newest last ("block.amethyst_block.chime@0.60"), at most 32. */
+	public static final java.util.List<String> SOUNDS = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+	static void sound(net.minecraft.world.level.Level level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, SoundSource source, float volume, float pitch) {
+		level.playSound(null, pos, sound, source, volume, pitch);
+		SOUNDS.add(sound.location().getPath() + String.format(java.util.Locale.ROOT, "@%.2f", pitch));
+		while (SOUNDS.size() > 32) {
+			SOUNDS.remove(0);
+		}
+	}
+
 	/** Clears a Link's binding. */
 	public static void clear(ServerPlayer player, ItemStack stack) {
 		if (stack.remove(PocketGlobes.LINK.get()) != null) {
 			say(player, Component.translatable("pocketglobes.link.cleared"));
-			player.level().playSound(null, player.blockPosition(), SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.PLAYERS, 0.6F, 1.0F);
+			sound(player.level(), player.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.6F, 0.6F);   // a soft, low chime
 		}
 	}
 
@@ -292,7 +303,9 @@ public final class GlobeLinking {
 		PortalData data = PortalData.get(level.getServer());
 		end.setStamp(data.place(link, GlobalPos.of(level.dimension(), pos)));
 		data.setName(link, name);   // kept for its item, should the pair be unlinked while it is carried
-		level.playSound(null, pos, SoundEvents.END_PORTAL_FRAME_FILL, SoundSource.BLOCKS, 1.0F, 1.0F);
+		// one chime per globe, at two pitches, over the portal frame's sound made quieter (owner, Dec 17)
+		sound(level, pos, SoundEvents.END_PORTAL_FRAME_FILL, SoundSource.BLOCKS, 0.4F, 1.0F);
+		sound(level, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.0F, link.side() == 0 ? 1.25F : 0.85F);
 		level.sendParticles(ParticleTypes.PORTAL, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 40, 0.4, 0.4, 0.4, 0.3);
 		return end;
 	}

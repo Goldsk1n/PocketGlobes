@@ -171,7 +171,7 @@ public final class Unlinking {
 				rooms.setName(globe.room(), name);
 			}
 		}
-		level.playSound(null, pos, SoundEvents.ENDER_EYE_DEATH, SoundSource.BLOCKS, 1.0F, 1.0F);
+		GlobeLinking.sound(level, pos, SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.BLOCKS, 1.0F, 1.0F);   // the pair broken (owner, Dec 17)
 		level.sendParticles(ParticleTypes.REVERSE_PORTAL, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 30, 0.4, 0.4, 0.4, 0.05);
 	}
 
