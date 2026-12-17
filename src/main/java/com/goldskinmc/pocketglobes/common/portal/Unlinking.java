@@ -62,15 +62,33 @@ public final class Unlinking {
 		Component made = makers.isEmpty() ? Component.translatable("pocketglobes.unlink.makers_unknown")
 				: Component.literal(String.join(" and ", makers.stream().map(u -> nameOf(server, u)).toList()));
 		Optional<GlobalPos> there = data.end(link.partner());
-		player.sendSystemMessage(there.map(p -> Component.translatable("pocketglobes.unlink.report", partner,
-				p.pos().getX() + ", " + p.pos().getY() + ", " + p.pos().getZ(), p.dimension().identifier().toString(), made))
-				.orElseGet(() -> Component.translatable("pocketglobes.unlink.report_away", partner, made)));
+		// the partner's place only for the pair's makers and operators (owner, Dec 17); others see its name and makers
+		boolean seesPlace = player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) || data.isOwner(link.pair(), player.getUUID());
+		Component line;
+		if (!seesPlace) {
+			line = Component.translatable("pocketglobes.unlink.report_hidden", partner, made);
+		} else {
+			line = there.map(p -> (Component) Component.translatable("pocketglobes.unlink.report", partner,
+					p.pos().getX() + ", " + p.pos().getY() + ", " + p.pos().getZ(), dimensionName(p.dimension()), made))
+					.orElseGet(() -> Component.translatable("pocketglobes.unlink.report_away", partner, made));
+		}
+		player.sendSystemMessage(line);
+		lastReport = line.getString();
 		player.sendSystemMessage(Component.translatable("pocketglobes.unlink.hint").withStyle(net.minecraft.ChatFormatting.GRAY));
 		reports++;
 	}
 
-	/** For tests: reports given. */
+	/** For tests: reports given, and the last one's text. */
 	public static int reports;
+	public static volatile String lastReport = "";
+
+	/** A dimension by its plain name: "the Overworld", "the Nether", "the End", "a pocket room", else its path in words. */
+	public static Component dimensionName(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+		net.minecraft.resources.Identifier id = dimension.identifier();
+		String key = "pocketglobes.dimension." + id.getNamespace() + "." + id.getPath();
+		String words = id.getPath().replace('_', ' ');
+		return Component.translatableWithFallback(key, words.isEmpty() ? id.toString() : Character.toUpperCase(words.charAt(0)) + words.substring(1));
+	}
 
 	static String nameOf(MinecraftServer server, UUID id) {
 		ServerPlayer online = server.getPlayerList().getPlayer(id);

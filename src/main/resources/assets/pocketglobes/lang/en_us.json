@@ -124,6 +124,11 @@
   "item.pocketglobes.portal_globe.link_hint": "Use a Globe Link on it to see its pair; sneak-use one to unlink",
   "pocketglobes.unlink.report": "Linked with %s at %s in %s · made by %s",
   "pocketglobes.unlink.report_away": "Linked with %s, carried or not set down · made by %s",
+  "pocketglobes.unlink.report_hidden": "Linked with %s · made by %s",
+  "pocketglobes.dimension.minecraft.overworld": "the Overworld",
+  "pocketglobes.dimension.minecraft.the_nether": "the Nether",
+  "pocketglobes.dimension.minecraft.the_end": "the End",
+  "pocketglobes.dimension.pocketglobes.pocket": "a pocket room",
   "pocketglobes.unlink.unnamed": "its partner",
   "pocketglobes.unlink.makers_unknown": "someone unknown",
   "pocketglobes.unlink.hint": "Sneak and use a free Globe Link on it to unlink the pair"
