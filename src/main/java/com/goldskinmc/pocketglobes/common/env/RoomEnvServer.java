@@ -122,7 +122,9 @@ public final class RoomEnvServer {
 			if (own) {
 				entry.clock().setRate(rate);
 				entry.clock().tick(advance);
-				entry.weather().tick();
+				if (rate != 0) {
+					entry.weather().tick();   // a frozen room's weather holds as it is (owner, Dec 17)
+				}
 			} else {
 				fixed = follow(server, entry);
 			}
@@ -318,7 +320,7 @@ public final class RoomEnvServer {
 	 */
 	private static void settleSnow(ServerLevel pocket) {
 		for (RoomEnv env : RoomEnvs.SERVER.all()) {
-			if (env.weather.falling() != Biome.Precipitation.SNOW) {
+			if (env.weather.falling() != Biome.Precipitation.SNOW || frozen(pocket, env.room)) {
 				continue;
 			}
 			float tries = env.size * env.size / 256.0F;
@@ -338,9 +340,14 @@ public final class RoomEnvServer {
 	 * room ({@link #rod}), else a creature under open sky near the spot, else the spot; only where rain falls; a skeleton horse trap by the same
 	 * odds), but per room, {@link #STRIKE_ODDS}, since the pocket has no weather of its own.
 	 */
+	/** A frozen room: no snow settles and no lightning strikes there. */
+	private static boolean frozen(ServerLevel pocket, int room) {
+		return com.goldskinmc.pocketglobes.common.time.RoomTimes.rate(pocket.getServer(), room) == com.goldskinmc.pocketglobes.common.time.Rate.FROZEN;
+	}
+
 	private static void strike(ServerLevel pocket) {
 		for (RoomEnv env : RoomEnvs.SERVER.all()) {
-			if (!env.weather.thundering() || pocket.getRandom().nextInt(STRIKE_ODDS) != 0) {
+			if (!env.weather.thundering() || frozen(pocket, env.room) || pocket.getRandom().nextInt(STRIKE_ODDS) != 0) {
 				continue;
 			}
 			// a spot in any of the room's sections (a joined room's storm strikes all of it)

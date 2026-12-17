@@ -120,11 +120,20 @@ public final class RoomSettings {
 		boolean storm = env.ownSky ? env.weather.storm() : env.weather.thundering();
 		String weather = !wet ? "clear" : storm ? "thunder" : env.weather.precipitation() == net.minecraft.world.level.biome.Biome.Precipitation.SNOW ? "snow" : "rain";
 		Rate asked = RoomTimes.rate(server, room);
+		com.goldskinmc.pocketglobes.common.room.RoomShape shape = com.goldskinmc.pocketglobes.common.room.Rooms.shapeOf(server, room);
+		// what the biome lets fall: vanilla's weather is rain or not, and the biome turns it to snow or to nothing
+		BlockPos floor = new BlockPos(RoomLayout.originX(room) + env.size / 2, RoomLayout.FLOOR_Y + 1, RoomLayout.originZ(room) + env.size / 2);
+		String falls = switch (server.registryAccess().lookupOrThrow(Registries.BIOME).get(env.biome).map(b -> b.value()
+				.getPrecipitationAt(floor, 63)).orElse(Biome.Precipitation.RAIN)) {
+			case SNOW -> "snow";
+			case NONE -> "none";
+			default -> "rain";
+		};
 		GlobeStand at = globeStands(server, room);
 		String biomeFrom = at != null && at.level().getBiome(at.pos()).is(env.biome) ? "here" : "chosen";
 		return new Payloads.Settings(open, room, env.size, found.get().name(), mayChange(player, room), env.ownSky, follows,
 				(int) Math.floorMod(env.clock.dayTime(), 24000L), env.clock.isPaused(), weather, env.biome.identifier().toString(),
-				at != null, biomeFrom, asked.id());
+				at != null, biomeFrom, asked.id(), shape.spanX(), shape.spanY(), shape.spanZ(), shape.count(), falls);
 	}
 
 	/** A change from the screen: made if the player may, and the screen sent the room as it is now either way. */

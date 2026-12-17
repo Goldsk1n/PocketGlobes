@@ -73,13 +73,15 @@ public final class RoomSettingsScreen extends Screen {
 		return state;
 	}
 
-	/** The rows' texts as shown, for tests. */
+	/** The rows' texts as shown, for tests: [line], <button> or <button|off>. */
 	public String texts() {
 		StringBuilder b = new StringBuilder();
 		if (root != null) {
 			root.visitWidgets(w -> {
 				if (w instanceof net.minecraft.client.gui.components.AbstractStringWidget t) {
 					b.append('[').append(t.getMessage().getString()).append(']');
+				} else if (w instanceof net.minecraft.client.gui.components.AbstractButton button) {
+					b.append('<').append(button.getMessage().getString()).append(button.active ? "" : "|off").append('>');
 				}
 			});
 		}
@@ -111,8 +113,10 @@ public final class RoomSettingsScreen extends Screen {
 		// one column, each part a line saying what is in force over its buttons: it fits a 240-high screen (GUI scale 3 at 720)
 		LinearLayout panel = LinearLayout.vertical().spacing(3);
 		Component name = state.name().isEmpty() ? getTitle() : Component.literal(state.name());
-		Component header = Component.translatable(K + "header", name, Component.translatable(K + "room", state.room(), state.size()));
-		panel.addChild(new StringWidget(W, 9, header, font));
+		// the name (or the screen's title), then the room's number and size on a line of their own: a joined room's size cut the
+		// one-line header short
+		panel.addChild(new StringWidget(W, 9, name, font));
+		panel.addChild(new StringWidget(W, 9, Component.translatable(K + "room", state.room(), sizeText()).withStyle(net.minecraft.ChatFormatting.GRAY), font));
 		if (!edit) {
 			panel.addChild(new StringWidget(W, 9, Component.translatable(K + "look_only"), font));
 		}
@@ -131,7 +135,7 @@ public final class RoomSettingsScreen extends Screen {
 				.withValues(true, false).create(0, 0, W, H, Component.translatable(K + "sky"), (b, own) -> send("sky", own ? "own" : "follow"));
 		sky.active = edit;
 		panel.addChild(sky);
-		// time: what it is now, the presets, then the clock running or stopped
+		// time: what it is now, the presets
 		timeNow = panel.addChild(new StringWidget(W, 9, row("time", timeText()), font));
 		LinearLayout presets = LinearLayout.horizontal().spacing(2);
 		int presetWidth = (W - 2 * (RoomSettings.TIMES.length - 1)) / RoomSettings.TIMES.length;
@@ -141,10 +145,18 @@ public final class RoomSettingsScreen extends Screen {
 			b.active = edit;
 		}
 		panel.addChild(presets);
-		CycleButton<Boolean> stopped = CycleButton.<Boolean>builder(v -> Component.translatable(K + (v ? "stopped" : "running")), state.stopped())
-				.withValues(false, true).create(0, 0, W, H, Component.translatable(K + "clock"), (b, v) -> send("stopped", String.valueOf(v)));
-		stopped.active = edit;
-		panel.addChild(stopped);
+		// time in the room, one button (owner, Dec 17): running, the sun stopped while the room runs, or frozen (nothing moves)
+		Flow now = Rate.byId(state.rate()).orElse(Rate.NORMAL) == Rate.FROZEN ? Flow.FROZEN : state.stopped() ? Flow.SUN_STOPPED : Flow.RUNNING;
+		CycleButton<Flow> flow = CycleButton.<Flow>builder(f -> Component.translatable(K + "flow." + f.id()), now).withValues(Flow.values())
+				.create(0, 0, W, H, Component.translatable(K + "rate"), (b, f) -> {
+					send("rate", f == Flow.FROZEN ? "frozen" : "normal");
+					if (f != Flow.FROZEN) {
+						send("stopped", String.valueOf(f == Flow.SUN_STOPPED));
+					}
+				});
+		flow.active = edit;
+		flow.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(K + "flow." + now.id() + ".tip")));
+		panel.addChild(flow);
 		// weather: what it is now, then the three, all always pressable
 		panel.addChild(new StringWidget(W, 9, row("weather", Component.translatable(K + "weather." + state.weather())), font));
 		LinearLayout kinds = LinearLayout.horizontal().spacing(2);
@@ -153,9 +165,13 @@ public final class RoomSettingsScreen extends Screen {
 		widths[2] = W - 4 - widths[0] - widths[1];
 		for (int i = 0; i < weathers.length; i++) {
 			String w = weathers[i];
-			String shown = w.equals("rain") && state.weather().equals("snow") ? "snow" : w;
+			// rain is named for what the biome lets fall (vanilla: snow where it is cold, nothing in a desert)
+			String shown = w.equals("rain") && state.falls().equals("snow") ? "snow" : w;
 			Button b = kinds.addChild(Button.builder(Component.translatable(K + "weather." + shown), x -> send("weather", w)).size(widths[i], H).build());
-			b.active = edit;
+			b.active = edit && !(w.equals("rain") && state.falls().equals("none"));
+			if (w.equals("rain") && state.falls().equals("none")) {
+				b.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(K + "weather.none_falls")));
+			}
 		}
 		panel.addChild(kinds);
 		// biome: which is in force and why, then the two ways to change it
@@ -166,16 +182,29 @@ public final class RoomSettingsScreen extends Screen {
 		Button choose = biomeButtons.addChild(Button.builder(Component.translatable(K + "biome.choose"), b -> minecraft.gui.setScreen(new BiomeScreen(this))).size(W - 138, H).build());
 		choose.active = edit;
 		panel.addChild(biomeButtons);
-		// time in the room: running or frozen
-		Rate now = Rate.byId(state.rate()).orElse(Rate.NORMAL);
-		CycleButton<Rate> rate = CycleButton.<Rate>builder(r -> Component.translatable(K + "rate." + r.id()), now).withValues(Rate.values())
-				.create(0, 0, W, H, Component.translatable(K + "rate"), (b, r) -> send("rate", r.id()));
-		rate.active = edit;
-		panel.addChild(rate);
 		panel.addChild(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).size(W, H).build());
 		root = panel;
 		panel.visitWidgets(this::addRenderableWidget);
 		repositionElements();
+	}
+
+	/** How time goes in the room: the room's rate and its clock, as one choice. */
+	private enum Flow {
+		RUNNING, SUN_STOPPED, FROZEN;
+
+		String id() {
+			return name().toLowerCase(java.util.Locale.ROOT);
+		}
+	}
+
+	/** The room's size in blocks: its box (sections of 14 joined without walls between), and its sections when several. */
+	private Component sizeText() {
+		int x = 16 * state.spanX() - 2, y = 16 * state.spanY() - 2, z = 16 * state.spanZ() - 2;
+		if (state.sections() <= 1) {
+			return Component.translatable(K + "size.one", x, y, z);
+		}
+		boolean box = state.sections() == state.spanX() * state.spanY() * state.spanZ();
+		return Component.translatable(K + (box ? "size.box" : "size.shaped"), x, y, z, state.sections());
 	}
 
 	/** A part's line: its name, then what is in force. */
@@ -192,7 +221,8 @@ public final class RoomSettingsScreen extends Screen {
 		int d = (int) Math.floorMod(t, 24000L);
 		int hours = (d / 1000 + 6) % 24, minutes = d % 1000 * 60 / 1000;
 		String part = d < 12000 ? "day" : d < 13000 ? "sunset" : d < 23000 ? "night" : "sunrise";
-		return Component.translatable(K + (stopped ? "time.now_stopped" : "time.now"), String.format(Locale.ROOT, "%02d:%02d", hours, minutes),
+		boolean frozen = Rate.byId(state.rate()).orElse(Rate.NORMAL) == Rate.FROZEN;
+		return Component.translatable(K + (frozen ? "time.now_frozen" : stopped ? "time.now_stopped" : "time.now"), String.format(Locale.ROOT, "%02d:%02d", hours, minutes),
 				Component.translatable(K + "time.part." + part));
 	}
 
