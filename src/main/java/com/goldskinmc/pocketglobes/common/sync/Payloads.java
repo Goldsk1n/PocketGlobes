@@ -9,7 +9,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * The mod's packets. All go server to client but {@link Leave}, {@link OpenSettings} and {@link SettingsChange}. Each loader
+ * The mod's packets. All go server to client but {@link Leave}, {@link TransitionChoice}, {@link TurnFolded} and {@link GlassTool}. Each loader
  * registers them and hands them on ({@code ClientRooms}, {@code Rooms.leaveBy}, {@code RoomSettings}).
  */
 public final class Payloads {
@@ -35,10 +35,6 @@ public final class Payloads {
 	public static java.util.function.Consumer<Zoom> onZoom = p -> {
 	};
 	public static java.util.function.Consumer<ZoomOut> onZoomOut = p -> {
-	};
-	public static java.util.function.Consumer<Settings> onSettings = p -> {
-	};
-	public static java.util.function.Consumer<PortalInfo> onPortalInfo = p -> {
 	};
 	/** Sends a packet to the server; set by the client's entry point. */
 	public static java.util.function.Consumer<CustomPacketPayload> toServer = p -> {
@@ -85,98 +81,11 @@ public final class Payloads {
 		}
 	}
 
-	/** Client to server: the player asks for the settings of the room they stand in (sneak + use on its glass). */
-	public record OpenSettings(int room) implements CustomPacketPayload {
-		public static final Type<OpenSettings> TYPE = new Type<>(PocketGlobes.id("open_settings"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, OpenSettings> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
-				.map(OpenSettings::new, OpenSettings::room);
-
-		@Override
-		public Type<? extends CustomPacketPayload> type() {
-			return TYPE;
-		}
-	}
-
-	/**
-	 * A portal globe's screen (sneak + use with an empty hand): its name, who made the pair, where the partner stands (empty
-	 * when not set down), and whether this player may unlink it now, else why not (a translation key).
-	 */
-	public record PortalInfo(net.minecraft.core.BlockPos pos, String name, String owner, String partner, boolean canUnlink, String why)
-			implements CustomPacketPayload {
-		public static final Type<PortalInfo> TYPE = new Type<>(PocketGlobes.id("portal_info"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, PortalInfo> CODEC = StreamCodec.of((buf, v) -> {
-			buf.writeBlockPos(v.pos);
-			buf.writeUtf(v.name);
-			buf.writeUtf(v.owner);
-			buf.writeUtf(v.partner);
-			buf.writeBoolean(v.canUnlink);
-			buf.writeUtf(v.why);
-		}, buf -> new PortalInfo(buf.readBlockPos(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf()));
-
-		@Override
-		public Type<? extends CustomPacketPayload> type() {
-			return TYPE;
-		}
-	}
-
-	/** Client to server: the Unlink button on the screen of the portal globe at {@code pos}. */
-	public record Unlink(net.minecraft.core.BlockPos pos) implements CustomPacketPayload {
-		public static final Type<Unlink> TYPE = new Type<>(PocketGlobes.id("unlink"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, Unlink> CODEC = net.minecraft.core.BlockPos.STREAM_CODEC.<RegistryFriendlyByteBuf>cast()
-				.map(Unlink::new, Unlink::pos);
-
-		@Override
-		public Type<? extends CustomPacketPayload> type() {
-			return TYPE;
-		}
-	}
-
-	/** Client to server: one change made on a room's settings screen; {@code key} names the setting, {@code value} its new value. */
-	public record SettingsChange(int room, String key, String value) implements CustomPacketPayload {
-		public static final Type<SettingsChange> TYPE = new Type<>(PocketGlobes.id("settings_change"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, SettingsChange> CODEC = StreamCodec.composite(
-				ByteBufCodecs.VAR_INT, SettingsChange::room, ByteBufCodecs.stringUtf8(32), SettingsChange::key, ByteBufCodecs.stringUtf8(256),
-				SettingsChange::value, SettingsChange::new);
-
-		@Override
-		public Type<? extends CustomPacketPayload> type() {
-			return TYPE;
-		}
-	}
-
-	/**
-	 * A room's settings as its settings screen shows them, sent when the screen is asked for ({@code open}: open it) and
-	 * after every change. {@code weather}: clear, rain, snow or thunder; {@code follows}: the world or room its time and
-	 * weather follow, empty when it has its own; {@code rate}: normal or frozen; {@code spanX/Y/Z}: the box round its
-	 * sections, in sections; {@code sections}: how many it has; {@code falls}: what the biome lets fall, rain, snow or none;
-	 * {@code biomeHere}: the globe's place is known; {@code biomeFrom}: here (the biome where the globe stands) or chosen.
-	 */
-	public record Settings(boolean open, int room, int size, String name, boolean canEdit, boolean ownSky, String follows, int timeOfDay,
-			boolean stopped, String weather, String biome, boolean biomeHere, String biomeFrom, String rate, int spanX, int spanY, int spanZ, int sections, String falls) implements CustomPacketPayload {
-		public static final Type<Settings> TYPE = new Type<>(PocketGlobes.id("settings"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, Settings> CODEC = StreamCodec.of((buf, v) -> {
-			buf.writeBoolean(v.open);
-			buf.writeVarInt(v.room);
-			buf.writeVarInt(v.size);
-			buf.writeUtf(v.name);
-			buf.writeBoolean(v.canEdit);
-			buf.writeBoolean(v.ownSky);
-			buf.writeUtf(v.follows);
-			buf.writeVarInt(v.timeOfDay);
-			buf.writeBoolean(v.stopped);
-			buf.writeUtf(v.weather);
-			buf.writeUtf(v.biome);
-			buf.writeBoolean(v.biomeHere);
-			buf.writeUtf(v.biomeFrom);
-			buf.writeUtf(v.rate);
-			buf.writeVarInt(v.spanX);
-			buf.writeVarInt(v.spanY);
-			buf.writeVarInt(v.spanZ);
-			buf.writeVarInt(v.sections);
-			buf.writeUtf(v.falls);
-		}, buf -> new Settings(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
-				buf.readVarInt(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf(), buf.readUtf(),
-				buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readUtf()));
+	/** Client to server: a clock or compass used on the glass of the room the player stands in (holds its sky or biome). */
+	public record GlassTool(int room) implements CustomPacketPayload {
+		public static final Type<GlassTool> TYPE = new Type<>(PocketGlobes.id("glass_tool"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, GlassTool> CODEC = ByteBufCodecs.VAR_INT.<RegistryFriendlyByteBuf>cast()
+				.map(GlassTool::new, GlassTool::room);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

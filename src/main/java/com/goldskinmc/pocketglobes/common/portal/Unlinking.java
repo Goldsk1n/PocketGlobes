@@ -27,7 +27,8 @@ import net.minecraft.world.level.block.Block;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A portal globe's screen and its Unlink button (owner, Dec 15): unlinked, both ends go back to plain globes and the Globe
+ * Unlinking a portal pair (owner, Dec 15; since Dec 17 by sneak-using a free Globe Link on an end, which is not used up):
+ * unlinked, both ends go back to plain globes and the Globe
  * Link is not returned. Ends set down and loaded turn at once, each with a new empty room named as the end was; the others
  * when next seen (set down and loaded, carried, lying about, in a frame or a creature's hand) turn into plain globes, named
  * ones with a new empty room of their name (from the pair's record, else the item's name), others fresh. A pair
@@ -35,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * of the pair's makers, and operators; operators), and only where the player may use the globe's block.
  */
 public final class Unlinking {
-	/** How near a player must stand to the globe whose screen they act on. */
+	/** How near a player must stand to the globe they unlink. */
 	private static final double REACH = 8;
 	/** For tests: the key of the last refusal, or empty. */
 	public static volatile String lastRefusal = "";
@@ -43,29 +44,33 @@ public final class Unlinking {
 	private Unlinking() {
 	}
 
-	/** Sneak + use with an empty hand on a portal globe: its screen. */
-	public static void open(ServerPlayer player, BlockPos pos) {
-		Payloads.PortalInfo info = info(player, pos);
-		if (info != null) {
-			PocketGlobes.platform.send(player, info);
-		}
-	}
-
-	private static Payloads.@Nullable PortalInfo info(ServerPlayer player, BlockPos pos) {
+	/**
+	 * A free Globe Link used on a portal globe (owner, Dec 17; the screen is gone): who it is linked with, where, and who made
+	 * the pair, in chat. Sneak-use unlinks ({@link #unlink}).
+	 */
+	public static void report(ServerPlayer player, BlockPos pos) {
 		ServerLevel level = player.level();
 		if (!(level.getBlockEntity(pos) instanceof PortalGlobeBlockEntity end) || end.link() == null) {
-			return null;
+			return;
 		}
 		MinecraftServer server = level.getServer();
 		PortalData data = PortalData.get(server);
 		PortalLink link = end.link();
-		Component name = end.components().getOrDefault(DataComponents.ITEM_NAME, Component.translatable("block.pocketglobes.portal_globe"));
-		String owner = String.join(" and ", data.owners(link.pair()).stream().map(u -> nameOf(server, u)).toList());
-		Optional<GlobalPos> partner = data.end(link.partner());
-		String where = partner.map(p -> p.pos().getX() + ", " + p.pos().getY() + ", " + p.pos().getZ() + " in " + p.dimension().identifier()).orElse("");
-		String why = refusal(player, pos, end);
-		return new Payloads.PortalInfo(pos, name.getString(), owner, where, why == null, why == null ? "" : why);
+		String partnerName = data.name(link.partner());
+		Component partner = partnerName.isEmpty() ? Component.translatable("pocketglobes.unlink.unnamed") : Component.literal(partnerName);
+		List<UUID> makers = data.owners(link.pair());
+		Component made = makers.isEmpty() ? Component.translatable("pocketglobes.unlink.makers_unknown")
+				: Component.literal(String.join(" and ", makers.stream().map(u -> nameOf(server, u)).toList()));
+		Optional<GlobalPos> there = data.end(link.partner());
+		player.sendSystemMessage(there.map(p -> Component.translatable("pocketglobes.unlink.report", partner,
+				p.pos().getX() + ", " + p.pos().getY() + ", " + p.pos().getZ(), p.dimension().identifier().toString(), made))
+				.orElseGet(() -> Component.translatable("pocketglobes.unlink.report_away", partner, made)));
+		player.sendSystemMessage(Component.translatable("pocketglobes.unlink.hint").withStyle(net.minecraft.ChatFormatting.GRAY));
+		reports++;
 	}
+
+	/** For tests: reports given. */
+	public static int reports;
 
 	static String nameOf(MinecraftServer server, UUID id) {
 		ServerPlayer online = server.getPlayerList().getPlayer(id);
@@ -100,7 +105,7 @@ public final class Unlinking {
 		return null;
 	}
 
-	/** The Unlink button pressed on the screen of the globe at {@code pos}. */
+	/** A free Globe Link used sneaking on the portal globe at {@code pos}: the pair is unlinked, if the player may. */
 	public static void unlink(ServerPlayer player, BlockPos pos) {
 		ServerLevel level = player.level();
 		if (player.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > REACH || !(level.getBlockEntity(pos) instanceof PortalGlobeBlockEntity end)

@@ -26,8 +26,6 @@ public final class ServerConfig {
 
 	private static volatile Editors editors = Editors.EVERYONE;
 	private static volatile boolean outsideSimulation = true;
-	/** Whether everyone gets a room's settings screen from a clock; else only players in creative and operators. */
-	private static volatile boolean screenForEveryone = false;
 	/** The default for {@link #roomsRunFromInside}. */
 	public static final int ROOMS_RUN_FROM_INSIDE = 8;
 	private static volatile int roomsRunFromInside = ROOMS_RUN_FROM_INSIDE;
@@ -45,18 +43,6 @@ public final class ServerConfig {
 	public static Editors editors() {
 		refresh();
 		return editors;
-	}
-
-	/** {@code settings_screen=everyone}: every player gets the settings screen; else creative players and operators only. */
-	public static boolean screenForEveryone() {
-		refresh();
-		return screenForEveryone;
-	}
-
-	/** For tests: as {@link #set(Editors)}, until reset. */
-	public static void setScreenForEveryone(boolean everyone) {
-		screenForEveryone = everyone;
-		checkedAt = System.currentTimeMillis() + 1_000_000_000L;
 	}
 
 	/** The most portal pairs one player may make with Globe Links (Dec 15); below 0, no limit (the default since Dec 16). */
@@ -173,7 +159,6 @@ public final class ServerConfig {
 				p.load(in);
 			}
 			editors = parse(p.getProperty("settings_editors", "everyone"));
-			screenForEveryone = p.getProperty("settings_screen", "creative").trim().equalsIgnoreCase("everyone");
 			outsideSimulation = !p.getProperty("outside_simulation", "true").trim().equalsIgnoreCase("false");
 			try {
 				roomsRunFromInside = Math.max(0, Integer.parseInt(p.getProperty("rooms_run_from_inside", "" + ROOMS_RUN_FROM_INSIDE).trim()));
@@ -216,14 +201,10 @@ public final class ServerConfig {
 			out.write("""
 					# Pocket Globes server settings. Read again while the server runs, about a second after a change.
 
-					# Who gets a room's settings screen from a clock used on its globe (or, inside, on its glass): creative (players
-					# in creative mode and operators) or everyone. Others use a clock to hold the sky as it is where the globe
-					# stands, and a compass to hold its biome; used again, either lets go.
-					settings_screen=creative
-
-					# Who may change a room's settings (from its screen, or with a clock or compass): everyone, owner (the player
-					# who first set its globe down, and operators) or operators. Anyone may look at them. Where a claim or
-					# protection mod refuses a player the use of the globe's block, they may not change it either.
+					# Who may hold a room's sky with a clock or its biome with a compass, and let them go, and who may unlink a portal
+					# pair with a Globe Link: everyone, owner (the player who first set its globe down, or either maker of the pair,
+					# and operators) or operators. Where a claim or protection mod refuses a player the use of the globe's block,
+					# they may not either. Operators set the rest with /pocketglobes room.
 					settings_editors=everyone
 
 					# Whether the world round a globe keeps running while someone is inside its room, as it would with a player

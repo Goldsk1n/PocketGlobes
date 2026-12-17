@@ -34,6 +34,7 @@ public final class RoomEnvCommands {
 						.then(Commands.literal("set")
 								.then(Commands.literal("day").executes(c -> time(c, 1000)))
 								.then(Commands.literal("noon").executes(c -> time(c, 6000)))
+								.then(Commands.literal("sunset").executes(c -> time(c, 12000)))
 								.then(Commands.literal("night").executes(c -> time(c, 13000)))
 								.then(Commands.literal("midnight").executes(c -> time(c, 18000)))
 								.then(Commands.argument("time", TimeArgument.time()).executes(c -> time(c, IntegerArgumentType.getInteger(c, "time")))))
@@ -49,8 +50,21 @@ public final class RoomEnvCommands {
 						.then(Commands.literal("thunder").executes(c -> weather(c, Biome.Precipitation.RAIN, DEFAULT_WEATHER_TICKS, true))
 								.then(Commands.argument("duration", TimeArgument.time(1))
 										.executes(c -> weather(c, Biome.Precipitation.RAIN, IntegerArgumentType.getInteger(c, "duration"), true)))))
+				.then(Commands.literal("sun")
+						.then(Commands.literal("stopped").executes(c -> sun(c, true)))
+						.then(Commands.literal("running").executes(c -> sun(c, false))))
 				.then(Commands.literal("biome")
-						.then(Commands.argument("biome", ResourceKeyArgument.key(Registries.BIOME)).executes(RoomEnvCommands::biome)));
+						.then(Commands.literal("here").executes(c -> biomeHere(c, false)))
+						.then(Commands.literal("follow").executes(c -> biomeHere(c, true)))
+						.then(Commands.argument("biome", ResourceKeyArgument.key(Registries.BIOME)).executes(RoomEnvCommands::biome)))
+				.then(Commands.literal("name")
+						.then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c -> {
+							int room = target(c, false);
+							com.goldskinmc.pocketglobes.common.settings.RoomSettings.rename(c.getSource().getServer(), room,
+									com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"));
+							c.getSource().sendSuccess(() -> Component.literal("room " + room + " named"), true);
+							return room;
+						})));
 	}
 
 	public static LiteralArgumentBuilder<CommandSourceStack> shake() {
@@ -89,7 +103,36 @@ public final class RoomEnvCommands {
 		if (!RoomEnvServer.setBiome(c.getSource().getServer(), room, biome)) {
 			return 0;
 		}
+		RoomEnvData.get(c.getSource().getServer()).setBiomeFollows(room, false);   // set by a command: held
 		c.getSource().sendSuccess(() -> Component.literal("room " + room + " biome " + key.identifier()), true);
+		return room;
+	}
+
+	/** {@code biome here}: the biome where the globe stands, held; {@code biome follow}: that, and taken again wherever it is set down. */
+	private static int biomeHere(CommandContext<CommandSourceStack> c, boolean follow) throws CommandSyntaxException {
+		int room = target(c, false);
+		if (!com.goldskinmc.pocketglobes.common.settings.RoomSettings.apply(c.getSource().getServer(), room, "biome", "here")) {
+			c.getSource().sendFailure(Component.literal("room " + room + "'s globe stands nowhere known"));
+			return 0;
+		}
+		RoomEnvData.get(c.getSource().getServer()).setBiomeFollows(room, follow);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " biome " + RoomEnvData.get(c.getSource().getServer()).biome(room).identifier()
+				+ (follow ? ", follows where its globe is set down" : ", held")), true);
+		return room;
+	}
+
+	/** {@code sun stopped|running}: the time of day stays where it is (a sky of its own) while the room runs, or goes on. */
+	private static int sun(CommandContext<CommandSourceStack> c, boolean stopped) throws CommandSyntaxException {
+		int room = target(c, false);
+		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
+		if (env == null) {
+			return 0;
+		}
+		if (stopped) {
+			RoomEnvServer.setOwnSky(c.getSource().getServer(), room, true);   // a sky that follows the world would run with it
+		}
+		RoomEnvServer.setPaused(c.getSource().getServer(), env, stopped);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + (stopped ? " sun stopped" : " sun running")), true);
 		return room;
 	}
 
@@ -134,9 +177,11 @@ public final class RoomEnvCommands {
 		RoomSleep.Base base = RoomSleep.base(server, room);
 		String time = base.level() != null ? "follows " + base.level().dimension().identifier() + " outside its globe"
 				: base.room() == room ? "has its own" : "follows room " + base.room() + " round its globe";
-		out.accept(Component.literal(String.format(Locale.ROOT, "room %d, %d³, %s: time and weather %s; time of day %d, %s%s",
-				room, env.size, env.biome.identifier(), time, env.clock.dayTime(), env.weather.precipitation().getSerializedName(),
-				env.weather.thundering() ? ", thunder" : "")));
+		var shape = Rooms.shapeOf(server, room);
+		out.accept(com.goldskinmc.pocketglobes.common.globe.GlobeItem.roomLine(room, java.util.Arrays.stream(shape.sections()).boxed().toList())
+				.append(Component.literal(String.format(Locale.ROOT, ", %s (%s): time and weather %s; time of day %d%s, %s%s",
+				env.biome.identifier(), RoomEnvData.get(server).biomeFollows(room) ? "follows" : "held", time, env.clock.dayTime(),
+				env.clock.isPaused() ? " (sun stopped)" : "", env.weather.precipitation().getSerializedName(), env.weather.thundering() ? ", thunder" : ""))));
 		out.accept(com.goldskinmc.pocketglobes.common.time.RateReport.line(server, room));
 		return true;
 	}

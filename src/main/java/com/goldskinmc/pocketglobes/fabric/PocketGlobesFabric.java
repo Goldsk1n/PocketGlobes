@@ -54,14 +54,8 @@ public final class PocketGlobesFabric implements ModInitializer, Platform {
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.Leave.TYPE, Payloads.Leave.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.TransitionChoice.TYPE, Payloads.TransitionChoice.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Payloads.TurnFolded.TYPE, Payloads.TurnFolded.CODEC);
-		PayloadTypeRegistry.clientboundPlay().register(Payloads.Settings.TYPE, Payloads.Settings.CODEC);
-		PayloadTypeRegistry.serverboundPlay().register(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC);
-		PayloadTypeRegistry.serverboundPlay().register(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC);
-		PayloadTypeRegistry.clientboundPlay().register(Payloads.PortalInfo.TYPE, Payloads.PortalInfo.CODEC);
-		PayloadTypeRegistry.serverboundPlay().register(Payloads.Unlink.TYPE, Payloads.Unlink.CODEC);
-		ServerPlayNetworking.registerGlobalReceiver(Payloads.Unlink.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.portal.Unlinking.unlink(context.player(), payload.pos()));
-		ServerPlayNetworking.registerGlobalReceiver(Payloads.OpenSettings.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(context.player(), payload.room()));
-		ServerPlayNetworking.registerGlobalReceiver(Payloads.SettingsChange.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(context.player(), payload));
+		PayloadTypeRegistry.serverboundPlay().register(Payloads.GlassTool.TYPE, Payloads.GlassTool.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(Payloads.GlassTool.TYPE, (payload, context) -> com.goldskinmc.pocketglobes.common.settings.RoomSettings.useFromInside(context.player(), payload.room()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.TransitionChoice.TYPE,
 				(payload, context) -> com.goldskinmc.pocketglobes.common.room.Transitions.choose(context.player(), payload.mode()));
 		ServerPlayNetworking.registerGlobalReceiver(Payloads.TurnFolded.TYPE,

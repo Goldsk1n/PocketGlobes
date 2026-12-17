@@ -15,8 +15,7 @@ import net.minecraft.world.level.biome.Biome;
 /**
  * Survival captures, it does not choose (owner, Dec 17). A clock used on a globe (or, inside, on its room's glass) holds the
  * sky as it is now where the globe stands, the time of day and the weather together, and used again lets it go; a compass
- * does the same for the biome. Players who get the settings screen ({@link RoomSettings#screenFor}) get it from the clock
- * instead; the compass holds for everyone.
+ * does the same for the biome; for everyone alike, and neither is used up (owner, Dec 17).
  */
 public final class GlobeCapture {
 	/** Tests: what each use did. */
@@ -25,10 +24,6 @@ public final class GlobeCapture {
 	/** A clock or compass used on the room's globe, or on its glass from inside. */
 	public static void use(ServerPlayer player, int room, ItemStack stack) {
 		boolean clock = stack.is(Items.CLOCK);
-		if (clock && RoomSettings.screenFor(player)) {
-			RoomSettings.open(player, room);
-			return;
-		}
 		if (!RoomSettings.canEdit(player, room)) {
 			player.sendOverlayMessage(Component.translatable("pocketglobes.settings.refused"));
 			return;

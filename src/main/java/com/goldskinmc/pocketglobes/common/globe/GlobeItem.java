@@ -114,13 +114,29 @@ public final class GlobeItem extends BlockItem {
 		return blocked.isEmpty();
 	}
 
-	/** The player on this client, for the tooltip's hint (set by the client's setup; null on a server). */
-	public static java.util.function.Supplier<net.minecraft.world.entity.player.@org.jspecify.annotations.Nullable Player> clientPlayer = () -> null;
+	/**
+	 * "Room 12, 14×14×14", or for a joined room its box and sections ("Room 1, 30×14×14, 2 sections"; not a box: "Room 3,
+	 * 3 sections, up to 30×14×30"), as the settings screen gave it (owner, Dec 17).
+	 */
+	public static net.minecraft.network.chat.MutableComponent roomLine(int room, java.util.@org.jspecify.annotations.Nullable List<Integer> sections) {
+		com.goldskinmc.pocketglobes.common.room.RoomShape shape = sections == null || sections.size() <= 1 ? null
+				: com.goldskinmc.pocketglobes.common.room.RoomShape.of(sections.stream().mapToInt(Integer::intValue).toArray());
+		int sx = shape == null ? 1 : shape.spanX(), sy = shape == null ? 1 : shape.spanY(), sz = shape == null ? 1 : shape.spanZ();
+		int n = shape == null ? 1 : shape.count();
+		int x = 16 * sx - 2, y = 16 * sy - 2, z = 16 * sz - 2;
+		net.minecraft.network.chat.Component size = n <= 1 ? net.minecraft.network.chat.Component.translatable("pocketglobes.room.size.one", x, y, z)
+				: net.minecraft.network.chat.Component.translatable(n == sx * sy * sz ? "pocketglobes.room.size.box" : "pocketglobes.room.size.shaped", x, y, z, n);
+		return net.minecraft.network.chat.Component.translatable("pocketglobes.room.line", room, size);
+	}
 
 	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display,
 			java.util.function.Consumer<net.minecraft.network.chat.Component> out, net.minecraft.world.item.TooltipFlag flag) {
 		super.appendHoverText(stack, context, display, out, flag);
+		Integer room = stack.get(PocketGlobes.ROOM.get());
+		if (room != null && room > 0) {
+			out.accept(roomLine(room, stack.get(PocketGlobes.SHAPE.get())).withStyle(net.minecraft.ChatFormatting.GRAY));
+		}
 		com.goldskinmc.pocketglobes.common.settings.Held held = stack.get(PocketGlobes.HELD.get());
 		if (held != null && held.time() >= 0) {
 			out.accept(net.minecraft.network.chat.Component.translatable(held.running() ? "item.pocketglobes.globe.own_sky" : "item.pocketglobes.globe.holds_sky",
@@ -134,10 +150,7 @@ public final class GlobeItem extends BlockItem {
 						.biomeName(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, id))).withStyle(net.minecraft.ChatFormatting.BLUE));
 			}
 		}
-		net.minecraft.world.entity.player.Player viewer = clientPlayer.get();
-		boolean screen = viewer != null && com.goldskinmc.pocketglobes.common.settings.RoomSettings.screenByMode(viewer);
-		out.accept(net.minecraft.network.chat.Component.translatable(screen ? "item.pocketglobes.globe.clock_hint" : "item.pocketglobes.globe.capture_hint")
-				.withStyle(net.minecraft.ChatFormatting.GRAY));
+		out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.capture_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
 		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
 		if (sections != null && sections.size() > 1) {
 			out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.folded", sections.size())

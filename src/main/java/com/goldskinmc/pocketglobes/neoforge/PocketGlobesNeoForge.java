@@ -67,21 +67,9 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC, (payload, context) -> Payloads.onOutsideEntities.accept(payload))
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload))
-				.playToClient(Payloads.Settings.TYPE, Payloads.Settings.CODEC, (payload, context) -> Payloads.onSettings.accept(payload))
-				.playToClient(Payloads.PortalInfo.TYPE, Payloads.PortalInfo.CODEC, (payload, context) -> Payloads.onPortalInfo.accept(payload))
-				.playToServer(Payloads.Unlink.TYPE, Payloads.Unlink.CODEC, (payload, context) -> {
+				.playToServer(Payloads.GlassTool.TYPE, Payloads.GlassTool.CODEC, (payload, context) -> {
 					if (context.player() instanceof ServerPlayer player) {
-						com.goldskinmc.pocketglobes.common.portal.Unlinking.unlink(player, payload.pos());
-					}
-				})
-				.playToServer(Payloads.OpenSettings.TYPE, Payloads.OpenSettings.CODEC, (payload, context) -> {
-					if (context.player() instanceof ServerPlayer player) {
-						com.goldskinmc.pocketglobes.common.settings.RoomSettings.openFromInside(player, payload.room());
-					}
-				})
-				.playToServer(Payloads.SettingsChange.TYPE, Payloads.SettingsChange.CODEC, (payload, context) -> {
-					if (context.player() instanceof ServerPlayer player) {
-						com.goldskinmc.pocketglobes.common.settings.RoomSettings.change(player, payload);
+						com.goldskinmc.pocketglobes.common.settings.RoomSettings.useFromInside(player, payload.room());
 					}
 				})
 				.playToServer(Payloads.TransitionChoice.TYPE, Payloads.TransitionChoice.CODEC, (payload, context) -> {

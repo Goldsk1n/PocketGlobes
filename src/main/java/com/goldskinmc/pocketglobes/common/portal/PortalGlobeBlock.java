@@ -74,11 +74,7 @@ public final class PortalGlobeBlock extends BaseEntityBlock implements RoomHolde
 		}
 		if (com.goldskinmc.pocketglobes.common.settings.RoomSettings.opens(stack)) {
 			if (player instanceof ServerPlayer serverPlayer) {
-				if (stack.is(net.minecraft.world.item.Items.CLOCK)) {
-					Unlinking.open(serverPlayer, pos);   // a clock: the globe's screen, with Unlink
-				} else {
-					serverPlayer.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("pocketglobes.capture.portal"));
-				}
+				serverPlayer.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("pocketglobes.capture.portal"));
 			}
 			return InteractionResult.SUCCESS;
 		}

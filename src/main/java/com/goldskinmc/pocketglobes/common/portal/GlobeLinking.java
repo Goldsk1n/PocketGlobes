@@ -93,7 +93,13 @@ public final class GlobeLinking {
 		ItemStack stack = player.getItemInHand(hand);
 		BlockEntity be = level.getBlockEntity(pos);
 		if (be instanceof PortalGlobeBlockEntity) {
-			say(player, Component.translatable("pocketglobes.link.portal"));
+			if (stack.has(PocketGlobes.LINK.get())) {
+				say(player, Component.translatable("pocketglobes.link.portal"));   // a bound Link: a pair is never relinked
+			} else if (player.isSecondaryUseActive()) {
+				Unlinking.unlink(player, pos);   // a free Link, sneaking: unlinks (the Link is not used up)
+			} else {
+				Unlinking.report(player, pos);   // a free Link: who it is linked with, where, who made it
+			}
 			return;
 		}
 		if (be instanceof GlobeExtensionBlockEntity) {

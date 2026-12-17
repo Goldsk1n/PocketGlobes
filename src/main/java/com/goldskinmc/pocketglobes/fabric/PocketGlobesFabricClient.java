@@ -27,7 +27,6 @@ import net.minecraft.client.renderer.special.SpecialModelRenderers;
 public final class PocketGlobesFabricClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
-		com.goldskinmc.pocketglobes.common.globe.GlobeItem.clientPlayer = () -> net.minecraft.client.Minecraft.getInstance().player;
 		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FLOOR),
 				PocketGlobes.ROOM_FLOOR.get());
 		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(java.util.List.of(com.goldskinmc.pocketglobes.common.client.ShellTint.FRAME),
@@ -53,10 +52,6 @@ public final class PocketGlobesFabricClient implements ClientModInitializer {
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
 		Payloads.toServer = ClientPlayNetworking::send;
-		Payloads.onSettings = com.goldskinmc.pocketglobes.common.client.RoomSettingsScreen::onSettings;
-		ClientPlayNetworking.registerGlobalReceiver(Payloads.Settings.TYPE, (payload, context) -> Payloads.onSettings.accept(payload));
-		Payloads.onPortalInfo = com.goldskinmc.pocketglobes.common.client.PortalGlobeScreen::onInfo;
-		ClientPlayNetworking.registerGlobalReceiver(Payloads.PortalInfo.TYPE, (payload, context) -> Payloads.onPortalInfo.accept(payload));
 		net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(com.goldskinmc.pocketglobes.common.client.LeaveHold.KEY);
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Snapshot.TYPE, (payload, context) -> Payloads.onSnapshot.accept(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Payloads.Entities.TYPE, (payload, context) -> Payloads.onEntities.accept(payload));

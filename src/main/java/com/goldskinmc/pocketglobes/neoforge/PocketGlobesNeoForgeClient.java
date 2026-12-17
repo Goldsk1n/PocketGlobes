@@ -29,7 +29,6 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = PocketGlobes.ID, dist = Dist.CLIENT)
 public final class PocketGlobesNeoForgeClient {
 	public PocketGlobesNeoForgeClient(IEventBus modBus) {
-		com.goldskinmc.pocketglobes.common.globe.GlobeItem.clientPlayer = () -> net.minecraft.client.Minecraft.getInstance().player;
 		Payloads.onSnapshot = ClientRooms::onSnapshot;
 		Payloads.onEntities = ClientRooms::onEntities;
 		Payloads.onSwapEffect = SwapAnimations::onEffect;
@@ -42,8 +41,6 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
 		Payloads.toServer = p -> net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(p);
-		Payloads.onSettings = com.goldskinmc.pocketglobes.common.client.RoomSettingsScreen::onSettings;
-		Payloads.onPortalInfo = com.goldskinmc.pocketglobes.common.client.PortalGlobeScreen::onInfo;
 		modBus.addListener(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent.class,
 				event -> event.register(com.goldskinmc.pocketglobes.common.client.LeaveHold.KEY));
 		// A swap's two sides shrinking into and growing out of the globe; the world round a room's globe, seen from inside
