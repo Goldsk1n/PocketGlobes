@@ -58,7 +58,15 @@ public final class RoomTimeData extends SavedData {
 	}
 
 	private RoomTimeData(List<Saved> saved) {
-		saved.forEach(s -> rooms.put(s.id, new Entry(s.quarters, s.time)));
+		saved.forEach(s -> {
+			int quarters = s.quarters;
+			if (quarters != Rate.NORMAL.quarters && quarters != Rate.FROZEN.quarters) {
+				com.goldskinmc.pocketglobes.common.PocketGlobes.LOG.info("room {} ran at {}x, a rate no longer offered: it runs at normal now", s.id, quarters / 4.0);
+				quarters = Rate.NORMAL.quarters;
+				setDirty();
+			}
+			rooms.put(s.id, new Entry(quarters, s.time));
+		});
 	}
 
 	private List<Saved> saved() {

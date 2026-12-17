@@ -45,19 +45,15 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>While the pocket level ticks, the mixins in {@code time/mixin} hold back its rooms' work: random ticks per chunk, block
  * entity tickers and entities go into a bucket per room as vanilla walks them, scheduled ticks and block events wait. When the
- * level's tick ends, each room runs its passes for this tick (0 frozen, 0 or 1 slow, 1 normal, 2 or 4 fast): a pass is a small
- * level tick for that room alone, in vanilla's order (room clock +1, block ticks, fluid ticks, random ticks, block events,
- * entities, block entities). Pass 1 is what vanilla would have spent; the rest are budgeted ({@link PassScheduler}).
+ * level's tick ends, each running room runs one pass (a frozen room none): a small level tick for that room alone, in vanilla's
+ * order (room clock +1, block ticks, fluid ticks, random ticks, block events, entities, block entities). Faster and slower
+ * rates, with their extra passes and time budgets, were removed Dec 17 (owner).
  *
  * <p>A room is a grid cell ({@link RoomLayout#roomAt}); its clock ({@link RoomTimeData}) moves only in its passes, its
  * scheduled ticks are kept in that clock, and during a pass the level's game time is the room's. Players, and anything
  * carrying one, stay on the server's own loop at 1x.
  */
 public final class RoomTimes {
-	/** Extra passes (2 and up) may take this long per room per tick. */
-	public static final long ROOM_EXTRA_BUDGET_NS = 2_000_000L;
-	/** Extra passes of all rooms together may take this long per tick. */
-	public static final long SERVER_EXTRA_BUDGET_NS = 10_000_000L;
 	/** Scheduled ticks a pass runs at most, of each kind (vanilla's per-tick cap). */
 	private static final int MAX_TICKS = 65536;
 	/** Footprint size for a cell with no room on record (the biggest room). */
@@ -85,18 +81,14 @@ public final class RoomTimes {
 		final List<TickingBlockEntity> tickers = new ArrayList<>();
 	}
 
-	/** In-memory state of a room: its planner, this tick's plan and results, its stats. */
+	/** In-memory state of a room: this tick's plan and result, its stats. */
 	private static final class RoomState {
-		final RatePlanner planner = new RatePlanner();
-		final PassScheduler.Slot slot;
 		final PassStats stats = new PassStats();
 		long[] footprint;
 		int planStamp = -1;
 		int planned;
-
-		RoomState(int room) {
-			slot = new PassScheduler.Slot(room);
-		}
+		int ran;
+		long passNs;
 	}
 
 	private static final Comparator<LevelChunkTicks<?>> CONTAINER_ORDER = (a, b) -> ScheduledTick.INTRA_TICK_DRAIN_ORDER.compare(a.peek(), b.peek());
@@ -142,7 +134,7 @@ public final class RoomTimes {
 	/** Passes the room ran in the current (or last) server tick; 0 for a room that did not tick. The sky clock can follow this. */
 	public static int passesThisTick(int room) {
 		RoomState s = states.get(room);
-		return s == null || s.planStamp != tick ? 0 : s.slot.run();
+		return s == null || s.planStamp != tick ? 0 : s.ran;
 	}
 
 	/**
@@ -168,12 +160,6 @@ public final class RoomTimes {
 	/** All rooms together per tick: planned, run, dropped, ns of first passes, ns of extras. */
 	public static PassStats serverStats() {
 		return serverStats;
-	}
-
-	/** Passes a room dropped since the server started: {late (the server's tick was due), over a budget}. */
-	public static long[] dropReasons(int room) {
-		RoomState s = states.get(room);
-		return s == null ? new long[2] : new long[] {s.slot.droppedLate(), s.slot.droppedBudget()};
 	}
 
 	/** Rooms ticked (or held) since the server started. */
@@ -350,27 +336,28 @@ public final class RoomTimes {
 		}
 		ProfilerFiller profiler = Profiler.get();
 		profiler.push("pocketglobes:rooms");
-		List<PassScheduler.Slot> slots = new ArrayList<>(buckets.size());
-		for (int room : buckets.keySet()) {
-			RoomState s = state(room);
-			s.slot.plan(plan(room));
-			slots.add(s.slot);
-		}
-		MinecraftServer server = level.getServer();
-		long deadline = server.tickRateManager().isSprinting() ? Long.MAX_VALUE : server.getNextTickTime();
-		PassScheduler.Limits limits = new PassScheduler.Limits(ROOM_EXTRA_BUDGET_NS, SERVER_EXTRA_BUDGET_NS, deadline);
-		long extras = PassScheduler.run(slots, limits, Util::getNanos, slot -> runPass(level, slot.room), tick);
-		int planned = 0, run = 0, dropped = 0;
+		int planned = 0, run = 0;
 		long first = 0, max = 0;
-		for (PassScheduler.Slot slot : slots) {
-			states.get(slot.room).stats.record(slot.planned(), slot.run(), slot.dropped(), slot.firstNs(), slot.extraNs(), slot.maxNs());
-			planned += slot.planned();
-			run += slot.run();
-			dropped += slot.dropped();
-			first += slot.firstNs();
-			max = Math.max(max, slot.maxNs());
+		for (int room : List.copyOf(buckets.keySet())) {
+			RoomState s = state(room);
+			s.ran = 0;
+			s.passNs = 0;
+			if (plan(room) > 0) {
+				long start = Util.getNanos();
+				try {
+					runPass(level, room);
+				} finally {
+					s.passNs = Util.getNanos() - start;
+					s.ran = 1;
+				}
+			}
+			s.stats.record(s.planned, s.ran, 0, s.passNs, 0, s.passNs);
+			planned += s.planned;
+			run += s.ran;
+			first += s.passNs;
+			max = Math.max(max, s.passNs);
 		}
-		serverStats.record(planned, run, dropped, first, extras, max);
+		serverStats.record(planned, run, 0, first, 0, max);
 		profiler.pop();
 	}
 
@@ -496,7 +483,7 @@ public final class RoomTimes {
 	private static RoomState state(int room) {
 		RoomState s = states.get(room);
 		if (s == null) {
-			s = new RoomState(room);
+			s = new RoomState();
 			states.put(room, s);
 		}
 		return s;
@@ -507,7 +494,7 @@ public final class RoomTimes {
 		RoomState s = state(room);
 		if (s.planStamp != tick) {
 			s.planStamp = tick;
-			s.planned = runs ? s.planner.plan(data().rate(room).quarters) : 0;
+			s.planned = runs && data().rate(room) != Rate.FROZEN ? 1 : 0;
 		}
 		return s.planned;
 	}

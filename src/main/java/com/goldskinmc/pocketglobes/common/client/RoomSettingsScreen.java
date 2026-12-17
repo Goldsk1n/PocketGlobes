@@ -29,7 +29,7 @@ import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A room's settings screen (owner, Dec 7): name, sky, time presets and stopping the clock, weather, biome, rate. A panel on
+ * A room's settings screen (owner, Dec 7): name, sky, time presets and stopping the clock, weather, biome, time running or frozen. A panel on
  * the left, with no blur, so the room shows round it and its changes can be seen as they happen. Each button sends its
  * change at once ({@link Payloads.SettingsChange}) and the server answers with the room as it now is, which the screen
  * shows; the name is sent on Enter and on Done. Each row says what is in force. Without leave to change, everything is
@@ -166,24 +166,12 @@ public final class RoomSettingsScreen extends Screen {
 		Button choose = biomeButtons.addChild(Button.builder(Component.translatable(K + "biome.choose"), b -> minecraft.gui.setScreen(new BiomeScreen(this))).size(W - 138, H).build());
 		choose.active = edit;
 		panel.addChild(biomeButtons);
-		// rate: as asked, as it ran, and why they differ
-		List<Rate> rates = new ArrayList<>();
-		Rate max = Rate.byId(state.maxRate()).orElse(Rate.QUADRUPLE);
+		// time in the room: running or frozen
 		Rate now = Rate.byId(state.rate()).orElse(Rate.NORMAL);
-		for (Rate r : Rate.values()) {
-			if (r.quarters <= max.quarters || r == now) {
-				rates.add(r);
-			}
-		}
-		CycleButton<Rate> rate = CycleButton.<Rate>builder(r -> Component.translatable(K + "rate." + r.id()), now).withValues(rates)
+		CycleButton<Rate> rate = CycleButton.<Rate>builder(r -> Component.translatable(K + "rate." + r.id()), now).withValues(Rate.values())
 				.create(0, 0, W, H, Component.translatable(K + "rate"), (b, r) -> send("rate", r.id()));
 		rate.active = edit;
 		panel.addChild(rate);
-		Component ran = state.achieved().isEmpty() ? Component.translatable(K + "rate.not_loaded") : Component.translatable(K + "rate.ran", state.achieved());
-		if (!state.rateWhy().isEmpty()) {
-			ran = Component.translatable(K + "rate.why." + state.rateWhy(), ran);
-		}
-		panel.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(ran, font).setMaxWidth(W));
 		panel.addChild(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).size(W, H).build());
 		root = panel;
 		panel.visitWidgets(this::addRenderableWidget);

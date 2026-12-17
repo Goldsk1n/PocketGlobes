@@ -145,8 +145,8 @@ public final class PocketGlobesCommands {
 		}
 		Component before = RateReport.line(c.getSource().getServer(), room);
 		RoomTimes.setRate(c.getSource().getServer(), room, rate);
-		c.getSource().sendSuccess(() -> Component.literal("room " + room + " now runs at " + rate.id() + " (" + RateReport.factor(rate.factor())
-				+ "). Before: ").append(before), true);
+		c.getSource().sendSuccess(() -> Component.literal("room " + room + " now " + (rate == Rate.FROZEN ? "frozen" : "runs normally")
+				+ ". Before: ").append(before), true);
 		return 1;
 	}
 
@@ -154,18 +154,15 @@ public final class PocketGlobesCommands {
 		if (room < 0) {
 			PassStats all = RoomTimes.serverStats();
 			c.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-					"all rooms, last %d ticks: passes planned %d, run %d, dropped %d; pass 1 %.2f ms/tick, extras %.2f ms/tick (max %.2f, budget %.1f); rooms %s",
-					all.filled(), all.recentPlanned(), all.recentRun(), all.recentDropped(), ms(all.recentFirstNs(), all.filled()),
-					ms(all.recentExtraNs(), all.filled()), all.recentMaxExtraNs() / 1e6, RoomTimes.SERVER_EXTRA_BUDGET_NS / 1e6, RoomTimes.knownRooms())), false);
+					"all rooms, last %d ticks: passes %d; %.2f ms/tick, longest %.2f ms; rooms %s",
+					all.filled(), all.recentRun(), ms(all.recentFirstNs(), all.filled()), all.recentMaxPassNs() / 1e6, RoomTimes.knownRooms())), false);
 			return 1;
 		}
 		Rate rate = RoomTimes.rate(c.getSource().getServer(), room);
 		long time = RoomTimes.roomTime(c.getSource().getServer(), room);
 		String line = RoomTimes.stats(room).map(s -> String.format(Locale.ROOT,
-				"room %d at %s, time %d; last %d ticks: planned %d, run %d, dropped %d (achieved %.2fx); pass 1 %.3f ms/tick, extras %.3f ms/tick (max %.3f, budget %.1f)",
-				room, rate.id(), time, s.filled(), s.recentPlanned(), s.recentRun(), s.recentDropped(), s.filled() == 0 ? 0.0 : (double) s.recentRun() / s.filled(),
-				ms(s.recentFirstNs(), s.filled()), ms(s.recentExtraNs(), s.filled()), s.recentMaxExtraNs() / 1e6,
-				RoomTimes.ROOM_EXTRA_BUDGET_NS / 1e6))
+				"room %d %s, time %d; last %d ticks: passes %d; %.3f ms/tick, longest %.3f ms",
+				room, rate.id(), time, s.filled(), s.recentRun(), ms(s.recentFirstNs(), s.filled()), s.recentMaxPassNs() / 1e6))
 				.orElse(String.format(Locale.ROOT, "room %d at %s, time %d; not ticked since the server started", room, rate.id(), time));
 		c.getSource().sendSuccess(() -> Component.literal(line), false);
 		c.getSource().sendSuccess(() -> RateReport.line(c.getSource().getServer(), room), false);

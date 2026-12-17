@@ -3,14 +3,14 @@ package com.goldskinmc.pocketglobes.common.time;
 import java.util.Locale;
 import java.util.Optional;
 
-/** How fast time runs in a room, in quarters of the server's rate. Pure: no Minecraft classes. */
+/**
+ * Whether time runs in a room: normally or frozen (owner, Dec 17: faster and slower rates were removed for balance; a saved
+ * quarter, half, double or quadruple room loads as normal). Kept in quarters of the server's rate so old saves still read.
+ * Pure: no Minecraft classes.
+ */
 public enum Rate {
 	FROZEN(0),
-	QUARTER(1),
-	HALF(2),
-	NORMAL(4),
-	DOUBLE(8),
-	QUADRUPLE(16);
+	NORMAL(4);
 
 	/** Room ticks per four server ticks. */
 	public final int quarters;
@@ -23,7 +23,7 @@ public enum Rate {
 		return name().toLowerCase(Locale.ROOT);
 	}
 
-	/** The rate as a factor of the server's: 0, 0.25 ... 4. */
+	/** The rate as a factor of the server's: 0 or 1. */
 	public double factor() {
 		return quarters / 4.0;
 	}

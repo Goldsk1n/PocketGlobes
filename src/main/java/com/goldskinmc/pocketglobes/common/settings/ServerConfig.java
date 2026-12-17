@@ -1,7 +1,6 @@
 package com.goldskinmc.pocketglobes.common.settings;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
-import com.goldskinmc.pocketglobes.common.time.Rate;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -26,7 +25,6 @@ public final class ServerConfig {
 	public static final String FILE = "pocketglobes-server.properties";
 
 	private static volatile Editors editors = Editors.EVERYONE;
-	private static volatile Rate maxRate = Rate.QUADRUPLE;
 	private static volatile boolean outsideSimulation = true;
 	/** The default for {@link #roomsRunFromInside}. */
 	public static final int ROOMS_RUN_FROM_INSIDE = 8;
@@ -51,11 +49,6 @@ public final class ServerConfig {
 	public static int portalPairsPerPlayer() {
 		refresh();
 		return portalPairsPerPlayer;
-	}
-
-	public static Rate maxRate() {
-		refresh();
-		return maxRate;
 	}
 
 	/** Whether the world round a globe runs while someone is inside its room (on by default, owner Dec 8). */
@@ -127,9 +120,8 @@ public final class ServerConfig {
 	}
 
 	/** For tests: set the values as if read from the file (the file is not touched). */
-	public static void set(Editors who, Rate cap) {
+	public static void set(Editors who) {
 		editors = who;
-		maxRate = cap;
 		checkedAt = System.currentTimeMillis() + 1_000_000_000L;   // the file is not read again until reset
 	}
 
@@ -167,7 +159,6 @@ public final class ServerConfig {
 				p.load(in);
 			}
 			editors = parse(p.getProperty("settings_editors", "everyone"));
-			maxRate = Rate.byId(p.getProperty("max_rate", "quadruple").trim().toLowerCase(Locale.ROOT)).orElse(Rate.QUADRUPLE);
 			outsideSimulation = !p.getProperty("outside_simulation", "true").trim().equalsIgnoreCase("false");
 			try {
 				roomsRunFromInside = Math.max(0, Integer.parseInt(p.getProperty("rooms_run_from_inside", "" + ROOMS_RUN_FROM_INSIDE).trim()));
@@ -186,8 +177,8 @@ public final class ServerConfig {
 			} catch (NumberFormatException e) {
 				portalPairsPerPlayer = PORTAL_PAIRS_PER_PLAYER;
 			}
-			PocketGlobes.LOG.info("server config: room settings changed by {}, rates up to {}, outside simulation {}, rooms run from inside {}, "
-					+ "sections per room {}, portal views for {}, portal views run {}, portal pairs per player {}", editors.name().toLowerCase(Locale.ROOT), maxRate.id(),
+			PocketGlobes.LOG.info("server config: room settings changed by {}, outside simulation {}, rooms run from inside {}, "
+					+ "sections per room {}, portal views for {}, portal views run {}, portal pairs per player {}", editors.name().toLowerCase(Locale.ROOT),
 					outsideSimulation ? "on" : "off", roomsRunFromInside, sectionsPerRoom, portalViewsOwnerOnly ? "owner" : "everyone", portalViewsRun ? "on" : "off",
 					portalPairsPerPlayer < 0 ? "no limit" : portalPairsPerPlayer);
 		} catch (IOException e) {
@@ -215,10 +206,6 @@ public final class ServerConfig {
 					# Anyone may look at them. Where a claim or protection mod refuses a player the use of the globe's block, they
 					# may not change it either.
 					settings_editors=everyone
-
-					# The fastest rate the settings screen offers: frozen, quarter, half, normal, double or quadruple.
-					# Operators' commands are not limited by it.
-					max_rate=quadruple
 
 					# Whether the world round a globe keeps running while someone is inside its room, as it would with a player
 					# standing at the globe: creatures move, crops grow, furnaces smelt, water flows. Only the few chunks seen from
