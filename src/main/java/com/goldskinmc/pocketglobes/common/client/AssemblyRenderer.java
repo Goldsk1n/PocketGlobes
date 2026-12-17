@@ -36,7 +36,9 @@ public final class AssemblyRenderer implements BlockEntityRenderer<GlobeExtensio
 		BlockEntityRenderer.super.extractRenderState(part, state, partialTicks, camera, breakProgress);
 		state.room = part.room();
 		state.section = part.section();
-		state.shape = part.room() > 0 && part.shape().has(part.section()) ? part.shape() : null;
+		// the game goes on drawing a removed block's entity until its chunk is built again: not this one (owner, Dec 17)
+		state.shape = part.room() > 0 && part.shape().has(part.section()) && !part.isRemoved() ? part.shape() : null;
+		part.drawn |= state.shape != null;
 	}
 
 	@Override

@@ -122,6 +122,9 @@ public final class ClientRooms {
 		return MESHES.get(room);
 	}
 
+	/** How long a frame waits for a room's picture after its shape changed. */
+	private static final long SHAPE_WAIT_MS = 25;
+
 	public static @Nullable RoomMesh mesh(int room) {
 		RoomSnapshot snapshot = SNAPSHOTS.get(room);
 		if (snapshot == null) {
@@ -147,11 +150,23 @@ public final class ClientRooms {
 				|| !mesh.biomeKey.equals(RoomMesh.roomBiome(room));   // the room's biome changed: its colours
 		if (stale && baking == null) {
 			// only the cubes the change touches are baked again; the rest come from the mesh drawn now
-			BAKING.put(room, CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot, mesh), Util.backgroundExecutor())
+			CompletableFuture<RoomMesh> bake = CompletableFuture.supplyAsync(RoomMesh.prepare(snapshot, mesh), Util.backgroundExecutor())
 					.exceptionally(e -> {
 						PocketGlobes.LOG.error("baking room {} failed", room, e);
 						return null;
-					}));
+					});
+			BAKING.put(room, bake);
+			if (mesh != null && !java.util.Arrays.equals(mesh.snapshot.shape(), snapshot.shape())) {
+				// the room's shape changed, an extension on or off: worth a short wait once, so its new picture comes with its
+				// new blocks; one that takes longer (a big room) is drawn as MiniatureRenderer says until it is ready
+				try {
+					return bake.get(SHAPE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) == null ? mesh : mesh(room);
+				} catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+					return mesh;
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
 		}
 		return mesh;
 	}

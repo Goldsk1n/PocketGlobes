@@ -22,6 +22,9 @@ public final class GlobeExtensionBlockEntity extends BlockEntity implements Asse
 	private int room;
 	private int section = RoomShape.CORE;
 	private RoomShape shape = RoomShape.SINGLE;
+	/** Client: whether its own renderer has drawn it yet, and when it was joined ({@code RoomHolderRenderer}). */
+	public boolean drawn;
+	public long joinedAt;
 
 	public GlobeExtensionBlockEntity(BlockPos pos, BlockState state) {
 		super(PocketGlobes.GLOBE_EXTENSION_ENTITY.get(), pos, state);
@@ -65,7 +68,11 @@ public final class GlobeExtensionBlockEntity extends BlockEntity implements Asse
 	@Override
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
+		int was = room;
 		room = input.getIntOr("room", 0);
+		if (was == 0 && room > 0) {
+			joinedAt = System.nanoTime();
+		}
 		section = input.getIntOr("section", RoomShape.CORE);
 		shape = RoomShape.of(input.getIntArray("shape").orElse(new int[0]));
 	}

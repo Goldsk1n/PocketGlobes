@@ -179,11 +179,15 @@ public final class MiniatureRenderer {
 		pose.scale(1F / 16, 1F / 16, 1F / 16);
 		pose.translate(1 - 16 * sx, 1 - 16 * sy, 1 - 16 * sz);   // room-local blocks from here
 		RoomMesh mesh = ClientRooms.mesh(room);
-		if (mesh == null || !mesh.hasShell) {
-			AssemblyShell.submit(shape, section, pose, collector, light);   // not baked yet (or for comparisons): written now
+		// while an extension goes on or comes off, the blocks and the room's baked picture can have different shapes for a
+		// moment (owner, Dec 17: a new section's sky with no frame, the contents a block aside): the frame and glass then
+		// follow the blocks, written now, and the contents the picture, placed by the picture's own box
+		RoomSnapshot snapshot = mesh == null ? null : mesh.snapshot;
+		boolean fits = snapshot != null && mesh.hasShell && java.util.Arrays.equals(snapshot.shape(), shape.sections());
+		if (!fits && !shape.single()) {   // a lone globe's frame and glass are its block's model
+			AssemblyShell.submit(shape, section, pose, collector, light);
 		}
-		RoomSnapshot snapshot = ClientRooms.snapshot(room);
-		if (mesh != null && snapshot != null && snapshot.shaped()) {
+		if (snapshot != null) {
 			int cx = sx - (snapshot.boxX() + 1) / 16, cy = sy - (snapshot.boxY() + 1) / 16, cz = sz - (snapshot.boxZ() + 1) / 16;
 			int only = mesh.sectionIndex(cx, cy, cz);
 			if (only >= 0) {
@@ -192,8 +196,10 @@ public final class MiniatureRenderer {
 				if (!SKIP.contains("blocks")) {
 					MiniatureGpu.shellLight = light;
 					try {
+						leaveShell = !fits;
 						submitBlocks(mesh, pose, collector, depth == 1 && GlobeZoom.room() == room, false, only);
 					} finally {
+						leaveShell = false;
 						MiniatureGpu.shellLight = net.minecraft.util.LightCoordsUtil.FULL_BRIGHT;
 					}
 				}
@@ -276,10 +282,10 @@ public final class MiniatureRenderer {
 	private static void submitRoomAt(int room, MiniatureFrame frame, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera, int depth,
 			boolean fit) {
 		RoomMesh mesh = ClientRooms.mesh(room);
-		RoomSnapshot snapshot = ClientRooms.snapshot(room);
-		if (mesh == null || snapshot == null) {
+		if (mesh == null) {
 			return;
 		}
+		RoomSnapshot snapshot = mesh.snapshot;   // what the mesh shows, not a later one it is being baked from
 		if (snapshot.shaped()) {
 			// a room of several sections seen where only its globe is known (owner, Dec 13: the whole assembly, not its globe's
 			// section alone): inside another room each section where its block stands; folded, the whole of it in one block
@@ -386,9 +392,11 @@ public final class MiniatureRenderer {
 	 * route a held globe lost its glass blocks and redstone dust, though not its rails or flowers (owner, Dec 17).
 	 */
 	static boolean itemPass;
+	/** Set while a room's blocks are drawn without the frame and glass baked with them (its shape is not the blocks' now). */
+	private static boolean leaveShell;
 
 	static void submitBlocks(RoomMesh mesh, PoseStack pose, SubmitNodeCollector collector, boolean exact, boolean early, int only) {
-		if (exact || itemPass || !MiniatureGpu.submit(mesh, pose, collector, early, only)) {
+		if (exact || itemPass || leaveShell && mesh.hasShell || !MiniatureGpu.submit(mesh, pose, collector, early, only)) {
 			// the old way: every vertex written again this frame
 			submitLayer(mesh, ChunkSectionLayer.SOLID, RenderTypes.solidMovingBlock(), pose, collector, only);
 			submitLayer(mesh, ChunkSectionLayer.CUTOUT, RenderTypes.cutoutMovingBlock(), pose, collector, only);
@@ -428,7 +436,7 @@ public final class MiniatureRenderer {
 			if (shellFrom > 0) {
 				collector.submitCustomGeometry(pose, type, MiniatureSky.relit(mesh.room, (p, out) -> data.write(p, out, 0, shellFrom, -1)));
 			}
-			if (shellFrom < data.vertices()) {
+			if (shellFrom < data.vertices() && !leaveShell) {
 				// a joined room's frame and glass in the world's light where the globe stands, as on the graphics card's route
 				// (owner, Dec 16: flying in and out of a joined room, its frame went dark in the room's own night)
 				int light = MiniatureGpu.shellLight;

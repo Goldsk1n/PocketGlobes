@@ -122,6 +122,7 @@ public final class Assemblies {
 		data.setShape(room, after);
 		Rooms.reshape(Rooms.pocket(level.getServer()), room, before, after);
 		com.goldskinmc.pocketglobes.common.env.RoomEnvServer.coverShape(level.getServer(), room);
+		com.goldskinmc.pocketglobes.common.sync.RoomWatch.reshaped(level.getServer(), room, before);
 		extension.join(room, section, after);
 		sync(level, globe.getBlockPos(), after);
 	}
@@ -140,6 +141,7 @@ public final class Assemblies {
 		RoomData.get(level.getServer()).setShape(room, after);
 		Rooms.reshape(Rooms.pocket(level.getServer()), room, before, after);
 		com.goldskinmc.pocketglobes.common.env.RoomEnvServer.coverShape(level.getServer(), room);
+		com.goldskinmc.pocketglobes.common.sync.RoomWatch.reshaped(level.getServer(), room, before);
 		BlockPos core = extension.corePos();
 		extension.join(0, RoomShape.CORE, RoomShape.SINGLE);
 		if (level.getBlockEntity(core) instanceof GlobeBlockEntity globe && globe.room() == room) {

@@ -349,6 +349,37 @@ public final class RoomWatch {
 		return n;
 	}
 
+	/**
+	 * A watched room's sections just changed (a Globe Extension set against it or taken off): read and sent at once, ahead of
+	 * the blocks' own change, instead of at its next turn up to half a second later (owner, Dec 17: until then the globe
+	 * showed a frame with no floor, or a sky with no frame). The light engine has not seen the new sections yet, so they go
+	 * out under full sky, as they will be; the next read, once the light is worked out, puts right whatever differs.
+	 */
+	public static void reshaped(MinecraftServer server, int room, RoomShape before) {
+		RoomSnapshot old = latest.get(room);
+		ServerLevel pocket = server.getLevel(PocketGlobes.POCKET);
+		Optional<RoomData.Room> info = RoomData.get(server).room(room);
+		if (READ_AT_ONCE || old == null || pocket == null || info.isEmpty() || !loaded(pocket, room, info.get().size(), info.get().shape())) {
+			return;
+		}
+		RoomShape shape = info.get().shape();
+		RoomSnapshot fresh = RoomSnapshot.capture(pocket, room, info.get().size(), shape);
+		byte[] light = fresh.light();
+		for (int i = 0; i < light.length; i++) {
+			if (!before.has(fresh.boxX() + fresh.cellX(i) + 1 >> 4, fresh.boxY() + fresh.cellY(i) + 1 >> 4, fresh.boxZ() + fresh.cellZ(i) + 1 >> 4)) {
+				light[i] |= 15;
+			}
+		}
+		fresh = fresh.withVersion(old.version() + 1);
+		latest.put(room, fresh);
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (watching.getOrDefault(player.getUUID(), Set.of()).contains(room)) {
+				sentVersions.computeIfAbsent(player.getUUID(), p -> new HashMap<>()).put(room, fresh.version());
+				send(player, new Payloads.Snapshot(fresh), true);
+			}
+		}
+	}
+
 	private static void read(ServerLevel pocket, int room, RoomData.Room info, RoomShape shape, boolean whole, boolean[] reread) {
 		RoomSnapshot old = latest.get(room);
 		whole |= old == null;

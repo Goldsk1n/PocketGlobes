@@ -31,6 +31,8 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 	private int copy;
 	/** Its room's sections when Globe Extensions are joined to it (Dec 12); its own alone otherwise. */
 	private com.goldskinmc.pocketglobes.common.room.RoomShape shape = com.goldskinmc.pocketglobes.common.room.RoomShape.SINGLE;
+	/** Client: when its first extension was joined ({@code RoomHolderRenderer}). */
+	public long joinedAt;
 	/** Which globe this is ({@link PocketGlobes#GLOBE_ID}), or null until someone first goes in through it. */
 	private java.util.@Nullable UUID globeId;
 
@@ -136,7 +138,11 @@ public final class GlobeBlockEntity extends BlockEntity implements RoomHolder, A
 		room = input.getIntOr("room", 0);
 		copy = input.getIntOr("copy", 0);
 		globeId = input.read("globe_id", net.minecraft.core.UUIDUtil.CODEC).orElse(null);
+		boolean was = shape.single();
 		shape = com.goldskinmc.pocketglobes.common.room.RoomShape.of(input.getIntArray("shape").orElse(new int[0]));
+		if (was && !shape.single()) {
+			joinedAt = System.nanoTime();
+		}
 	}
 
 	@Override
