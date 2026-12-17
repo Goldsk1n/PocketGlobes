@@ -118,6 +118,7 @@ public final class GlobeItem extends BlockItem {
 	public void appendHoverText(ItemStack stack, TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display,
 			java.util.function.Consumer<net.minecraft.network.chat.Component> out, net.minecraft.world.item.TooltipFlag flag) {
 		super.appendHoverText(stack, context, display, out, flag);
+		out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.clock_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
 		java.util.List<Integer> sections = stack.get(PocketGlobes.SHAPE.get());
 		if (sections != null && sections.size() > 1) {
 			out.accept(net.minecraft.network.chat.Component.translatable("item.pocketglobes.globe.folded", sections.size())

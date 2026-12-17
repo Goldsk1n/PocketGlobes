@@ -72,19 +72,19 @@ public final class PortalGlobeBlock extends BaseEntityBlock implements RoomHolde
 		if (com.goldskinmc.pocketglobes.common.portal.GlobeLinkItem.is(stack)) {
 			return InteractionResult.PASS;   // a Globe Link has every use on a globe, and never starts an entry
 		}
+		if (com.goldskinmc.pocketglobes.common.settings.RoomSettings.opens(stack)) {
+			if (player instanceof ServerPlayer serverPlayer) {
+				Unlinking.open(serverPlayer, pos);   // a clock: the globe's screen, with Unlink
+			}
+			return InteractionResult.SUCCESS;
+		}
 		// as a globe: the block first, unless the player sneaks with something in hand (then the item has the use)
 		return player.isSecondaryUseActive() ? InteractionResult.TRY_WITH_EMPTY_HAND : enter(level, pos, player);
 	}
 
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-		if (!player.isSecondaryUseActive()) {
-			return enter(level, pos, player);
-		}
-		if (player instanceof ServerPlayer serverPlayer) {
-			Unlinking.open(serverPlayer, pos);   // sneak + use with an empty hand: the globe's screen, with Unlink
-		}
-		return InteractionResult.SUCCESS;
+		return enter(level, pos, player);
 	}
 
 	private static InteractionResult enter(Level level, BlockPos pos, Player player) {

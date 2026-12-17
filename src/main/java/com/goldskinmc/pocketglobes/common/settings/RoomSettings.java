@@ -46,6 +46,19 @@ public final class RoomSettings {
 	/** Changes made, refused, for tests. */
 	public static int changes, refused, refusedByClaim;
 
+	/**
+	 * What opens a globe's screen: a clock used on the globe, or from inside on the room's glass (owner, Dec 17; before, sneak
+	 * + use with an empty hand, which in vanilla means "do not open this").
+	 */
+	public static boolean opens(net.minecraft.world.item.ItemStack stack) {
+		return stack.is(net.minecraft.world.item.Items.CLOCK);
+	}
+
+	/** Whether the player holds a clock in either hand. */
+	public static boolean holdsClock(net.minecraft.world.entity.player.Player player) {
+		return opens(player.getMainHandItem()) || opens(player.getOffhandItem());
+	}
+
 	/** Sends the room's settings to the player, asking their client to open the screen. */
 	public static void open(ServerPlayer player, int room) {
 		Payloads.Settings state = state(player, room, true);
@@ -56,7 +69,8 @@ public final class RoomSettings {
 
 	/** Asked from inside: only for the room the player stands in. */
 	public static void openFromInside(ServerPlayer player, int room) {
-		if (player.level().dimension() == PocketGlobes.POCKET && room > 0 && RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room) {
+		if (player.level().dimension() == PocketGlobes.POCKET && room > 0 && RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) == room
+				&& holdsClock(player)) {
 			open(player, room);
 		}
 	}

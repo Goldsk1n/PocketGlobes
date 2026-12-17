@@ -175,14 +175,14 @@ public final class LeaveHold {
 
 	/**
 	 * Whether the game should leave out the use it is about to make: the crosshair is on the glass close by and the hands
-	 * hold nothing with a use of its own (the hold to leave), or the player sneaks with an empty hand (the settings).
+	 * hold nothing with a use of its own (the hold to leave), or a clock (the settings).
 	 */
 	public static boolean blocksUse() {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null || aim() == null) {
 			return false;
 		}
-		return player.isSecondaryUseActive() ? player.getMainHandItem().isEmpty() : handsFree(player);
+		return com.goldskinmc.pocketglobes.common.settings.RoomSettings.holdsClock(player) || !player.isSecondaryUseActive() && handsFree(player);
 	}
 
 	/** Each client tick, after the game read its keys. */
@@ -196,12 +196,13 @@ public final class LeaveHold {
 		Aim now = down ? aim() : null;
 		boolean sneaking = player != null && player.isSecondaryUseActive();
 		if (down && !wasDown) {
-			if (now != null && sneaking && player.getMainHandItem().isEmpty()) {
-				Payloads.toServer.accept(new Payloads.OpenSettings(now.room()));   // sneak + use, empty hand: the room's settings
+			if (now != null && com.goldskinmc.pocketglobes.common.settings.RoomSettings.holdsClock(player)) {
+				Payloads.toServer.accept(new Payloads.OpenSettings(now.room()));   // a clock on the glass: the room's settings
 				settingsAsked++;
 				holding = false;
 			} else {
-				holding = now != null && !sneaking && handsFree(player) && !player.isUsingItem();   // only a press begun on the glass
+				holding = now != null && !sneaking && handsFree(player) && !player.isUsingItem()
+						&& !com.goldskinmc.pocketglobes.common.settings.RoomSettings.holdsClock(player);   // only a press begun on the glass
 				if (holding) {
 					pressedNanos = System.nanoTime();
 				}
@@ -280,7 +281,9 @@ public final class LeaveHold {
 		Component use = mc.options.keyUse.getTranslatedKeyMessage();
 		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : keyLabel(KEY);
 		Component how = handsFree(player) ? Component.translatable("pocketglobes.hint.hold", use) : Component.translatable("pocketglobes.hint.empty_hand", use);
-		Component line = Component.translatable("pocketglobes.hint.line", how, Component.translatable(KEY.getName()), key);
+		// the clock's part only when the line has room for it (with "Empty hand, then..." it ran past a small screen)
+		Component line = Component.translatable(handsFree(player) ? "pocketglobes.hint.line_clock" : "pocketglobes.hint.line", how,
+				Component.translatable(KEY.getName()), key);
 		player.sendOverlayMessage(line);
 		lastHint = line.getString();
 		hints++;
