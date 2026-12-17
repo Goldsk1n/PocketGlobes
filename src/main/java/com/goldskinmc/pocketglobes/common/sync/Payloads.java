@@ -36,8 +36,6 @@ public final class Payloads {
 	};
 	public static java.util.function.Consumer<ZoomOut> onZoomOut = p -> {
 	};
-	public static java.util.function.Consumer<Rules> onRules = p -> {
-	};
 	public static java.util.function.Consumer<Settings> onSettings = p -> {
 	};
 	public static java.util.function.Consumer<PortalInfo> onPortalInfo = p -> {
@@ -178,18 +176,6 @@ public final class Payloads {
 		}, buf -> new Settings(buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readBoolean(), buf.readUtf(),
 				buf.readVarInt(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readUtf(),
 				buf.readUtf()));
-
-		@Override
-		public Type<? extends CustomPacketPayload> type() {
-			return TYPE;
-		}
-	}
-
-	/** The world's room rules a client's collision must know: whether players walk out through the glass. */
-	public record Rules(boolean walkOut) implements CustomPacketPayload {
-		public static final Type<Rules> TYPE = new Type<>(PocketGlobes.id("rules"));
-		public static final StreamCodec<RegistryFriendlyByteBuf, Rules> CODEC = ByteBufCodecs.BOOL.<RegistryFriendlyByteBuf>cast()
-				.map(Rules::new, Rules::walkOut);
 
 		@Override
 		public Type<? extends CustomPacketPayload> type() {

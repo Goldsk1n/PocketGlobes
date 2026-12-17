@@ -18,19 +18,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * inside by {@code RoomGlass}: real blocks since Dec 10 (owner), aimed at, built against and hung on like any block (a block,
  * a torch or an item frame placed on them goes into the room), but invisible, unbreakable (creative players too:
  * {@code ShellBreaking}), immune to withers and the dragon, and they hold in everything, players too (owner, Dec 7: walking
- * into the glass never leaves; a player leaves by holding use on it, {@code LeaveHold}). With {@code /pocketglobes walkout on}
- * players walk through them to leave instead (Parabox-style, by the side they walk out of). Nothing can be placed in them, so
+ * into the glass never leaves; a player leaves by holding use on it, {@code LeaveHold}; the walk-out mode was removed Dec 17,
+ * owner). Nothing can be placed in them, so
  * nothing is built outside the room. Sky and block light pass through both, so daylight reaches the room from its own sky.
  * Rain, snow and lightning fall through the roof: the game's heightmaps go by the {@code minecraft:blocks_motion} tag, which
  * the shell is not in, not by collision.
  */
 public final class RoomShellBlock extends Block {
-	/**
-	 * Whether players walk through the walls and roof to leave ({@code /pocketglobes walkout}), as the server has it and as
-	 * the client was told: one game holds both in single player, and each side's collision must ask its own.
-	 */
-	public static volatile boolean serverWalkOut, clientWalkOut;
-
 	/** What part of the shell a block is. */
 	public enum Kind { FLOOR, GLASS, FRAME }
 
@@ -70,8 +64,7 @@ public final class RoomShellBlock extends Block {
 	@Override
 	protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		if (!floor && context instanceof EntityCollisionContext e && e.getEntity() instanceof Player player) {
-			boolean walkOut = player.level().isClientSide() ? clientWalkOut : serverWalkOut;
-			return walkOut || player.isSpectator() ? Shapes.empty() : Shapes.block();
+			return player.isSpectator() ? Shapes.empty() : Shapes.block();
 		}
 		return Shapes.block();
 	}

@@ -68,21 +68,7 @@ public final class PocketGlobesCommands {
 				.then(com.goldskinmc.pocketglobes.common.room.LostRooms.rooms()).then(com.goldskinmc.pocketglobes.common.room.LostRooms.recover())
 				.then(Commands.literal("swap").then(Commands.argument("room", IntegerArgumentType.integer(1)).then(Commands.argument("pos", BlockPosArgument.blockPos())
 						.then(Commands.argument("facing", StringArgumentType.word()).executes(PocketGlobesCommands::swap)))))
-				.then(swaps())
-				.then(Commands.literal("walkout")
-						.then(Commands.literal("on").executes(c -> walkOut(c, true)))
-						.then(Commands.literal("off").executes(c -> walkOut(c, false)))));
-	}
-
-	/**
-	 * {@code walkout on|off}: whether players leave a room by walking through its glass (the first way, before Dec 7) or, by
-	 * default, by holding use on it.
-	 */
-	private static int walkOut(CommandContext<CommandSourceStack> c, boolean on) {
-		SwapSettings.get(c.getSource().getServer()).setWalkOut(on);
-		c.getSource().sendSuccess(() -> Component.literal(on ? "walkout: on (players walk through a room's glass to leave)"
-				: "walkout: off (players hold use on a room's glass to leave)"), true);
-		return 1;
+				.then(swaps()));
 	}
 
 	/** {@code swap <room> <pos> <facing>}: the swap a player facing that way would make sneak-using the block at pos. */

@@ -40,7 +40,6 @@ public final class PocketGlobesNeoForgeClient {
 		Payloads.onZoom = GlobeZoom::onZoom;
 		Payloads.onZoomOut = GlobeZoom::onZoomOut;
 		Payloads.onOutsideEntities = OutsideView::onEntities;
-		Payloads.onRules = p -> com.goldskinmc.pocketglobes.common.room.RoomShellBlock.clientWalkOut = p.walkOut();
 		Payloads.toServer = p -> net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(p);
 		Payloads.onSettings = com.goldskinmc.pocketglobes.common.client.RoomSettingsScreen::onSettings;
 		Payloads.onPortalInfo = com.goldskinmc.pocketglobes.common.client.PortalGlobeScreen::onInfo;

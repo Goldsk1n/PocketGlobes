@@ -67,7 +67,6 @@ public final class PocketGlobesNeoForge implements Platform {
 				.playToClient(Payloads.OutsideEntities.TYPE, Payloads.OutsideEntities.CODEC, (payload, context) -> Payloads.onOutsideEntities.accept(payload))
 				.playToClient(RoomEnvSync.State.TYPE, RoomEnvSync.State.CODEC, (payload, context) -> RoomEnvSync.onClient.accept(payload))
 				.playToClient(RoomRates.TYPE, RoomRates.CODEC, (payload, context) -> RoomRates.onRates.accept(payload))
-				.playToClient(Payloads.Rules.TYPE, Payloads.Rules.CODEC, (payload, context) -> Payloads.onRules.accept(payload))
 				.playToClient(Payloads.Settings.TYPE, Payloads.Settings.CODEC, (payload, context) -> Payloads.onSettings.accept(payload))
 				.playToClient(Payloads.PortalInfo.TYPE, Payloads.PortalInfo.CODEC, (payload, context) -> Payloads.onPortalInfo.accept(payload))
 				.playToServer(Payloads.Unlink.TYPE, Payloads.Unlink.CODEC, (payload, context) -> {

@@ -278,8 +278,6 @@ public final class Rooms {
 		teleport(player, out != null ? out : fallback(server, player));
 	}
 
-	/** The walk-out rule each player was last sent; a player object that is new (joined again) is told again. */
-	private static final Map<ServerPlayer, Boolean> toldWalkOut = new java.util.WeakHashMap<>();
 
 	/**
 	 * A player asked to leave their room by a side: held use on its glass, or the leave key ({@link Payloads.Leave}). Done
@@ -571,14 +569,6 @@ public final class Rooms {
 		if (pocket == null) {
 			return;
 		}
-		boolean walkOut = com.goldskinmc.pocketglobes.common.swap.SwapSettings.get(server).walkOut();
-		RoomShellBlock.serverWalkOut = walkOut;
-		for (ServerPlayer player : pocket.players()) {   // their collision must agree with ours: told on arrival and on change
-			if (!Boolean.valueOf(walkOut).equals(toldWalkOut.get(player))) {
-				toldWalkOut.put(player, walkOut);
-				PocketGlobes.platform.send(player, new Payloads.Rules(walkOut));
-			}
-		}
 		// A player in no known room (saved inside a room of an older layout, refused since: RoomData.LAYOUT, Dec 11) would fall
 		// through the empty pocket: sent where they last stood in a real dimension, else their spawn
 		if (tickCount % 10 == 0) {
@@ -599,27 +589,9 @@ public final class Rooms {
 				teleport(player, fallback(server, player));
 			}
 		}
-		if (!walkOut && !NO_HOLD_IN) {
+		if (!NO_HOLD_IN) {
 			for (ServerPlayer player : List.copyOf(pocket.players())) {
 				holdIn(server, pocket, player);
-			}
-		}
-		// Walking out of a room, where the world allows it; otherwise the glass holds players in too (leaveBy)
-		for (ServerPlayer player : walkOut ? List.copyOf(pocket.players()) : List.<ServerPlayer>of()) {   // leaving takes them out of this list
-			if (player.isSpectator() || !settled(player)) {
-				continue;
-			}
-			int id = RoomLayout.roomAt(player.getBlockX(), player.getBlockZ());
-			int size = id == ParaboxRules.INFINITY_ROOM ? INFINITY_SIZE : id < 0 ? 0 : RoomData.get(server).room(id).map(RoomData.Room::size).orElse(0);
-			if (size == 0) {
-				continue;
-			}
-			BlockPos o = origin(id);
-			RoomShape shape = shapeOf(server, id);
-			int side = shape.single() ? RoomLayout.exitSide(size, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ())
-					: exitSide(shape, player.getX() - o.getX(), player.getY() - o.getY(), player.getZ() - o.getZ());
-			if (side > 0) {
-				leave(player, Direction.from3DDataValue(side));
 			}
 		}
 		if (tickCount % 20 == 0) {
@@ -750,26 +722,6 @@ public final class Rooms {
 		return chunks;
 	}
 
-	/**
-	 * As {@link RoomLayout#exitSide} for a room of several sections: the side a point outside its room blocks left by, the
-	 * room block it came from being one or two blocks back that way; -1 inside or with none found.
-	 */
-	static int exitSide(RoomShape shape, double lx, double ly, double lz) {
-		int x = Mth.floor(lx), y = Mth.floor(ly), z = Mth.floor(lz);
-		if (shape.room(x, y, z)) {
-			return -1;
-		}
-		Direction[] ways = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
-		for (int back = 1; back <= 2; back++) {
-			for (Direction d : ways) {
-				if (shape.room(x - d.getStepX() * back, y - d.getStepY() * back, z - d.getStepZ() * back)) {
-					return d.get3DDataValue();
-				}
-			}
-		}
-		return -1;
-	}
-
 	/** The rooms of several sections whose biome was written over all their chunks this session ({@link #updateTickets}). */
 	private static final Set<Integer> biomeCovered = new HashSet<>();
 
@@ -863,8 +815,6 @@ public final class Rooms {
 		flights.clear();
 		ticketed.clear();
 		biomeCovered.clear();
-		toldWalkOut.clear();
-		RoomShellBlock.serverWalkOut = false;
 	}
 
 	private Rooms() {
