@@ -22,6 +22,38 @@ val devMods: Map<String, List<String>> = mapOf(
 	"dev_spark" to listOf("maven.modrinth:spark:HwHxykP9")
 )
 
+
+// -Pdev_compat=true: the most downloaded mods with 26.3 builds that touch drawing, entities, chunks, sound or maps, with the
+// libraries they need (Modrinth, newest 26.3 builds, Dec 18). Iris loads with shaders off. -Pdev_compat_skip=a,b leaves
+// some out, to find which one a problem comes from. Dev only, never shipped.
+val compatMods: Map<String, String> = mapOf(
+	"sodium" to "oDyChBjA",
+	"iris" to "FXnlSFOS",
+	"entityculling" to "uGQoxx7y",
+	"moreculling" to "CrZ3fy5A",
+	"cloth-config" to "me0X3Hfe",
+	"immediatelyfast" to "IatdXLZk",
+	"sodium-extra" to "4fPK7F14",
+	"reeses-sodium-options" to "CUDcWaUa",
+	"entitytexturefeatures" to "RxEytpZG",
+	"entity-model-features" to "tiQLeGtB",
+	"3dskinlayers" to "ftewSdet",
+	"not-enough-animations" to "NmK8rXFK",
+	"lithium" to "30ONJwHt",
+	"ferrite-core" to "LtVvw4uS",
+	"dynamic-fps" to "axDoK1Bf",
+	"sound-physics-remastered" to "onKUJOuc",
+	"simple-voice-chat" to "AHBh1N7Y",
+	"xaeros-minimap" to "i4pchAk0",
+	"xaeros-world-map" to "vvz6ueWO",
+	"jade" to "dVB8U7Td",
+	"jei" to "h0ChCCm1",
+	"mezzconfig" to "xeEfav4g",
+	"lambdynamiclights" to "psn1Sf1S",
+	"distanthorizons" to "IhoXrCRh"
+)
+val compatSkip = (findProperty("dev_compat_skip") as String?).orEmpty().split(",").map { it.trim() }.toSet()
+
 repositories {
 	mavenCentral()
 	exclusiveContent {
@@ -65,6 +97,7 @@ neoForge.addModdingDependenciesTo(bare)
 
 dependencies {
 	devMods.forEach { (switch, coords) -> if (flag(switch)) coords.forEach { runtimeOnly(it) { isTransitive = false } } }
+	if (flag("dev_compat")) compatMods.forEach { (slug, id) -> if (slug !in compatSkip) runtimeOnly("maven.modrinth:$slug:$id") { isTransitive = false } }
 	testImplementation(platform("org.junit:junit-bom:5.11.4"))
 	testImplementation("org.junit.jupiter:junit-jupiter")
 	testImplementation("com.tngtech.archunit:archunit:1.5.1")

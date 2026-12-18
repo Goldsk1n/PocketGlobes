@@ -22,6 +22,41 @@ val devMods: Map<String, List<String>> = mapOf(
 	"dev_create" to listOf("maven.modrinth:create-fly:uVANN3XY")
 )
 
+
+// -Pdev_compat=true: the most downloaded mods with 26.3 builds that touch drawing, entities, chunks, sound or maps, with the
+// libraries they need (Modrinth, newest 26.3 builds, Dec 18). Iris loads with shaders off. -Pdev_compat_skip=a,b leaves
+// some out, to find which one a problem comes from. Dev only, never shipped.
+val compatMods: Map<String, String> = mapOf(
+	"sodium" to "WpLMZKBh",
+	"iris" to "fvZhQOqk",
+	"entityculling" to "GhNW7PQ9",
+	"moreculling" to "loquqFkT",
+	"cloth-config" to "vlfDgGDj",
+	"immediatelyfast" to "T5V2fmpY",
+	"sodium-extra" to "x7dhlTg5",
+	"reeses-sodium-options" to "4J9doNaF",
+	"continuity" to "Jt2sCWTQ",
+	"entitytexturefeatures" to "sDdsuQIE",
+	"entity-model-features" to "GVxY2L5M",
+	"3dskinlayers" to "Dt9uLOmM",
+	"not-enough-animations" to "U91Zwupb",
+	"lithium" to "W9og9eYF",
+	"ferrite-core" to "d5ddUdiB",
+	"dynamic-fps" to "czyFT0J7",
+	"sound-physics-remastered" to "JETFdFk8",
+	"simple-voice-chat" to "6mgv79ZZ",
+	"xaeros-minimap" to "nlWMQvIZ",
+	"xaeros-world-map" to "WcnIWnOg",
+	"jade" to "71CTWqdE",
+	"jei" to "E9rh5OqA",
+	"mezzconfig" to "yWXOshhC",
+	"modmenu" to "l3vdx2pJ",
+	"placeholder-api" to "lXytLqWj",
+	"lambdynamiclights" to "psn1Sf1S",
+	"distanthorizons" to "IhoXrCRh"
+)
+val compatSkip = (findProperty("dev_compat_skip") as String?).orEmpty().split(",").map { it.trim() }.toSet()
+
 repositories {
 	maven("https://api.modrinth.com/maven") { name = "Modrinth"; content { includeGroup("maven.modrinth") } }
 }
@@ -39,6 +74,7 @@ dependencies {
 	modRuntimeOnly("net.fabricmc.fabric-api:fabric-api:${prop("deps.fabric_api")}")
 	// Dev-only mods, never shipped
 	devMods.forEach { (switch, coords) -> if (flag(switch)) coords.forEach { modRuntimeOnly(it) { isTransitive = false } } }
+	if (flag("dev_compat")) compatMods.forEach { (slug, id) -> if (slug !in compatSkip) modRuntimeOnly("maven.modrinth:$slug:$id") { isTransitive = false } }
 
 	testImplementation(platform("org.junit:junit-bom:5.11.4"))
 	testImplementation("org.junit.jupiter:junit-jupiter")
