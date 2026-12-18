@@ -51,7 +51,7 @@ public final class PocketGlobesCommands {
 				.then(Commands.literal("portal").executes(PocketGlobesCommands::portal))
 				.then(Commands.literal("extension").then(Commands.argument("count", IntegerArgumentType.integer(1, 64)).executes(c -> extensions(c,
 						IntegerArgumentType.getInteger(c, "count")))).executes(c -> extensions(c, 1)))
-				.then(RoomEnvCommands.room()).then(RoomEnvCommands.shake())
+				.then(RoomEnvCommands.room())
 				.then(Commands.literal("leave").executes(c -> {
 					ServerPlayer player = c.getSource().getPlayerOrException();
 					Rooms.leave(player, Direction.UP);

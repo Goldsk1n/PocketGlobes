@@ -1,15 +1,12 @@
 package com.goldskinmc.pocketglobes.common.globe;
 
 import com.goldskinmc.pocketglobes.common.PocketGlobes;
-import com.goldskinmc.pocketglobes.common.env.RoomEnvServer;
 import com.goldskinmc.pocketglobes.common.room.GlobeCopies;
 import com.goldskinmc.pocketglobes.common.room.RoomShape;
 import com.goldskinmc.pocketglobes.common.room.Rooms;
 import com.goldskinmc.pocketglobes.common.swap.SwapGesture;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -20,15 +17,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 
 /**
- * The globe as an item: used on a block it is placed; sneak + use on a block shows, then makes, a swap ({@link SwapGesture});
- * used in the air it is shaken, as a snow globe is: snow in its room for a while, seen in the miniature in the hand.
+ * The globe as an item: used on a block it is placed; sneak + use on a block shows, then makes, a swap ({@link SwapGesture}).
  */
 public final class GlobeItem extends BlockItem {
-	/** Ticks between shakes. */
-	public static final int SHAKE_COOLDOWN = 20;
-	/** How long a shake's snow falls: a few seconds, as a snow globe's. */
-	public static final int SHAKE_TICKS = 200;
-
 	public GlobeItem(Block block, Properties properties) {
 		super(block, properties);
 	}
@@ -169,6 +160,7 @@ public final class GlobeItem extends BlockItem {
 		return InteractionResult.SUCCESS;
 	}
 
+	/** Used in the air it does nothing, except that one whose room moved to another globe, or went, says so. */
 	@Override
 	public InteractionResult use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
@@ -182,15 +174,6 @@ public final class GlobeItem extends BlockItem {
 			}
 			return InteractionResult.SUCCESS;
 		}
-		if (room == null || room == 0) {
-			return InteractionResult.PASS;   // a globe with no room yet: nothing inside to shake
-		}
-		if (level instanceof ServerLevel server) {
-			RoomEnvServer.shake(server.getServer(), room, SHAKE_TICKS);
-			level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8F, 1.6F);
-			level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.POWDER_SNOW_STEP, SoundSource.PLAYERS, 0.6F, 1.2F);
-		}
-		player.getCooldowns().addCooldown(stack, SHAKE_COOLDOWN);
-		return InteractionResult.SUCCESS;
+		return InteractionResult.PASS;
 	}
 }

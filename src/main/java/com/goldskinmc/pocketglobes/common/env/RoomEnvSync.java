@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Sends room clocks and weather to the players who see them: those standing in the room and those watching its globes
- * ({@link RoomWatch}). A room goes out when a player first sees it, the tick it changes (command, shake, sleep), and to
+ * ({@link RoomWatch}). A room goes out when a player first sees it, the tick it changes (command, sleep), and to
  * everyone every {@link #EVERY} ticks; the client steps clocks and weather the same way between.
  */
 public final class RoomEnvSync {

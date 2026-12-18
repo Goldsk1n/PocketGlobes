@@ -141,7 +141,7 @@ public final class LeaveHold {
 
 	/**
 	 * Whether an item does something of its own used at the glass: eaten or drunk, raised (shield), drawn (bow, crossbow,
-	 * trident, spear), looked through, put on (armour), thrown (pearl, snowball, potion), cast, shaken (a globe), opened (a
+	 * trident, spear), looked through, put on (armour), thrown (pearl, snowball, potion), cast, opened (a
 	 * book) (owner, Dec 7); or used on the block it is aimed at, as the glass is one: placed (a block, a torch), hung (an item
 	 * frame), poured (a bucket), and the like (owner, Dec 10). Such items keep their use at the glass. A stick has none.
 	 */

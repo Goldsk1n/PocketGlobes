@@ -6,9 +6,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.biome.Biome;
 
 /**
- * A room's weather: rain or snow for a number of ticks, faded in and out at a ramp per tick (vanilla fades 0.01 a tick; a
- * shaken globe 0.05), and a storm with it or not: thunder fades in and out at vanilla's 0.01 a tick, and its level is
- * read, as vanilla's, times the rain level. There is no random cycle: weather only comes from commands, shaking and
+ * A room's weather: rain or snow for a number of ticks, faded in and out at a ramp per tick (vanilla's is 0.01 a
+ * tick), and a storm with it or not: thunder fades in and out at vanilla's 0.01 a tick, and its level is
+ * read, as vanilla's, times the rain level. There is no random cycle: weather only comes from commands and
  * sleeping it off, or the world round the globe. The same steps run on the server and, between syncs, on the client.
  */
 public final class RoomWeather {

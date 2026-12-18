@@ -21,8 +21,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * {@code /pocketglobes room time ...}, {@code /pocketglobes room weather ...} and {@code /pocketglobes shake}. The room is the
- * one the player stands in, else the globe they look at, else one they hold; shaking prefers the globe.
+ * {@code /pocketglobes room time ...}, {@code /pocketglobes room weather ...} and the rest of {@code room}. The room is the
+ * one the player stands in, else the globe they look at, else one they hold.
  */
 public final class RoomEnvCommands {
 	/** How long {@code room weather rain|snow} lasts without a duration, as vanilla's shortest rain. */
@@ -59,21 +59,12 @@ public final class RoomEnvCommands {
 						.then(Commands.argument("biome", ResourceKeyArgument.key(Registries.BIOME)).executes(RoomEnvCommands::biome)))
 				.then(Commands.literal("name")
 						.then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c -> {
-							int room = target(c, false);
+							int room = target(c);
 							com.goldskinmc.pocketglobes.common.settings.RoomSettings.rename(c.getSource().getServer(), room,
 									com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"));
 							c.getSource().sendSuccess(() -> Component.literal("room " + room + " named"), true);
 							return room;
 						})));
-	}
-
-	public static LiteralArgumentBuilder<CommandSourceStack> shake() {
-		return Commands.literal("shake").executes(c -> {
-			int room = target(c, true);
-			RoomEnvServer.shake(c.getSource().getServer(), room, RoomEnvServer.SHAKE_TICKS);
-			c.getSource().sendSuccess(() -> Component.literal("shook room " + room + ": snow for " + RoomEnvServer.SHAKE_TICKS / 20 + " s"), true);
-			return room;
-		});
 	}
 
 	private static LiteralArgumentBuilder<CommandSourceStack> weatherKind(String name, Biome.Precipitation kind) {
@@ -82,14 +73,14 @@ public final class RoomEnvCommands {
 	}
 
 	private static int time(CommandContext<CommandSourceStack> c, int timeOfDay) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		RoomEnvServer.setTimeOfDay(c.getSource().getServer(), room, timeOfDay);
 		c.getSource().sendSuccess(() -> Component.literal("room " + room + " time of day " + Math.floorMod(timeOfDay, RoomClock.DAY)), true);
 		return room;
 	}
 
 	private static int weather(CommandContext<CommandSourceStack> c, Biome.Precipitation kind, int ticks, boolean storm) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		RoomEnvServer.setWeather(c.getSource().getServer(), room, kind, ticks, RoomWeather.VANILLA_RAMP, storm);
 		c.getSource().sendSuccess(() -> Component.literal("room " + room + " weather " + (storm ? "thunderstorm" : kind.getSerializedName())
 				+ (kind == Biome.Precipitation.NONE ? "" : " for " + ticks + " ticks")), true);
@@ -97,7 +88,7 @@ public final class RoomEnvCommands {
 	}
 
 	private static int biome(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		var key = ResourceKeyArgument.getRegistryKey(c, "biome", Registries.BIOME, UNKNOWN_BIOME);
 		var biome = c.getSource().getServer().registryAccess().lookupOrThrow(Registries.BIOME).get(key).orElseThrow(() -> UNKNOWN_BIOME.create(key.identifier()));
 		if (!RoomEnvServer.setBiome(c.getSource().getServer(), room, biome)) {
@@ -110,7 +101,7 @@ public final class RoomEnvCommands {
 
 	/** {@code biome here}: the biome where the globe stands, held; {@code biome follow}: that, and taken again wherever it is set down. */
 	private static int biomeHere(CommandContext<CommandSourceStack> c, boolean follow) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		if (!com.goldskinmc.pocketglobes.common.settings.RoomSettings.apply(c.getSource().getServer(), room, "biome", "here")) {
 			c.getSource().sendFailure(Component.literal("room " + room + "'s globe stands nowhere known"));
 			return 0;
@@ -123,7 +114,7 @@ public final class RoomEnvCommands {
 
 	/** {@code sun stopped|running}: the time of day stays where it is (a sky of its own) while the room runs, or goes on. */
 	private static int sun(CommandContext<CommandSourceStack> c, boolean stopped) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
 		if (env == null) {
 			return 0;
@@ -140,7 +131,7 @@ public final class RoomEnvCommands {
 			new com.mojang.brigadier.exceptions.DynamicCommandExceptionType(id -> Component.literal("Unknown biome " + id));
 
 	private static int sky(CommandContext<CommandSourceStack> c, boolean own) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		RoomEnvServer.setOwnSky(c.getSource().getServer(), room, own);
 		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
 		boolean still = !own && env != null && env.ownSky;
@@ -150,7 +141,7 @@ public final class RoomEnvCommands {
 	}
 
 	private static int query(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		RoomEnv env = RoomEnvServer.env(c.getSource().getServer(), room);
 		if (env == null) {
 			return 0;
@@ -164,7 +155,7 @@ public final class RoomEnvCommands {
 
 	/** {@code room info}: the room's size, whose time and weather it has, and its rate as set and as it ran. */
 	private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		int room = target(c, false);
+		int room = target(c);
 		return describe(c.getSource().getServer(), room, line -> c.getSource().sendSuccess(() -> line, false)) ? room : 0;
 	}
 
@@ -187,13 +178,13 @@ public final class RoomEnvCommands {
 	}
 
 	/** The room the command is about; fails when there is none. */
-	private static int target(CommandContext<CommandSourceStack> c, boolean globeFirst) throws CommandSyntaxException {
+	private static int target(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
 		ServerPlayer player = c.getSource().getPlayerOrException();
 		int here = player.level().dimension() == PocketGlobes.POCKET ? RoomLayout.roomAt(player.getBlockX(), player.getBlockZ()) : -1;
 		if (here > 0 && RoomEnvServer.env(c.getSource().getServer(), here) == null) {
 			here = -1;
 		}
-		if (!globeFirst && here > 0) {
+		if (here > 0) {
 			return here;
 		}
 		HitResult hit = player.pick(6.0, 1.0F, false);
@@ -203,9 +194,6 @@ public final class RoomEnvCommands {
 		}
 		for (int held : Rooms.heldRooms(player)) {
 			return held;
-		}
-		if (here > 0) {
-			return here;
 		}
 		throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(Component.literal("Stand in a room, or look at or hold a globe")).create();
 	}
