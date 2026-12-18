@@ -67,6 +67,6 @@ public final class GlobeLinkItem extends Item {
 		out.accept(Component.translatable("item.pocketglobes.globe_link.bound", bound.label()).withStyle(ChatFormatting.GRAY));
 		var p = bound.pos().pos();
 		out.accept(Component.translatable("item.pocketglobes.globe_link.at", p.getX(), p.getY(), p.getZ(),
-				bound.pos().dimension().identifier().toString()).withStyle(ChatFormatting.DARK_GRAY));
+				Unlinking.dimensionName(bound.pos().dimension())).withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

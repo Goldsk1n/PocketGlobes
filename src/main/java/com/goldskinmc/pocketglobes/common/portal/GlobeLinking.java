@@ -134,7 +134,7 @@ public final class GlobeLinking {
 			return;   // already linking; a double click does nothing
 		}
 		if (bound == null) {
-			Component why = untouched(level.getServer(), room, label);
+			Component why = untouched(level.getServer(), room, Component.translatable("pocketglobes.link.this_globe"));
 			if (why != null) {
 				say(player, why);
 				return;
@@ -257,9 +257,10 @@ public final class GlobeLinking {
 			say(player, Component.translatable("pocketglobes.link.protected"));
 			return;
 		}
-		Component why = untouched(server, p.a.room(), p.a.label());
+		// named by which globe it is, not where it stands: the place made these lines run across the screen (owner, Dec 18)
+		Component why = untouched(server, p.a.room(), Component.translatable("pocketglobes.link.first_globe"));
 		if (why == null) {
-			why = untouched(server, p.roomB, LinkBinding.label(p.nameB, p.b));
+			why = untouched(server, p.roomB, Component.translatable("pocketglobes.link.this_globe"));
 		}
 		if (why != null) {
 			say(player, why);

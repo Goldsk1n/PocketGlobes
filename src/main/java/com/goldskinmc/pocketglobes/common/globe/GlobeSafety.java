@@ -94,7 +94,7 @@ public final class GlobeSafety {
 			who.add(item.getOwner().getUUID());
 		}
 		Component line = Component.translatable("pocketglobes.globe.rescued", item.getItem().getHoverName(), at.getX(), at.getY(), at.getZ(),
-				to.dimension().identifier().toString());
+				com.goldskinmc.pocketglobes.common.portal.Unlinking.dimensionName(to.dimension()));
 		for (UUID id : who) {
 			ServerPlayer player = server.getPlayerList().getPlayer(id);
 			if (player != null) {

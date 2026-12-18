@@ -279,11 +279,11 @@ public final class LeaveHold {
 			return;
 		}
 		Component use = mc.options.keyUse.getTranslatedKeyMessage();
-		Component key = KEY.isUnbound() ? Component.translatable("pocketglobes.hint.key_unbound") : keyLabel(KEY);
-		Component how = handsFree(player) ? Component.translatable("pocketglobes.hint.hold", use) : Component.translatable("pocketglobes.hint.empty_hand", use);
-		// the clock's part only when the line has room for it (with "Empty hand, then..." it ran past a small screen)
-		Component line = Component.translatable(handsFree(player) ? "pocketglobes.hint.line_hold" : "pocketglobes.hint.line", how,
-				Component.translatable(KEY.getName()), key);
+		// short, as action bar lines are (owner, Dec 18: up to 81 letters, the whole bar on a small window); the leave key
+		// only when bound, the clock left to the globe's tooltip
+		Component line = !handsFree(player) ? Component.translatable("pocketglobes.hint.empty_hand", use)
+				: KEY.isUnbound() ? Component.translatable("pocketglobes.hint.hold", use)
+				: Component.translatable("pocketglobes.hint.hold_key", use, keyLabel(KEY));
 		player.sendOverlayMessage(line);
 		lastHint = line.getString();
 		hints++;
