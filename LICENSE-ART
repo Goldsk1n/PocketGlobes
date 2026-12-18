@@ -4,7 +4,8 @@ Copyright (c) 2026 GoldskinMC. All Rights Reserved.
 The PolyForm Shield licence in LICENSE does not cover the mod's art:
 - textures, everything under src/main/resources/assets/pocketglobes/textures/;
 - block and item models, everything under src/main/resources/assets/pocketglobes/models/ (the globes' shapes);
-- sounds, any sound file under src/main/resources/assets/pocketglobes/sounds/.
+- sounds, any sound file under src/main/resources/assets/pocketglobes/sounds/;
+- the mod's icon, src/main/resources/pocketglobes.png.
 
 You may not copy, change or redistribute them, in this mod or in any other, without written permission.
 
