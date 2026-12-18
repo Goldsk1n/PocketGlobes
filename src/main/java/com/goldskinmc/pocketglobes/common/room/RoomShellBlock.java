@@ -22,7 +22,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * owner). Nothing can be placed in them, so
  * nothing is built outside the room. Sky and block light pass through both, so daylight reaches the room from its own sky.
  * Rain, snow and lightning fall through the roof: the game's heightmaps go by the {@code minecraft:blocks_motion} tag, which
- * the shell is not in, not by collision.
+ * walls, roof and frame are not in, not by collision. The floor is (tags {@code minecraft:blocks_motion_in_heightmap*}, Dec 18):
+ * rain and snow land on a bare floor.
  */
 public final class RoomShellBlock extends Block {
 	/** What part of the shell a block is. */

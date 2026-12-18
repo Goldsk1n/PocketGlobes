@@ -45,11 +45,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Room clocks and weather on the server: made for a room the first time it is reached (at the overworld's time, clear),
  * stepped each tick at the start of the pocket's tick (H12), sleeping per room, snow that settles, and the changes commands
- * and shaking make. Server thread only.
+ * make. Server thread only.
  */
 public final class RoomEnvServer {
-	public static final int SHAKE_TICKS = 1200;
-	public static final float SHAKE_RAMP = 0.05F;
 	/**
 	 * One in this many ticks a storming room is struck, wherever its rain falls: about every 20 s. Vanilla's odds are per
 	 * chunk (one in 100000), which in a room one chunk wide is once in 80 minutes, never seen; round a player in the world a
@@ -315,7 +313,7 @@ public final class RoomEnvServer {
 	}
 
 	/**
-	 * Vanilla lays snow in one column per chunk about every 16 ticks, so a minute's shake would leave a few flakes. While a room
+	 * Vanilla lays snow in one column per chunk about every 16 ticks, so a minute's snow would leave a few flakes. While a room
 	 * snows, a column per 256 blocks of floor gets a turn each tick as well.
 	 */
 	private static void settleSnow(ServerLevel pocket) {
@@ -418,7 +416,12 @@ public final class RoomEnvServer {
 			return;
 		}
 		BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
-		if (top.getY() <= RoomLayout.FLOOR_Y || top.getY() >= RoomLayout.FLOOR_Y + env.size) {
+		// the floor counts in the heightmaps since Dec 18 (tags blocks_motion_in_heightmap*); a column of a room saved before,
+		// still bare floor, is read as nothing at all until a block in it changes (owner's G7: 163 of 256 columns never snowed)
+		if (top.getY() < RoomLayout.FLOOR_Y && level.getBlockState(column.below()).is(com.goldskinmc.pocketglobes.common.PocketGlobes.ROOM_FLOOR.get())) {
+			top = column;
+		}
+		if (top.getY() < RoomLayout.FLOOR_Y || top.getY() >= RoomLayout.FLOOR_Y + env.size) {
 			return;
 		}
 		BlockPos water = top.below();
@@ -450,7 +453,7 @@ public final class RoomEnvServer {
 		belowState.getBlock().handlePrecipitation(belowState, level, below, falling);
 	}
 
-	// Changes from commands and shaking
+	// Changes from commands
 
 	/** Sets the room's time of day (0..23999), keeping its day count (and so its moon phase). */
 	public static boolean setTimeOfDay(MinecraftServer server, int room, int timeOfDay) {
@@ -492,11 +495,6 @@ public final class RoomEnvServer {
 		ownSky(server, env, true);
 		changed(server, env);
 		return true;
-	}
-
-	/** A shaken globe: snow in its room for a minute, coming on fast. */
-	public static boolean shake(MinecraftServer server, int room, int ticks) {
-		return setWeather(server, room, Biome.Precipitation.SNOW, ticks, SHAKE_RAMP);
 	}
 
 	/**
