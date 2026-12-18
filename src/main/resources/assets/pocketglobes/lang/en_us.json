@@ -85,7 +85,7 @@
   "item.pocketglobes.globe.folded": "Folded room: %s sections",
   "pocketglobes.globe.refused.no_room": "Not enough free space for all %s sections",
   "item.pocketglobes.globe_link": "Globe Link",
-  "item.pocketglobes.globe_link.hint": "Use on an empty globe, then on a second, to make a portal pair",
+  "item.pocketglobes.globe_link.hint": "Use on two empty globes to make portals",
   "item.pocketglobes.globe.capture_hint": "Use a clock on it to hold its sky as it is now, a compass to hold its biome; use again to let go",
   "item.pocketglobes.globe.holds_sky": "Holds the sky: %s, %s",
   "item.pocketglobes.globe.own_sky": "Its own sky: %s, %s",
