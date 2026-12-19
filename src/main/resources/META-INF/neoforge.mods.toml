@@ -11,7 +11,7 @@ authors = "GoldskinMC"
 iconFile = "pocketglobes.png"
 displayURL = "https://github.com/Goldsk1n/PocketGlobes"
 description = '''
-Snow globes that hold whole rooms: build inside, then place or carry the globe and watch the room live in the glass.
+Portable pocket dimensions with a live view of everything inside.
 '''
 
 [[mixins]]

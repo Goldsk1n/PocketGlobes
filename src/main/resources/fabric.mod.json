@@ -3,7 +3,7 @@
 	"id": "${mod_id}",
 	"version": "${mod_version}",
 	"name": "${mod_name}",
-	"description": "Snow globes that hold whole rooms: build inside, then place or carry the globe and watch the room live in the glass.",
+	"description": "Portable pocket dimensions with a live view of everything inside.",
 	"authors": ["GoldskinMC"],
 	"contact": {
 		"homepage": "https://github.com/Goldsk1n/PocketGlobes",
