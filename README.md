@@ -1,6 +1,6 @@
 # Pocket Globes
 
-Snow globes that hold whole rooms. Set a globe down, walk into it, build inside, and watch what you built live in the
+Portable pocket dimensions with a live view of everything inside. Set a globe down, walk into it, build inside, and watch what you built live in the
 glass: its blocks, light, weather and creatures, one pixel per block. Carry it, put it inside another room, or link two
 globes into portals.
 
