@@ -6,6 +6,9 @@ globes into portals.
 
 Minecraft 26.3, Fabric and NeoForge. No other mods needed (Fabric API on Fabric).
 
+**Beta:** 0.x versions are the public beta before 1.0. Back up your worlds, and report bugs on
+[GitHub](https://github.com/Goldsk1n/PocketGlobes/issues).
+
 ## Playing
 
 - **Craft a Pocket Globe:** three glass panes on top, a pane, an eye of ender and a pane in the middle, three slabs at the

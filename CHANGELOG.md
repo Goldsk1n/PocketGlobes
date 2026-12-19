@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 0.9.0 (unreleased)
 
-First release, for Minecraft 26.3 on Fabric and NeoForge.
+First public beta, for Minecraft 26.3 on Fabric and NeoForge. Worlds made with it will load in later versions.
 
 - Pocket Globes: placeable, carriable globes, each holding a 14×14×14 room drawn live in its glass.
 - Going in and out with camera flights; the world round the globe seen giant through the glass from inside.

@@ -74,7 +74,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Swap {
 	/**
-	 * Swaps are off until they are rebalanced (owner, Dec 19, before 1.0): sneak + use with a globe places it as a plain use
+	 * Swaps are off until they are rebalanced (owner, Dec 19, before the first release): sneak + use with a globe places it as a plain use
 	 * does, and the commands are not registered. The JVM property {@code pocketglobes.swaps=true} turns them on, for work on
 	 * them.
 	 */

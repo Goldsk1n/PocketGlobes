@@ -9,7 +9,7 @@ fun flag(name: String) = providers.gradleProperty(name).getOrElse("false").toBoo
 
 version = prop("mod.version")
 group = prop("mod.group")
-// Jars named as the other GoldskinMC mods: pocketglobes-neoforge-26.3-1.0.0.jar
+// Jars named as the other GoldskinMC mods: pocketglobes-neoforge-26.3-0.9.0.jar
 base.archivesName = "${prop("mod.id")}-neoforge-${sc.current.version}"
 java.toolchain.languageVersion = JavaLanguageVersion.of(prop("java").toInt())
 
