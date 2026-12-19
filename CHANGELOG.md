@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-12-19)
 
 First public beta, for Minecraft 26.3 on Fabric and NeoForge. Worlds made with it will load in later versions.
 
