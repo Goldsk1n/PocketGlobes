@@ -92,7 +92,9 @@ loom.runs.create("gametest") {
 	property("fabric-api.gametest", "true")
 	property("fabric-api.gametest.report-file", "${project.layout.buildDirectory.get()}/gametest/report.xml")
 }
-loom.runs.named("client") { programArgs("--width", "1280", "--height", "720") }
+// -Pwindow=WxH sets the dev client's window (mod page shots at 1920x1080)
+val devWindow = (findProperty("window") as String? ?: "1280x720").split("x")
+loom.runs.named("client") { programArgs("--width", devWindow[0], "--height", devWindow[1]) }
 
 tasks.processResources {
 	val props = mapOf(
