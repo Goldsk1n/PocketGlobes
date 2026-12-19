@@ -9,7 +9,6 @@ First release, for Minecraft 26.3 on Fabric and NeoForge.
 - Rooms inside rooms, any depth, with Parabox-style ways out.
 - Each room follows the sky, time, weather and biome round its globe; a clock holds the sky, a compass the biome.
 - Globe Extensions join rooms into bigger shapes; a folded room is set down whole and can be turned.
-- Swaps: a globe trades its room with a box of the world.
 - Globe Links make portal globes in pairs, across dimensions.
 - Sounds through the glass both ways, creatures and their looks in miniatures and views, lightning and storms per room.
 - Lost globes are hard to lose: they survive lava, fire and the void, and operators can recover a lost room.

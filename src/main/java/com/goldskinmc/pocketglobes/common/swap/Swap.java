@@ -73,6 +73,13 @@ import org.jspecify.annotations.Nullable;
  * set down facing south is turned a quarter to the right. A room with Globe Extensions swaps its whole shape ({@link Plan}).
  */
 public final class Swap {
+	/**
+	 * Swaps are off until they are rebalanced (owner, Dec 19, before 1.0): sneak + use with a globe places it as a plain use
+	 * does, and the commands are not registered. The JVM property {@code pocketglobes.swaps=true} turns them on, for work on
+	 * them.
+	 */
+	public static final boolean ENABLED = Boolean.getBoolean("pocketglobes.swaps");
+
 	public static final TagKey<Block> IMMOVABLE = TagKey.create(Registries.BLOCK, PocketGlobes.id("immovable"));
 	static final String JOURNAL_DIR = "pocketglobes_swaps";
 	/** Placing: neighbours told, clients told (as structure placement with updates). */

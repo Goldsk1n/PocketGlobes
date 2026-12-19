@@ -36,12 +36,6 @@ globe or another extension and the room grows by a section in that direction. An
 the room is empty. Breaking the globe folds the whole room into one item; scroll while holding it to turn it before
 setting it down.
 
-## Swaps
-
-Sneak and use a block with a globe in hand: a box shows what would be taken. Do it again on the same block and the build
-in the box and the room trade places, with a shrink-and-grow animation. Servers can turn swaps off or leave them to
-operators (`/pocketglobes swaps on|operators|off`).
-
 ## Portal globes: the Globe Link
 
 Craft a Globe Link: amethyst shard, empty, amethyst shard / iron ingot, eye of ender, iron ingot / empty, iron ingot,
@@ -80,7 +74,6 @@ plain cut.
 - Under shader packs a globe's miniature is lit by its room's own light, so at night it looks lit from within.
 - A room's clock stands still while the room is unloaded or frozen, so times carried between a room and the world (a
   cooldown started inside, say) come out late by that much.
-- A build swapped in turned keeps other mods' stored offsets unturned.
 - A room's own rain or snow falls as asked, whatever its biome.
 - Very deep nesting stops showing below half a pixel.
 

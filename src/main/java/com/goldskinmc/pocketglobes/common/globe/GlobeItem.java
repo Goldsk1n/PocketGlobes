@@ -151,7 +151,7 @@ public final class GlobeItem extends BlockItem {
 
 	@Override
 	public InteractionResult useOn(UseOnContext context) {
-		if (context.getPlayer() == null || !context.getPlayer().isSecondaryUseActive()) {
+		if (!com.goldskinmc.pocketglobes.common.swap.Swap.ENABLED || context.getPlayer() == null || !context.getPlayer().isSecondaryUseActive()) {
 			return super.useOn(context);
 		}
 		if (context.getPlayer() instanceof ServerPlayer player) {

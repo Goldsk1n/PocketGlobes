@@ -45,7 +45,7 @@ public final class PocketGlobesCommands {
 	}
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-		dispatcher.register(Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+		LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(PocketGlobes.ID).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("give").then(Commands.argument("size", IntegerArgumentType.integer(1, 64)).executes(PocketGlobesCommands::give))
 						.executes(c -> give(c, RoomLayout.SIZE)))
 				.then(Commands.literal("portal").executes(PocketGlobesCommands::portal))
@@ -65,10 +65,13 @@ public final class PocketGlobesCommands {
 					return 1;
 				}))
 				.then(room())
-				.then(com.goldskinmc.pocketglobes.common.room.LostRooms.rooms()).then(com.goldskinmc.pocketglobes.common.room.LostRooms.recover())
-				.then(Commands.literal("swap").then(Commands.argument("room", IntegerArgumentType.integer(1)).then(Commands.argument("pos", BlockPosArgument.blockPos())
-						.then(Commands.argument("facing", StringArgumentType.word()).executes(PocketGlobesCommands::swap)))))
-				.then(swaps()));
+				.then(com.goldskinmc.pocketglobes.common.room.LostRooms.rooms()).then(com.goldskinmc.pocketglobes.common.room.LostRooms.recover());
+		if (Swap.ENABLED) {   // swaps are off until rebalanced (Swap.ENABLED)
+			root.then(Commands.literal("swap").then(Commands.argument("room", IntegerArgumentType.integer(1)).then(Commands.argument("pos", BlockPosArgument.blockPos())
+					.then(Commands.argument("facing", StringArgumentType.word()).executes(PocketGlobesCommands::swap)))))
+					.then(swaps());
+		}
+		dispatcher.register(root);
 	}
 
 	/** {@code swap <room> <pos> <facing>}: the swap a player facing that way would make sneak-using the block at pos. */
