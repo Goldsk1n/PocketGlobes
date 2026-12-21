@@ -217,6 +217,27 @@ public final class GlobeZoom {
 	/** For tests: frames of a flight over 60 ms, as "phase:end in wall-clock ms:length in ms". */
 	public static final java.util.List<String> longFrames = new java.util.concurrent.CopyOnWriteArrayList<>();
 
+	/** Whether the arrival's fade waits ({@link #holdsFade}), and for how many more client ticks once the flight is over. */
+	private static boolean arrivalHold;
+	private static int holdTicks;
+
+	/** Whether the fade over an arrival in a room with its own sky waits, its frame fully up: until the room is set up. */
+	public static boolean holdsFade() {
+		return arrivalHold;
+	}
+
+	/** The level a flight in began in: frames the game draws in the next level before the flight lands are not kept to fade from. */
+	private static @Nullable Object flightLevel;
+
+	/**
+	 * Whether this frame may be kept to fade from ({@link ScreenFade}): not while a flight in is still on after the game moved
+	 * to the room's level. Those frames come before the room is set up round the camera (owner, Dec 21: the arrival faded
+	 * from a frame of the room in the daylight of the place left).
+	 */
+	public static boolean keepsFrame() {
+		return phase != Phase.FLY || Minecraft.getInstance().level == flightLevel;
+	}
+
 	public static void onZoom(Payloads.Zoom z) {
 		Minecraft mc = Minecraft.getInstance();
 		if (z.ticks() <= 0) {
@@ -246,6 +267,8 @@ public final class GlobeZoom {
 		double eye = player.getEyeHeight();
 		Camera camera = mc.gameRenderer.mainCamera();
 		begin(Phase.FLY, z.room(), z.globe(), f, m, z.ticks());
+		flightLevel = mc.level;
+		arrivalHold = false;
 		setDest(z, player);
 		// a carried partner's view is drawn turned: the point flown to turns with it (about the cube's middle), as does the look
 		float turn = portalTurn(mc, z.globe());
@@ -461,7 +484,9 @@ public final class GlobeZoom {
 
 	/** How solid a room's miniature sky is: fading out as the camera shrinks into it, back as it grows out of it. */
 	public static float skyFade(int r) {
-		if (room() != r) {
+		if (room() != r || MiniatureSky.ownSkyNow(r)) {
+			// a sky of its own stays all the way in: faded, the flight showed the outside's day and then the room's night
+			// (owner, Dec 21: the end of the flight in was not smooth)
 			return 1;
 		}
 		float s = scale();
@@ -532,9 +557,18 @@ public final class GlobeZoom {
 			}
 			return null;
 		}
-		if (p == Phase.FLY && inRoom) {
-			next(Phase.ARRIVE);
-			p = Phase.ARRIVE;
+		if (p == Phase.FLY && (inRoom || mc.level != flightLevel)) {
+			if (room > 0 && MiniatureSky.ownSkyNow(room) && !arrivalHold) {
+				// a room with a sky of its own (owner, Dec 21: the end of the flight in was not smooth): the flight's last frame,
+				// the room at full size under its own sky, stays up while the game sets the room's level up (its first frames
+				// come with the sky and light of the place left, and an empty world before its chunks), then fades off it
+				ScreenFade.begin();
+				arrivalHold = true;
+			}
+			if (inRoom) {
+				next(Phase.ARRIVE);
+				p = Phase.ARRIVE;
+			}
 		}
 		if (p == Phase.THROUGH) {
 			// short transitions: the glide goes by real time, so a frame frozen by the move (it happens during the glide) is
@@ -705,6 +739,9 @@ public final class GlobeZoom {
 	public static void tick() {
 		Minecraft mc = Minecraft.getInstance();
 		Phase p = phase;
+		if (p == null && arrivalHold && --holdTicks <= 0) {
+			arrivalHold = false;
+		}
 		if (p == null) {
 			if (lingerRoom >= 0) {
 				tickLinger(mc, System.nanoTime(), (long) (mc.options.chunkSectionFadeInTime().get() * 1000));
@@ -851,6 +888,9 @@ public final class GlobeZoom {
 	private static long flightNanos;
 
 	private static void stop() {
+		if (arrivalHold) {
+			holdTicks = 3;   // the game's own ticks bring the room's sky and light: a few of them, then the fade
+		}
 		if (phase != null) {
 			showHud();   // the HUD fades back in, if the cover did not bring it already
 		}

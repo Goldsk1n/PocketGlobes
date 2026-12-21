@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The globe glass's shine is a small glint in the top corner of each face, no longer streaks across the room inside.
+- Going into a globe whose room keeps its own sky stays under that sky the whole way in: the end of the flight no longer shows
+  the outside's daylight and then switches to the room's own sky.
 
 ## 0.9.0 (2026-12-19)
 

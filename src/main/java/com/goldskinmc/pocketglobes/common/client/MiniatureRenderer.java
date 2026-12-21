@@ -171,7 +171,7 @@ public final class MiniatureRenderer {
 				bottom = 0;
 			}
 			MiniatureFrame f = new MiniatureFrame(g.roomX(), g.roomY(), g.roomZ(), g.roomWidth(), minX, minZ, maxX, maxZ, bottom, top);
-			if (!inside(f, pose)) {
+			if (!inside(f, pose) || flownInto(room, depth)) {
 				MiniatureSky.submit(room, f, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1, skip, shape, section);
 			}
 		}
@@ -308,9 +308,9 @@ public final class MiniatureRenderer {
 		}
 		globesDrawn++;
 		deepest = Math.max(deepest, depth);
-		if (!SKIP.contains("sky") && !inside(frame, pose)) {
+		if (!SKIP.contains("sky") && (!inside(frame, pose) || flownInto(room, depth))) {
 			// the room's own sky and weather behind it; fading as the camera flies into the globe, where the world round the
-			// globe stands for the room's outside, and left out with the camera inside it
+			// globe stands for the room's outside, and left out with the camera inside it (kept for a sky of its own flown into)
 			long ts = System.nanoTime();
 			MiniatureSky.submit(room, frame, pose, collector, depth == 1 ? GlobeZoom.skyFade(room) : 1);
 			skyNanos += System.nanoTime() - ts;
@@ -355,6 +355,14 @@ public final class MiniatureRenderer {
 			pose.popPose();
 		}
 		pose.popPose();
+	}
+
+	/**
+	 * A room with a sky of its own being flown into: its sky stays drawn with the camera inside the glass, or the flight's end
+	 * showed the world round the globe under the outside's sky, then the room's own (owner, Dec 21).
+	 */
+	private static boolean flownInto(int room, int depth) {
+		return depth == 1 && GlobeZoom.room() == room && MiniatureSky.ownSkyNow(room);
 	}
 
 	/** Whether the camera is inside the frame's sky box (the pose is the holder's, camera-relative). */

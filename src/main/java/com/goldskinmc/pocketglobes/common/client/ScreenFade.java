@@ -47,6 +47,9 @@ public final class ScreenFade {
 			}
 			return;
 		}
+		if (!GlobeZoom.keepsFrame()) {
+			return;   // the last frame kept stays the one to fade from
+		}
 		try {
 			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 			GpuTexture colour = main.getColorTexture();
@@ -97,7 +100,9 @@ public final class ScreenFade {
 			return;
 		}
 		long now = System.nanoTime();
-		fadeNanos += Math.min(now - lastFadeFrameNanos, LONGEST_STEP);
+		if (!GlobeZoom.holdsFade()) {
+			fadeNanos += Math.min(now - lastFadeFrameNanos, LONGEST_STEP);
+		}
 		lastFadeFrameNanos = now;
 		float t = fadeNanos / (float) FADE_NANOS;
 		TextureTarget c = copy;
